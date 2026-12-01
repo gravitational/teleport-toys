@@ -153,7 +153,7 @@ func (r BeamsCommandRunner) Run(ctx context.Context, teamID, userID, text string
 	case "add":
 		out, err = s.add(ctx, words[1:])
 		out = codeBlock(out)
-	case "exec", "publish", "unpublish", "rm", "scp":
+	case "exec", "publish", "unpublish", "rm":
 		out, err = s.target(ctx, words)
 		out = codeBlock(out)
 	case "claude":
@@ -556,21 +556,14 @@ func decodeBeams(output string) ([]map[string]any, error) {
 }
 
 // beamTargets returns the beam names a command acts on: the first positional
-// argument, or for scp the host part of every <beam>:<path> argument.
+// argument.
 func beamTargets(words []string) []string {
-	var names []string
 	for _, word := range words[1:] {
-		if strings.HasPrefix(word, "-") {
-			continue
-		}
-		if words[0] != "scp" {
+		if !strings.HasPrefix(word, "-") {
 			return []string{word}
 		}
-		if name, _, ok := strings.Cut(word, ":"); ok && name != "" {
-			names = append(names, name)
-		}
 	}
-	return names
+	return nil
 }
 
 // parseCommand splits a slash command into words like a shell would. Agent
@@ -804,8 +797,7 @@ func beamsHelp() string {
 /beams codex <name> [--continue] <prompt...>
 /beams publish <name> [--tcp]
 /beams unpublish <name>
-/beams rm <name>
-/beams scp <src> <dst>`)
+/beams rm <name>`)
 }
 
 func truncateSlackOutput(s string) string {

@@ -212,7 +212,6 @@ runbooks.
 /beams claude <name> [--continue] <prompt...>
 /beams codex <name> [--continue] <prompt...>
 /beams publish <name> [--tcp]  |  unpublish <name>  |  rm <name>
-/beams scp <src> <dst>                   # remote side is <name>:<path>
 /beams connect [<session-id>]  |  disconnect
 ```
 

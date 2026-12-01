@@ -106,8 +106,6 @@ func TestBeamsResolveUser(t *testing.T) {
 func TestBeamTargets(t *testing.T) {
 	require.Equal(t, []string{"crisp-array"}, beamTargets([]string{"exec", "crisp-array", "make", "-j4"}))
 	require.Equal(t, []string{"crisp-array"}, beamTargets([]string{"publish", "--tcp", "crisp-array"}))
-	require.Equal(t, []string{"a", "b"}, beamTargets([]string{"scp", "a:/x", "b:/y"}))
-	require.Empty(t, beamTargets([]string{"scp", "local", "other"}))
 	require.Empty(t, beamTargets([]string{"rm"}))
 }
 
@@ -183,7 +181,7 @@ func TestBeamsRequireConnection(t *testing.T) {
 	ctx := t.Context()
 
 	// Every beam action asks for authorization first and runs nothing.
-	for _, command := range []string{"ls", "add", "exec mine uname -a", "claude mine hi", "codex mine hi", "publish mine", "rm mine", "scp ./f mine:/tmp"} {
+	for _, command := range []string{"ls", "add", "exec mine uname -a", "claude mine hi", "codex mine hi", "publish mine", "rm mine"} {
 		out, err := runner.Run(ctx, "T1", "UALICE", command)
 		require.NoError(t, err, command)
 		require.Contains(t, out, "Before we can get started, you need to allow me to create beams as you.", command)
@@ -205,6 +203,9 @@ func TestBeamsRequireConnection(t *testing.T) {
 		_, err := runner.Run(ctx, "T1", "UALICE", command)
 		require.NoError(t, err, command)
 	}
+	// scp is refused: tsh would read or write its non-beam side on the plugin host.
+	_, err = runner.Run(ctx, "T1", "UALICE", "scp /var/lib/teleport-slack/identity/identity mine:/tmp/id")
+	require.ErrorContains(t, err, `unknown command "scp"`)
 	// ls is a readable list, not raw JSON in a code block.
 	out, err = runner.Run(ctx, "T1", "UALICE", "ls")
 	require.NoError(t, err)
@@ -215,6 +216,7 @@ func TestBeamsRequireConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(calls), "--identity=/plugin-identity")
 	require.Contains(t, string(calls), "beams exec mine uname -a")
+	require.NotContains(t, string(calls), "beams scp")
 	require.Contains(t, string(calls), `beams exec mine 'claude' '-p' '--dangerously-skip-permissions' '--continue' 'what'\''s failing?'`)
 	require.Contains(t, string(calls), `beams exec mine 'codex' 'exec' '--skip-git-repo-check' '--dangerously-bypass-approvals-and-sandbox' 'what'\''s failing?'`)
 	require.Contains(t, string(calls), `beams exec mine 'codex' 'exec' '--skip-git-repo-check' '--dangerously-bypass-approvals-and-sandbox' 'resume' '--last' 'fix it'`)
