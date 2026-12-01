@@ -1,6 +1,6 @@
 # Clean Room
 
-A People Data Clean Room built on Teleport Beams. Sensitive HR data goes into a disposable Beam. A fixed metrics script and Claude analyze it there, and only privacy-checked, org-level results come back out. The Beam is deleted at the end of every run, and a receipt records what went in, what came out, and when the Beam was destroyed.
+A People Data Clean Room built on Teleport Beams. Sensitive HR data goes into a disposable Beam. A fixed metrics script analyzes it there and Claude writes insights from the metrics. Only privacy-checked, org-level results come back out. The Beam is deleted at the end of every run, and a receipt records what went in, what came out, and when the Beam was destroyed.
 
 All data in this repo is fictional. This is an example, not HR or legal advice; see [Disclaimer](#disclaimer).
 
@@ -122,7 +122,7 @@ Then open http://localhost:8080. Each run creates a Beam from the image and dele
 - **Never use Phase snapshots with real data.** A snapshot saves everything under `/home` and reuses it in future Beams. Use snapshots only for a customizing workspace with sample data.
 - **Beams can currently reach the public internet.** Teleport plans to restrict outbound networking by default in a future release. Until then, the privacy gate controls what the app releases, but can't stop an agent from sending data out on its own.
 - **Beams expire after 11 hours.** Clean Room deletes each worker Beam as soon as its run finishes.
-- **The no-names view is your main line of defense.** The agent can only leak what it can read.
+- **The no-names view is your main line of defense.** The Beam can only leak what it can read.
 
 ## Known limitations
 

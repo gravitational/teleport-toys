@@ -894,10 +894,7 @@ def playbook_flow(worker, dataset, emit):
     ref = reference_date(from_database)
     worker.sh(f"cd {worker.path('')} && python3 compute_metrics.py people_coded.csv metrics.json {ref}", timeout=60)
     # Claude works only from playbook.md and metrics.json: the raw rows go before it starts.
-    try:
-        worker.sh(f"cd {worker.path('')} && rm people_coded.csv")
-    except RuntimeError as exc:
-        raise RuntimeError(f"couldn't delete the raw data from the beam, so Claude was not started: {exc}")
+    worker.sh(f"cd {worker.path('')} && rm people_coded.csv")
     with tempfile.TemporaryDirectory() as tmp:
         worker.get("metrics.json", os.path.join(tmp, "metrics.json"))
         with open(os.path.join(tmp, "metrics.json")) as f:
