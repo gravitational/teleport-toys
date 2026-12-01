@@ -118,9 +118,11 @@ Select an alert and press i to investigate. A completed investigation shows its
 draft or conclusion. For a draft, e opens your `VISUAL` or `EDITOR`, and s submits
 it for approval after confirmation. Review the exact commands in Change Requests;
 a separate reviewer uses a to approve or d to deny with their human Teleport login
-and tenant policy. The reviewer may not have access to verify the executor binding;
-the runner compares the approved request with its deployed plan before execution. Execution stays blocked until the native
-runner confirms an active approval. Then n executes the next step, v verifies,
+and tenant policy. The reviewer cannot verify that the requester is the plan's
+executor beam, and approving grants the requester the listed roles directly. The
+runner compares the approved request with its deployed plan before execution
+only when the requester is that executor beam. Execution stays blocked until the
+native runner confirms an active approval. Then n executes the next step, v verifies,
 and b rolls back. Execution, submission, and teardown ask for confirmation.
 x removes the selected executor; X in Investigations removes its investigator.
 

@@ -219,7 +219,7 @@ else process.exit(93);
     }
   } else if (scenario === "reviewer") {
     child.stdin.write("3");
-    await waitFor(() => output.includes("Reviewable request"));
+    await waitFor(() => output.includes("Approving grants native-executor chosen-write directly"));
     const retryApprove = setInterval(() => child.stdin.write("a"), 100);
     try { await waitFor(() => output.includes("reason")); } finally { clearInterval(retryApprove); }
     child.stdin.write("Reviewed plan\r");

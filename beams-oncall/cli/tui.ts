@@ -360,7 +360,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
       lines.push(section("Change request"), line(`Request: ${request.id}`),
         { text: `State: ${request.state}`, tone: statusTone(request.state) }, line(`Requester: ${request.user}`),
         line(`Roles: ${request.roles.join(", ")}`), line(`Expires: ${request.accessExpiry || request.expires}`));
-      if (request.visibility === "reviewable") lines.push({ text: "Reviewable request: executor binding is not independently verified. Review the submitted plan; Teleport enforces review policy.", tone: "warning" });
+      if (request.visibility === "reviewable") lines.push({ text: `Approving grants ${request.user} ${request.roles.join(", ")} directly. This view cannot verify that ${request.user} is the executor beam named in the plan.`, tone: "warning" });
       if (request.visibility === "snapshot") lines.push({ text: "Local snapshot: executor is unavailable or gone; request state may be stale.", tone: "warning" });
     }
     if (status) {
