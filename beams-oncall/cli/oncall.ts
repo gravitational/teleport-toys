@@ -2,7 +2,8 @@
 // Run from the operator's laptop using the current Teleport profile.
 
 import { readFileSync } from "node:fs";
-import { terminalText } from "../shared/text";
+import { singleLine, terminalText } from "../shared/text";
+import { parseCR, serializeCR } from "../shared/cr";
 import { loadConfig, resolveSettings, CONFIG_PATH } from "./config";
 import { interactiveSetup, missingSettings, type RequiredSetting } from "./setup";
 import { applySettings, normalizeProxy, type Settings } from "../shared/profile";
@@ -101,7 +102,10 @@ try {
       const id = need(arg, "request id");
       const req = await requestStatus(id);
       if (!req) throw new Error(`request ${id} not found`);
-      print(`request ${req.id}\n  user:    ${req.user}\n  roles:   ${req.roles.join(",")}\n  state:   ${req.state}\n  expires: ${req.accessExpiry ?? req.expires}\n--- change request ---\n${req.reason}`);
+      let reason: string;
+      try { reason = serializeCR(parseCR(req.reason)); }
+      catch { reason = singleLine(req.reason); }
+      print(`request ${singleLine(req.id)}\n  user:    ${singleLine(req.user)}\n  roles:   ${req.roles.map(singleLine).join(",")}\n  state:   ${singleLine(req.state)}\n  expires: ${singleLine(req.accessExpiry ?? req.expires)}\n--- change request ---\n${reason}`);
       const st = loadState(id);
       if (st) print(`--- executor ---\n${JSON.stringify(st, null, 2)}`);
       break;

@@ -5,13 +5,13 @@
 //
 //   execute   run the next step in order, then its verify           IN_PROGRESS → … → COMPLETE | FAILED | ABORTED
 //   verify    re-run the verify of the most recent completed step   (repeatable, informational)
-//   rollback  undo the most recent completed step                   FAILED|COMPLETE → ROLLING_BACK → ROLLED_BACK | ROLLBACK_FAILED
+//   rollback  undo the most recent completed step                   FAILED|COMPLETE → ROLLING_BACK → ROLLED_BACK | ROLLBACK_PARTIAL | ROLLBACK_FAILED
 //
 // A step "completed" iff its run succeeded. Only completed steps are ever rolled back.
 
 import { isReadOnly, type CR, type Step } from "../shared/cr";
 
-export type Phase = "IN_PROGRESS" | "COMPLETE" | "FAILED" | "ROLLING_BACK" | "ROLLED_BACK" | "ROLLBACK_FAILED" | "ABORTED" | "UNCERTAIN";
+export type Phase = "IN_PROGRESS" | "COMPLETE" | "FAILED" | "ROLLING_BACK" | "ROLLED_BACK" | "ROLLBACK_FAILED" | "ROLLBACK_PARTIAL" | "ABORTED" | "UNCERTAIN";
 
 export interface StepRecord {
   name: string;
@@ -126,7 +126,7 @@ export class CRState {
         rec.rolledBack = ok;
         if (!ok) this.phase = "ROLLBACK_FAILED";
         else if (this.lastEffectIndex() === undefined) this.phase = "ROLLED_BACK";
-        else if (this.nextRollbackIndex() === undefined) this.phase = "ROLLBACK_FAILED";
+        else if (this.nextRollbackIndex() === undefined) this.phase = "ROLLBACK_PARTIAL";
         return ok;
     }
   }
@@ -134,7 +134,7 @@ export class CRState {
   /** A known failure between commands has no uncertain command outcome. */
   failOperation(op: Operation): void {
     if (op === "rollback") this.phase = "ROLLBACK_FAILED";
-    else this.fail();
+    else if (this.phase === "IN_PROGRESS" || this.phase === "COMPLETE") this.fail();
   }
 
   private fail(): void {
@@ -148,7 +148,7 @@ export class CRState {
   }
 
   isTerminal(): boolean {
-    return ["ROLLED_BACK", "ROLLBACK_FAILED", "ABORTED"].includes(this.phase);
+    return ["ROLLED_BACK", "ROLLBACK_FAILED", "ROLLBACK_PARTIAL", "ABORTED"].includes(this.phase);
   }
 
   status(extra: Record<string, unknown> = {}) {

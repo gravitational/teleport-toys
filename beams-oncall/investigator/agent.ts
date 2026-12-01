@@ -131,11 +131,17 @@ async function main(): Promise<InvestigationResult> {
       const term = (nameIdx >= 0 && body[0]?.[nameIdx]) || (userIdx >= 0 && body[0]?.[userIdx]) || undefined;
       const auditUrl = `https://${proxyHost}/web/cluster/${proxyHost}/audit${term ? `?search=${encodeURIComponent(term)}` : ""}`;
       const queryLine = queryArgv.map(quoteShellArg).join(" ");
+      // Never truncate a shell command: a partial query can still be executable.
+      const evidence = (description: string) => {
+        const footer = `\nQuery: ${queryLine}`;
+        if (footer.length > 1800) return `${description.slice(0, 1900)}\nQuery omitted: too long to include safely.`;
+        return description.slice(0, 2000 - footer.length) + footer;
+      };
       const writes = verbIdx < 0 ? [] : body.filter((row) => ["PATCH", "PUT", "POST", "DELETE"].includes(row[verbIdx]));
       if (writes.length) {
-        auditEvidence = `Related Teleport audit events (correlation does not establish cause):\n${header.join(" | ")}\n${writes.slice(0, 3).map((row) => row.join(" | ").slice(0, 300)).join("\n")}\nAudit: ${auditUrl}\nQuery: ${queryLine}`.slice(0, 2000);
+        auditEvidence = evidence(`Related Teleport audit events (correlation does not establish cause):\n${header.join(" | ")}\n${writes.slice(0, 3).map((row) => row.join(" | ").slice(0, 300)).join("\n")}\nAudit: ${auditUrl}`);
       } else if (!auditEvidence) {
-        auditEvidence = `No matching Teleport write events since ${since}. Out-of-band changes may not appear; events may arrive later.\nAudit: ${auditUrl}\nQuery: ${queryLine}`.slice(0, 2000);
+        auditEvidence = evidence(`No matching Teleport write events since ${since}. Out-of-band changes may not appear; events may arrive later.\nAudit: ${auditUrl}`);
       }
       if (!body.length) return { content: [{ type: "text", text: `No matching Teleport kube_request events since ${since}. Changes made outside Teleport may not appear; audit events can also take time to arrive. Do not infer an actor from missing events.\n${queryLine}` }], details: { display: "audit: no matching events" } };
       const text = [header.join(" | "), ...body.map((row) => row.join(" | "))].join("\n");

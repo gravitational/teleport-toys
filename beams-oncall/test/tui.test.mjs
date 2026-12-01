@@ -93,11 +93,12 @@ test("TUI frame fits the terminal, preserves detail scrolling and works without 
 test("TUI removes terminal control sequences from external content", () => {
   const result = renderFrame({ width: 100, height: 16, pane: 0, selection: 0, scroll: 0, activity: 'ready', color: true,
     items: [{ title: '\x1b]0;unwanted title\x07Safe alert', status: 'warning' }],
-    details: [{ text: 'Details: \x1b[31mexternal\x1b[0m\x9b2J' }], actions: [], showLog: false });
+    details: [{ text: 'Details: \x1b[31mexternal\x1b[0m\x9b2J\tvalue' }], actions: [], showLog: false });
   const output = result.lines.join('\n');
   assert.doesNotMatch(output, /unwanted title|\x1b\]0;|\x9b/);
   assert.match(stripTerminalSequences(output), /Safe alert/);
   assert.match(stripTerminalSequences(output), /Details: external/);
+  assert.doesNotMatch(output, /\t/);
 });
 
 test("a submitted draft is recovered only for its exact parent and immutable plan", (t) => {
@@ -112,7 +113,7 @@ test("a submitted draft is recovered only for its exact parent and immutable pla
   assert.deepEqual(submittedDraftRequests({ path, beam: 'parent-beam' }, requests).map(r => r.id), ['matching']);
 });
 
-for (const scenario of ["pending", "approved", "missing-model", "cancel-setup", "configured-investigation", "slow-investigation", "reconnect-alerts"]) test(`bare oncall opens the TUI: ${scenario}`, async (t) => {
+for (const scenario of ["pending", "approved", "reviewer", "missing-model", "cancel-setup", "configured-investigation", "slow-investigation", "reconnect-alerts"]) test(`bare oncall opens the TUI: ${scenario}`, async (t) => {
   const approved = scenario === "approved";
   const dir = fixture(t);
   const config = join(dir, ".oncallrc");
@@ -137,7 +138,8 @@ import {appendFileSync,writeFileSync,existsSync} from 'node:fs';
 const a = process.argv.slice(2);
 appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + '\\n');
 if (a.includes('request') && a.includes('ls')) console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'native-executor',roles:['chosen-write'],state:${JSON.stringify(approved ? "APPROVED" : "PENDING")},request_reason:${JSON.stringify(plan)}}}]));
-else if (a[2] === 'beams' && a[3] === 'ls') console.log(JSON.stringify([{id:'selected-beam',uuid:${JSON.stringify(uuid)},owner:'operator'}]));
+else if (a[2] === 'beams' && a[3] === 'ls') console.log(JSON.stringify(${JSON.stringify(scenario)} === 'reviewer' ? [] : [{id:'selected-beam',uuid:${JSON.stringify(uuid)},owner:'operator'}]));
+else if (a[2] === 'request' && a[3] === 'review') console.log('reviewed');
 else if (a[2] === 'kube' && a.includes('ls')) console.log(JSON.stringify([{kube_cluster_name:'registered'}]));
 else if (a.includes('proxy') && a.includes('kube') && a.includes('--exec-arg=services')) console.log(JSON.stringify({items:[{metadata:{name:'alertmanager',namespace:'ops'},spec:{ports:[{name:'http-web',port:9093}]}}]}));
 else if (a.includes('proxy') && a.includes('kube') && a.includes('--exec-arg=--raw')) console.log(JSON.stringify([${JSON.stringify({ ...alert, labels: { ...alert.labels, cluster: 'external-cluster-label' } })}]));
@@ -147,7 +149,7 @@ else if (a.includes('status')) {
   if (${JSON.stringify(scenario)} === 'slow-investigation' && existsSync(${JSON.stringify(join(stateDir, 'tui-investigations.json'))})) {
     writeFileSync(${JSON.stringify(join(dir, "status-started"))}, 'yes');
     setTimeout(() => { writeFileSync(${JSON.stringify(join(dir, "status-finished"))}, 'yes'); console.log('{}'); }, 1500);
-  } else console.log(existsSync(${JSON.stringify(join(stateDir, 'tui-investigations.json'))}) ? '{}' : JSON.stringify({active:{username:'operator'}}));
+  } else console.log(existsSync(${JSON.stringify(join(stateDir, 'tui-investigations.json'))}) ? '{}' : JSON.stringify({active:{username:${JSON.stringify(scenario)} === 'reviewer' ? 'reviewer' : 'operator'}}));
 }
 else process.exit(93);
 `, { mode: 0o755 });
@@ -215,6 +217,13 @@ else process.exit(93);
       assert.ok(recorded().some((args) => args.includes("status")), "the investigation resumes after the one missing answer");
       if (["configured-investigation", "slow-investigation"].includes(scenario)) assert.doesNotMatch(errors, /setup|Complete the settings|Investigation model/);
     }
+  } else if (scenario === "reviewer") {
+    child.stdin.write("3");
+    await waitFor(() => output.includes("Reviewable request"));
+    const retryApprove = setInterval(() => child.stdin.write("a"), 100);
+    try { await waitFor(() => output.includes("reason")); } finally { clearInterval(retryApprove); }
+    child.stdin.write("Reviewed plan\r");
+    await waitFor(() => recorded().some((args) => args.includes("review") && args.includes("--approve")));
   } else {
     child.stdin.write("3");
     await waitFor(() => output.includes(approved ? "Approval: active" : "Awaiting approval"));

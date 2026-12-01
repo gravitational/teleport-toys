@@ -117,8 +117,9 @@ npm run oncall -- --alerts-file path/to/alerts.json
 Select an alert and press i to investigate. A completed investigation shows its
 draft or conclusion. For a draft, e opens your `VISUAL` or `EDITOR`, and s submits
 it for approval after confirmation. Review the exact commands in Change Requests;
-a approves and d denies using your current human Teleport login and tenant policy.
-There are no dedicated reviewer accounts. Execution stays blocked until the native
+a separate reviewer uses a to approve or d to deny with their human Teleport login
+and tenant policy. The reviewer may not have access to verify the executor binding;
+the runner compares the approved request with its deployed plan before execution. Execution stays blocked until the native
 runner confirms an active approval. Then n executes the next step, v verifies,
 and b rolls back. Execution, submission, and teardown ask for confirmation.
 x removes the selected executor; X in Investigations removes its investigator.

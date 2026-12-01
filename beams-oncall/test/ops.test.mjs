@@ -40,13 +40,15 @@ function fixture(t, overrides = {}) {
 const fs = require('node:fs'), path = require('node:path'), a = process.argv.slice(2);
 const dir = ${JSON.stringify(dir)}, data = JSON.parse(fs.readFileSync(path.join(dir,'data.json'),'utf8'));
 fs.appendFileSync(path.join(dir,'calls'), JSON.stringify({args:a, signer:process.env.TELEPORT_LOGIN_AGENT_DIR,identity:process.env.TELEPORT_IDENTITY_FILE,keyAgent:process.env.TELEPORT_KEY_AGENT_DIR})+'\\n');
-if(a[2] === 'status') console.log(JSON.stringify({active:{username:'operator@example.com'}}));
-else if(a[2] === 'request' && a[3] === 'ls') console.log(JSON.stringify(data.requests));
+if(a[2] === 'status') console.log(JSON.stringify({active:{username:data.user || 'operator@example.com'}}));
+else if(a[2] === 'request' && a[3] === 'ls') console.log(JSON.stringify(data.humanRequests ?? data.requests));
 else if(a[2] === 'request' && a[3] === 'review') console.log('reviewed');
 else if(a[2] === 'beams' && a[3] === 'ls') console.log(JSON.stringify(data.beams));
 else if(a[2] === 'beams' && a[3] === 'exec') {
   const remote = a.slice(a.indexOf('--')+1);
-  if(remote[0] === 'node') {
+  if(data.unreachable) { console.error('executor unavailable'); process.exit(255); }
+  if(remote[0] === 'tsh') console.log(JSON.stringify(data.requests));
+  else if(remote[0] === 'node') {
     const decoded = require(${JSON.stringify(join(process.cwd(), "node_modules/shell-quote"))}).parse(remote.join(' '));
     const files = {
       '/home/beams/plan-runner/request-id':data.deployed.request+'\\n',
@@ -76,22 +78,24 @@ test("list and action paths reject forged request bindings, including a poisoned
   f.data.requests.push(resource("00000000-0000-4000-8000-000000000007", { ...plan, summary: "replaced plan" }));
   f.save();
   saveState({ requestId: forgedId, target: "kube", beam: "executor", beamUuid: uuid });
-  assert.deepEqual((await listCRs()).map(request => request.id), [id]);
+  assert.deepEqual((await listCRs()).filter(request => request.visibility === "owned").map(request => request.id), [id]);
   for (const action of [() => callOperation(forgedId, "execute"), () => teardown(forgedId), () => reviewCR(forgedId, "approve", "approve")]) {
-    await assert.rejects(action(), /no executor known|not bound/);
+    await assert.rejects(action(), /no executor known|not bound|separate submitter|does not match/);
   }
   assert.equal(f.calls().some(call => call.args.includes("review") || call.args.includes("rm") || call.args.includes("bash")), false);
   f.data.beams[0].owner = "mallory";
   f.save();
-  assert.deepEqual(await listCRs(), []);
+  assert.ok((await listCRs()).every(request => request.visibility === "snapshot"));
+  await assert.rejects(callOperation(id, "execute"), /ownership/);
 });
 
 test("review switches to the human profile while executor transport retains its native signer", async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, { user: "reviewer@example.com", beams: [] });
+  assert.equal((await listCRs())[0].visibility, "reviewable");
   assert.equal(await reviewCR(id, "approve", "Reviewed every step"), "reviewed\n");
   const review = f.calls().find(call => call.args.includes("review"));
   for (const key of ["signer", "identity", "keyAgent"]) assert.equal(review[key], undefined, key);
-  assert.ok(f.calls().filter(call => call.args.includes("exec")).every(call => call.signer === "/native/signer" && !call.identity && !call.keyAgent));
+  assert.equal(f.calls().some(call => call.args.includes("exec")), false);
 });
 
 test("nested executors bind to the human SSH owner even after the parent investigator is removed", async (t) => {
@@ -100,9 +104,9 @@ test("nested executors bind to the human SSH owner even after the parent investi
     deployed: { request: id, plan: serializeCR(nested), owners: "operator@example.com\nnative-investigator\n", nativeOwnership: true } });
   assert.deepEqual((await listCRs()).map(request => request.id), [id]);
   f.data.deployed.owners += "mallory\n"; f.save();
-  assert.deepEqual(await listCRs(), [], "a reason cannot claim a different provisioned owner chain");
+  assert.equal((await listCRs())[0].visibility, "snapshot", "a changed owner chain cannot authorize actions");
   f.data.deployed.owners = "operator@example.com\nnative-investigator\n"; f.data.deployed.nativeOwnership = false; f.save();
-  assert.deepEqual(await listCRs(), [], "legacy beams without native ownership enforcement are not actionable");
+  assert.equal((await listCRs())[0].visibility, "snapshot", "legacy beams without native ownership enforcement are not actionable");
 });
 
 for (const failure of ["log", "journal", "both", undefined]) test(`teardown archives both records before removal: ${failure ?? "success"}`, async (t) => {
@@ -148,7 +152,7 @@ test("CLI request reasons and executor output cannot send terminal instructions"
   f.save();
   const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /steps:\n- reviewed command/);
+  assert.match(result.stdout, /steps:\\n- reviewed command/);
   assert.doesNotMatch(result.stdout, /\x1b|\x9b/);
 });
 
@@ -157,4 +161,56 @@ test("cache paths require complete UUIDs", () => {
     assert.throws(() => saveState({ requestId, target: "kube", beamUuid: uuid }), /invalid.*UUID/);
     assert.throws(() => loadState(requestId), /invalid.*UUID/);
   }
+});
+
+
+test("operator recovers an executor whose request is invisible to the human", async (t) => {
+  const f = fixture(t, { humanRequests: [] });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  const listed = await listCRs();
+  assert.deepEqual(listed.map(r => [r.id, r.visibility]), [[id, "owned"]]);
+  await callOperation(id, "rollback", () => {});
+  assert.ok(f.calls().some(c => c.args.includes("--my-requests")));
+});
+
+test("missing or unreachable executor remains visible and teardown never removes an unverified beam", async (t) => {
+  const f = fixture(t, { humanRequests: [], unreachable: true });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  assert.equal((await listCRs())[0].state, "EXECUTOR_UNAVAILABLE");
+  await assert.rejects(teardown(id, () => {}), /executor unavailable/);
+  assert.equal(f.calls().some(c => c.args[3] === "rm"), false);
+  f.data.beams = []; f.save();
+  assert.equal((await listCRs())[0].state, "BEAM_GONE");
+  let output = "";
+  await teardown(id, line => { output += line; });
+  assert.match(output, /already gone/);
+  assert.equal(loadState(id).phase, "TORN_DOWN");
+  assert.equal(f.calls().some(c => c.args[3] === "rm"), false);
+});
+
+test("binding fields and deployed plan are checked independently of the request reason", async (t) => {
+  const f = fixture(t);
+  for (const mutate of [
+    d => { d.requests[0].spec.user = "wrong"; },
+    d => { const altered = { ...plan, executor: { ...plan.executor, beam: "different-beam" } }; d.requests[0].spec.request_reason = d.deployed.plan = serializeCR(altered); },
+    d => { d.requests[0].spec.request_reason = serializeCR({ ...plan, executor: { ...plan.executor, owner: "other" } }); },
+    d => { d.requests[0].spec.request_reason = serializeCR({ ...plan, executor: { ...plan.executor, uuid: "00000000-0000-4000-8000-000000000009" } }); },
+    d => { d.deployed.plan = serializeCR({ ...plan, summary: "different" }); },
+    d => { d.deployed.request = forgedId; },
+  ]) {
+    const before = structuredClone(f.data); mutate(f.data); f.save();
+    assert.equal((await listCRs()).some(r => r.visibility === "owned"), false);
+    Object.assign(f.data, before); f.save();
+  }
+});
+
+
+test("legacy cached runs remain visible when their executor is gone", async (t) => {
+  fixture(t, { humanRequests: [], beams: [] });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid });
+  const [request] = await listCRs();
+  assert.equal(request.state, "BEAM_GONE");
+  assert.match(request.reason, /no cached plan/);
+  await teardown(id, () => {});
+  assert.equal(loadState(id).phase, "TORN_DOWN");
 });

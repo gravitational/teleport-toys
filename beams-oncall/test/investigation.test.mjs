@@ -256,6 +256,23 @@ test("pasting the exact audit query preserves literal substitutions and argv", a
   assert.deepEqual(JSON.parse(readFileSync(join(f.dir, "audit-argv"), "utf8")), original);
 });
 
+test("long audit queries are complete or explicitly omitted", async (t) => {
+  for (const length of [900, 2500]) {
+    const f = await agentFixture(t, [
+      { name: "audit_find_change", input: { resourceName: "n".repeat(length) } },
+      { name: "submit_change_request", input: { summary: "Restore web", risk: "low", steps: [{ name: "restore", run: "kubectl scale deploy/web --replicas=2", rollback: "kubectl scale deploy/web --replicas=0", verify: "kubectl get deploy/web" }] } },
+    ], [], [{ data: ["time", "user", "verb"] }, { data: ["now", "operator", "PATCH"] }]);
+    assert.equal(f.code, 0, f.stderr);
+    const evidence = parseCR(readFileSync(join(f.dir, "cr.yaml"), "utf8")).audit_evidence;
+    const query = evidence.match(/^Query: (.+)$/m)?.[1];
+    if (!query) { assert.match(evidence, /Query omitted: too long/); continue; }
+    const original = JSON.parse(readFileSync(join(f.dir, "audit-argv"), "utf8"));
+    const pasted = await run(["/bin/bash", "-c", query], { env: { ...process.env, PATH: `${f.dir}:${process.env.PATH}` }, echo: false });
+    assert.equal(pasted.code, 0, pasted.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(f.dir, "audit-argv"), "utf8")), original);
+  }
+});
+
 test("one-shot investigator reads through the native proxy and saves no-change evidence", async (t) => {
   const fixture = await agentFixture(t, [
     { name: "kubectl", input: { args: "get deploy api -n workload" } },

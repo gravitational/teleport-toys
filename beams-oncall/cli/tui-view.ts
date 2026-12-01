@@ -13,7 +13,7 @@ import { singleLine as plain, terminalText } from "../shared/text";
 export function statusTone(status: string): Tone {
   switch (status.toLowerCase()) {
     case "critical": case "error": case "failed": case "denied": case "rollback_failed": case "aborted": return "error";
-    case "warning": case "warn": case "pending": case "pending_approval": case "interrupted": case "uncertain": return "warning";
+    case "warning": case "warn": case "rollback_partial": case "pending": case "pending_approval": case "interrupted": case "uncertain": return "warning";
     case "approved": case "active": case "concluded": case "complete": case "completed": case "verified": return "success";
     case "running": case "drafted": return "accent";
     default: return "muted";
@@ -47,7 +47,7 @@ export function renderFrame(frame: Frame): { lines: string[]; scroll: number } {
   const bodyHeight = height - 8;
   const top = Math.max(0, frame.selection - bodyHeight + 1);
   const right = frame.details.flatMap(({ text, tone = "normal" }) =>
-    terminalText(text).split(/\r?\n/).flatMap((line) => (line ? wrapTextWithAnsi(line, rightWidth) : [""]).map((part) => paint(part, tone))),
+    terminalText(text).replaceAll("\t", "\\t").split(/\r?\n/).flatMap((line) => (line ? wrapTextWithAnsi(line, rightWidth) : [""]).map((part) => paint(part, tone))),
   );
   const scroll = Math.max(0, Math.min(frame.scroll, Math.max(0, right.length - bodyHeight)));
   const position = right.length > bodyHeight ? ` ${scroll + 1}–${Math.min(scroll + bodyHeight, right.length)}/${right.length}` : "";

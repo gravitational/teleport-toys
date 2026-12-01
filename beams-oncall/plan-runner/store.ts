@@ -8,7 +8,7 @@ import type { CR } from "../shared/cr";
 const Snapshot = z.object({
   version: z.literal(1),
   binding: z.string(),
-  phase: z.enum(["IN_PROGRESS", "COMPLETE", "FAILED", "ROLLING_BACK", "ROLLED_BACK", "ROLLBACK_FAILED", "ABORTED", "UNCERTAIN"]),
+  phase: z.enum(["IN_PROGRESS", "COMPLETE", "FAILED", "ROLLING_BACK", "ROLLED_BACK", "ROLLBACK_FAILED", "ROLLBACK_PARTIAL", "ABORTED", "UNCERTAIN"]),
   steps: z.array(z.object({
     name: z.string(),
     ran: z.boolean(),

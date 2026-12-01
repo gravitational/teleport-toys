@@ -5,15 +5,15 @@ import { kubectlCommand, longFlag } from "../shared/kubectl";
 const READS = new Set(["get", "describe", "logs", "top", "explain", "api-resources"]);
 const VALUES = new Set([
   "namespace", "request-timeout", "selector", "field-selector", "output", "sort-by", "chunk-size",
-  "container", "tail", "since", "since-time", "limit-bytes", "pod-running-timeout", "timeout", "revision", "api-version",
+  "container", "tail", "since", "since-time", "limit-bytes", "pod-running-timeout", "timeout", "revision", "api-version", "label-columns", "max-log-requests", "verbs",
 ]);
 const BOOLEANS = new Set([
   "all-namespaces", "show-labels", "show-managed-fields", "ignore-not-found", "watch", "watch-only",
   "output-watch-events", "allow-missing-template-keys", "server-print", "no-headers", "all-containers",
   "previous", "timestamps", "prefix", "ignore-errors", "follow", "containers", "sum", "use-protocol-buffers",
-  "recursive", "namespaced", "cached", "help",
+  "recursive", "namespaced", "cached", "help", "show-kind",
 ]);
-const SHORT: Record<string, string> = { n: "namespace", l: "selector", o: "output", c: "container", A: "all-namespaces", w: "watch", p: "previous", f: "follow", h: "help" };
+const SHORT: Record<string, string> = { n: "namespace", L: "label-columns", l: "selector", o: "output", c: "container", A: "all-namespaces", w: "watch", p: "previous", f: "follow", h: "help" };
 
 /** Recognize the command itself, rather than a resource name that looks like a verb. */
 export function readOnlyKubectl(input: string): string[] {
@@ -33,7 +33,7 @@ export function readOnlyKubectl(input: string): string[] {
     const name = long ? longFlag(arg) : SHORT[arg[1]];
     if (!name || (!VALUES.has(name) && !BOOLEANS.has(name))) throw new Error(`kubectl flag is not allowed in investigation: ${arg}`);
     const eq = arg.indexOf("=");
-    let value = eq >= 0 ? arg.slice(eq + 1) : !long && arg.length > 2 ? arg.slice(2) : undefined;
+    let value = long ? (eq >= 0 ? arg.slice(eq + 1) : undefined) : arg.length > 2 ? (arg[2] === "=" ? arg.slice(3) : arg.slice(2)) : undefined;
     if (VALUES.has(name)) {
       value ??= argv[++i];
       if (!value || value.startsWith("-")) throw new Error(`missing kubectl flag value: ${arg}`);

@@ -13,14 +13,17 @@ export function longFlag(arg: string): string {
 
 /** Reject overrides even in kubectl's normalized long names and shorthand groups. */
 export function validateKubeConnectionArgs(args: readonly string[]): void {
+  let verb: string | undefined;
+  try { verb = args[skipGlobals(args, 0)]; } catch { /* classification will reject unsupported globals */ }
   for (const arg of args) {
+    if (arg === "--") break;
     if (arg.startsWith("--")) {
       if (CONNECTION_FLAGS.has(longFlag(arg))) throw new Error("Kubernetes credential and connection overrides are not allowed");
     } else if (/^-[^-]/.test(arg)) {
       if (arg[1] === "s") throw new Error("Kubernetes credential and connection overrides are not allowed");
       // Require boolean shorthand flags separately. A value-taking shorthand
       // consumes the remainder, e.g. -nworkload and -ojson.
-      if (arg.length > 2 && !SHORT_VALUES.has(arg[1]) && arg[2] !== "=") {
+      if (arg.length > 2 && !SHORT_VALUES.has(arg[1]) && !(arg[1] === "p" && verb === "patch") && arg[2] !== "=") {
         throw new Error("combined Kubernetes short flags are not allowed; use separate flags (credential and connection overrides are not allowed)");
       }
     }

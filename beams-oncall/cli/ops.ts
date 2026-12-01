@@ -1,10 +1,10 @@
-import { readFileSync, writeFileSync, existsSync, chmodSync, renameSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, chmodSync, renameSync, rmSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { parseCR, serializeCR, validateChangeSemantics, validateCommands, type CR, type Operation } from "../shared/cr";
 import { runnerArgs, parseRunnerReply } from "../shared/executor";
-import { getRequest, listRequests, runOk, type AccessRequest } from "../shared/teleport";
+import { getRequest, listRequests, normalizeRequests, runJson, runOk, type AccessRequest, type TshStatus } from "../shared/teleport";
 import { isolatedEnv } from "../shared/native";
 import { terminalText } from "../shared/text";
 import { verifyNativeOwners } from "../plan-runner/native-access";
@@ -40,6 +40,7 @@ export interface CRRun {
   beam?: string;
   beamUuid?: string;
   phase?: string;
+  plan?: string;
   /** when the executor was torn down (close) */
   closedAt?: string;
 }
@@ -47,7 +48,7 @@ export interface CRRun {
 const RunSchema = z.object({
   requestId: z.uuid(), target: z.literal("kube"), username: z.string().min(1).optional(),
   beam: z.string().min(1).optional(), beamUuid: z.uuid().optional(),
-  phase: z.string().optional(), closedAt: z.iso.datetime().optional(),
+  phase: z.string().optional(), plan: z.string().optional(), closedAt: z.iso.datetime().optional(),
 });
 
 function requireId(id: string): void {
@@ -55,7 +56,7 @@ function requireId(id: string): void {
 }
 
 /** Phases after which nothing further can run (COMPLETE is not terminal: it still offers rollback). */
-export const TERMINAL = ["ROLLED_BACK", "ROLLBACK_FAILED", "ABORTED"];
+export const TERMINAL = ["ROLLED_BACK", "ROLLBACK_FAILED", "ROLLBACK_PARTIAL", "ABORTED"];
 
 // ---- submit = register executor, then file the request --------------------------------
 
@@ -122,6 +123,7 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
     }
     executor.requestId = (await beamExecOk(beam.id, ["cat", "/home/beams/plan-runner/request-id"])).trim();
     if (!/^[0-9a-f-]{36}$/.test(executor.requestId)) throw new Error("bootstrap did not return an Access Request id");
+    executor.plan = serializeCR(withExecutor);
     executor.phase = "PENDING_APPROVAL";
     saveState(executor);
     emit(`change request ${executor.requestId} filed (PENDING). Executor ${username} in beam ${beam.id} is waiting for approval.`);
@@ -145,14 +147,19 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
 
 export async function requestStatus(id: string): Promise<AccessRequest | undefined> {
   requireId(id);
-  return getRequest(id, { proxy: getProxy(), env: ambientEnv() });
+  return await getRequest(id, { proxy: getProxy(), env: isolatedEnv() }) ?? (await listCRs()).find((request) => request.id === id && request.visibility === "owned");
 }
 
-/** Review only a request bound to this operator's live, immutable executor. */
+/** Teleport authorizes the independent reviewer; the reason is the plan being reviewed. */
 export async function reviewCR(id: string, decision: "approve" | "deny", reason: string): Promise<string> {
   if (!reason.trim()) throw new Error("Enter a review reason");
   requireId(id);
-  if (!(await listCRs()).some((request) => request.id === id)) throw new Error("request is not bound to one of your live executors");
+  const [request, status] = await Promise.all([getRequest(id, { proxy: getProxy(), env: isolatedEnv() }), runJson<TshStatus>(["tsh", "--proxy", getProxy(), "status", "--format", "json"], { env: isolatedEnv(), echo: false })]);
+  const reviewer = status.active?.username ?? status.username;
+  if (!reviewer) throw new Error("No active human Teleport user");
+  if (!request) throw new Error("request is not visible to the reviewer");
+  const cr = parseCR(request.reason);
+  if (!cr.executor || cr.executor.username !== request.user || cr.executor.owner === reviewer) throw new Error("request is not bound to a separate submitter");
   return terminalText(await runOk(["tsh", "--proxy", getProxy(), "request", "review", `--${decision}`, "--reason", reason, id], { env: isolatedEnv() }));
 }
 
@@ -185,7 +192,7 @@ export interface RunOptions {
 
 async function invokeExecutor(id: string, op: Operation | "status", o: RunOptions) {
   const st = await stateFor(id);
-  if (!st?.beamUuid) throw new Error(`no executor known for ${id} (locally or in Teleport)`);
+  if (!st?.beamUuid || !st.beam) throw new Error(`no executor known for ${id} (locally or in Teleport)`);
   const result = await beamExec(st.beamUuid, runnerArgs(op, o.expect), { echo: false, timeoutMs: 15 * 60_000 });
   let reply;
   try { reply = parseRunnerReply<ExecutorStatus>(result.stdout); }
@@ -286,73 +293,116 @@ const READ_BINDING = `const fs = require('node:fs'); process.stdout.write(JSON.s
   nativeOwnership: fs.readFileSync('/etc/teleport-beam/sshd_config', 'utf8').split('\\n').includes('AuthorizedPrincipalsCommand /usr/local/bin/beams-authorized-principals %u %i')
 }));`;
 
-/** Human request listings include executor requests, which are filed by another
- * native identity. --my-requests would hide them. Bind candidates to owned live
- * beams and the exact deployed request instead of trusting their reason fields. */
-export async function listCRs(): Promise<AccessRequest[]> {
-  const [all, beams, owner] = await Promise.all([listRequests({ proxy: getProxy(), env: ambientEnv() }), listBeams(), currentUser()]);
-  if (!owner) throw new Error("No active Teleport user");
-  // Native listing includes descendants. A nested beam's immediate owner is
-  // the investigator; the human remains in its provisioned SSH owner chain.
-  const visible = new Map(beams.map((beam) => [beam.uuid, beam]));
-  const matches = await Promise.all(all.map(async (request) => {
-    try {
-      requireId(request.id);
-      const cr = parseCR(request.reason), binding = cr.executor;
-      if (!binding || binding.owner !== owner || binding.username !== request.user) return;
-      const beam = visible.get(binding.uuid);
-      if (!beam || beam.id !== binding.beam || beam.owner !== (binding.caller ?? owner)) return;
-      const deployed = JSON.parse(await beamExecOk(beam.uuid, ["node", "-e", READ_BINDING], { echo: false }));
-      if (deployed.nativeOwnership !== true || deployed.request !== request.id || JSON.stringify(parseCR(deployed.plan)) !== JSON.stringify(cr)) return;
-      verifyNativeOwners(binding, deployed.owners);
-      return request;
-    } catch { return; }
-  }));
-  return matches.filter((request): request is AccessRequest => !!request).sort((a, b) => (a.created < b.created ? 1 : -1));
+/** Read and verify a live executor binding before any workload action. */
+async function ownedBinding(beam: { id: string; uuid: string; owner?: string }, owner: string) {
+  const deployed = JSON.parse(await beamExecOk(beam.uuid, ["node", "-e", READ_BINDING], { echo: false }));
+  requireId(deployed.request);
+  const cr = parseCR(deployed.plan), binding = cr.executor;
+  if (!binding || binding.owner !== owner || binding.uuid !== beam.uuid || binding.beam !== beam.id || beam.owner !== (binding.caller ?? owner) || deployed.nativeOwnership !== true) throw new Error("executor ownership does not match the deployed plan");
+  verifyNativeOwners(binding, deployed.owners);
+  return { cr, requestId: deployed.request };
 }
 
-/** Recover execution endpoints from native request bindings and live beam UUIDs. */
-export async function recoverExecutors(): Promise<Map<string, CRRun>> {
-  const [requests, beams] = await Promise.all([listCRs(), listBeams()]);
-  const byUuid = new Map(beams.map((b) => [b.uuid, b]));
-  const out = new Map<string, CRRun>();
-  for (const req of requests) {
-    let cr: CR;
+function cachedRuns(): CRRun[] {
+  return readdirSync(stateDir()).filter((name) => /^[0-9a-f-]{36}\.json$/.test(name)).flatMap((name) => {
+    try { return [RunSchema.parse(JSON.parse(readFileSync(join(stateDir(), name), "utf8")))]; } catch { return []; }
+  });
+}
+
+/** Owned requests are retrieved through the executor when the human cannot see them.
+ * Reviewable requests are presented as submitted; Teleport authorizes review. */
+export type ListedRequest = AccessRequest & { visibility: "owned" | "reviewable" | "snapshot" };
+
+export async function listCRs(): Promise<ListedRequest[]> {
+  const [all, beams, owner] = await Promise.all([listRequests({ proxy: getProxy(), env: isolatedEnv() }), listBeams(), currentUser()]);
+  if (!owner) throw new Error("No active Teleport user");
+  const candidates = new Set<string>();
+  for (const req of all) {
+    try { const binding = parseCR(req.reason).executor; if (binding?.owner === owner) candidates.add(binding.uuid); } catch { /* unrelated request */ }
+  }
+  const cache = cachedRuns();
+  for (const run of cache) if (run.beamUuid && !run.closedAt) candidates.add(run.beamUuid);
+  const inspected = new Map<string, string>();
+  const owned = await Promise.all(beams.filter((beam) => candidates.has(beam.uuid)).map(async (beam) => {
     try {
-      cr = parseCR(req.reason);
-    } catch {
+      const { cr, requestId } = await ownedBinding(beam, owner);
+      inspected.set(beam.uuid, requestId);
+      let req = all.find((item) => item.id === requestId);
+      if (!req) {
+        const raw = await beamExecOk(beam.uuid, ["tsh", "--proxy", getProxy(), "request", "ls", "--format", "json", "--my-requests"], { echo: false });
+        req = normalizeRequests(JSON.parse(raw)).find((item) => item.id === requestId);
+      }
+      if (!req || req.user !== cr.executor!.username || JSON.stringify(parseCR(req.reason)) !== JSON.stringify(cr)) return;
+      const local = loadState(requestId);
+      saveState({ requestId, target: "kube", username: cr.executor!.username, beam: beam.id, beamUuid: beam.uuid, phase: local?.phase ?? "READY", closedAt: local?.closedAt, plan: serializeCR(cr) });
+      return { ...req, visibility: "owned" as const };
+    } catch { return; }
+  }));
+  const output: ListedRequest[] = owned.filter((request): request is NonNullable<typeof request> => !!request);
+  for (const req of all) {
+    try {
+      requireId(req.id);
+      const cr = parseCR(req.reason);
+      if (cr.executor && cr.executor.owner !== owner && cr.executor.username === req.user) output.push({ ...req, visibility: "reviewable" });
+    } catch { /* unrelated request */ }
+  }
+  // A local snapshot is for display only. It never authorizes review or deletion.
+  for (const run of cache) {
+    if (run.closedAt || !run.beamUuid || output.some((req) => req.id === run.requestId)) continue;
+    if (inspected.has(run.beamUuid) && inspected.get(run.beamUuid) !== run.requestId) continue;
+    if (!run.plan) {
+      const reason = serializeCR({ kind: "change-request", summary: "Executor unavailable (no cached plan)", risk: "low", steps: [{ name: "unavailable", run: "(plan unavailable)" }] });
+      output.push({ id: run.requestId, user: run.username ?? "unknown", roles: [], visibility: "snapshot", state: beams.some((b) => b.uuid === run.beamUuid) ? "EXECUTOR_UNAVAILABLE" : "BEAM_GONE", reason, created: "", expires: "" });
       continue;
     }
-    const binding = cr.executor;
-    if (!binding || req.user !== binding.username) continue;
-    const beam = byUuid.get(binding.uuid);
+    try {
+      const cr = parseCR(run.plan);
+      if (!cr.executor || cr.executor.owner !== owner || cr.executor.uuid !== run.beamUuid) continue;
+      output.push({ id: run.requestId, user: cr.executor.username, roles: [], visibility: "snapshot", state: beams.some((b) => b.uuid === run.beamUuid) ? "EXECUTOR_UNAVAILABLE" : "BEAM_GONE", reason: run.plan, created: "", expires: "" });
+    } catch { /* invalid snapshot */ }
+  }
+  return output.sort((a, b) => (a.created < b.created ? 1 : -1));
+}
+
+/** Recover endpoints only after checking their live ownership and deployed plan. */
+export async function recoverExecutors(): Promise<Map<string, CRRun>> {
+  const requests = await listCRs();
+  const out = new Map<string, CRRun>();
+  for (const req of requests) {
+    if (req.visibility !== "owned") continue;
     const local = loadState(req.id);
-    let phase = beam ? local?.phase ?? "READY" : "BEAM_GONE";
-    if (local?.closedAt) phase = "TORN_DOWN";
-    const recovered: CRRun = {
-      requestId: req.id,
-      target: "kube",
-      username: binding.username,
-      beamUuid: binding.uuid,
-      beam: beam?.id,
-      phase,
-      closedAt: local?.closedAt,
-    };
-    out.set(req.id, recovered);
-    if (!local) saveState(recovered);
+    if (local?.beamUuid && !local.closedAt) out.set(req.id, local);
   }
   return out;
 }
 
-/** A cache is a display hint; every action rechecks the native request binding. */
 async function stateFor(id: string): Promise<CRRun | undefined> {
   requireId(id);
+  const local = loadState(id);
+  if (local?.beamUuid && !local.closedAt) {
+    const [beams, owner] = await Promise.all([listBeams(), currentUser()]);
+    const beam = beams.find((item) => item.uuid === local.beamUuid);
+    if (!beam) {
+      if (local.plan) {
+        const cr = parseCR(local.plan);
+        if (cr.executor?.owner !== owner || cr.executor.uuid !== local.beamUuid || cr.executor.beam !== local.beam) return undefined;
+      }
+      return { ...local, beam: undefined, phase: "BEAM_GONE" };
+    }
+    let deployed: Awaited<ReturnType<typeof ownedBinding>>;
+    try { deployed = await ownedBinding(beam, owner); }
+    catch (error) { throw new Error(`Executor retained; could not verify its live binding: ${(error as Error).message}`); }
+    if (deployed.requestId !== id) throw new Error("executor request binding does not match");
+    return { ...local, beam: beam.id, username: deployed.cr.executor!.username };
+  }
   return (await recoverExecutors()).get(id);
 }
 
 export function saveState(st: CRRun) {
   requireId(st.requestId || st.beamUuid || "");
-  writeFileSync(join(stateDir(), `${st.requestId || st.beamUuid}.json`), JSON.stringify(st, null, 2), { mode: 0o600 });
+  const path = join(stateDir(), `${st.requestId || st.beamUuid}.json`);
+  writeFileSync(path, JSON.stringify(st, null, 2), { mode: 0o600 });
+  chmodSync(path, 0o600);
 }
 
 export function loadState(id: string): CRRun | undefined {

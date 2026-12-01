@@ -14,7 +14,7 @@ import { setEchoSink, type AccessRequest } from "../shared/teleport";
 import { terminalText } from "../shared/text";
 import { removeBeam, stateDir } from "./beamops";
 import { investigate } from "./investigate";
-import { callOperation, executorStatus, listCRs, reviewCR, submit, teardown, type ExecutorStatus, type Operation } from "./ops";
+import { callOperation, executorStatus, listCRs, reviewCR, submit, teardown, type ExecutorStatus, type Operation, type ListedRequest } from "./ops";
 import { interactiveSetup, missingSettings, type RequiredSetting } from "./setup";
 import { PANES, plain, renderFrame, statusTone, type DetailLine, type ListRow } from "./tui-view";
 
@@ -25,7 +25,7 @@ const InvestigationSchema = z.object({
   beam: z.string().optional(), uuid: z.string().uuid().optional(),
 });
 type Investigation = z.infer<typeof InvestigationSchema>;
-type RequestRow = { request: AccessRequest; summary: string };
+type RequestRow = { request: ListedRequest; summary: string };
 type Prompt = { label: string; value: string; accept: (value: string) => Promise<void> };
 type Action = { key: string; label: string; run: () => Promise<void> };
 
@@ -165,7 +165,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
       selections[0] = Math.min(selections[0], Math.max(0, alerts.length - 1));
       selections[2] = Math.min(selections[2], Math.max(0, requests.length - 1));
       const id = currentRequest();
-      if (id) {
+      if (id && requests.find((row) => row.request.id === id)?.request.visibility === "owned") {
         try { live.set(id, await executorStatus(id)); }
         catch (error) { live.delete(id); log(`Executor: ${(error as Error).message}`); }
       }
@@ -295,7 +295,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
         key: { execute: "n", verify: "v", rollback: "b" }[op], label: op,
         run: async () => confirm(`${op} on ${id.slice(0, 8)}?`, () => operate(id, op)),
       });
-      if (pane === 2 && requests[selections[2]]?.request.state === "PENDING") {
+      if (pane === 2 && requests[selections[2]]?.request.state === "PENDING" && requests[selections[2]]?.request.visibility === "reviewable") {
         for (const decision of ["approve", "deny"] as const) out.push({
           key: decision === "approve" ? "a" : "d", label: decision,
           run: async () => ask(`${decision} ${id.slice(0, 8)} as your current Teleport user · reason`, async (reason) => {
@@ -304,7 +304,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
           }),
         });
       }
-      out.push({ key: "x", label: "remove executor", run: async () => confirm("Remove this executor? Workload changes will remain.", () => teardown(id, log)) });
+      if (requests.find((row) => row.request.id === id)?.request.visibility !== "reviewable") out.push({ key: "x", label: "remove executor", run: async () => confirm("Remove this executor? Workload changes will remain.", () => teardown(id, log)) });
     }
     if (entry?.uuid && entry.status !== "removed") out.push({
       key: "X", label: "remove investigator", run: async () => confirm("Remove this investigator? Submit its draft first if needed.", async () => {
@@ -335,8 +335,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
         ? [{ text: `Alert cluster label ${alert.labels.cluster} differs from the selected Teleport cluster; live investigations use ${alert.sourceCluster}.`, tone: "warning" as const }]
         : [];
       return [section(alertTitle(alert)), ...(target ? [line(`Investigation cluster: ${target}`)] : []), ...clusterWarning, blank(), section("Annotations"),
-        ...Object.entries(alert.annotations).map(([key, value]) => line(`${key}: ${value}`)), blank(), section("Labels"),
-        ...Object.entries(alert.labels).map(([key, value]) => line(`${key}: ${value}`))];
+        ...Object.entries(alert.annotations).map(([key, value]) => line(`${plain(key)}: ${plain(value)}`)), blank(), section("Labels"),
+        ...Object.entries(alert.labels).map(([key, value]) => line(`${plain(key)}: ${plain(value)}`))];
     }
     const entry = pane === 1 ? currentInvestigation() : undefined;
     const id = currentRequest();
@@ -360,6 +360,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
       lines.push(section("Change request"), line(`Request: ${request.id}`),
         { text: `State: ${request.state}`, tone: statusTone(request.state) }, line(`Requester: ${request.user}`),
         line(`Roles: ${request.roles.join(", ")}`), line(`Expires: ${request.accessExpiry || request.expires}`));
+      if (request.visibility === "reviewable") lines.push({ text: "Reviewable request: executor binding is not independently verified. Review the submitted plan; Teleport enforces review policy.", tone: "warning" });
+      if (request.visibility === "snapshot") lines.push({ text: "Local snapshot: executor is unavailable or gone; request state may be stale.", tone: "warning" });
     }
     if (status) {
       lines.push(blank(), section("Execution"), { text: `Executor: ${status.phase}`, tone: statusTone(status.phase) },

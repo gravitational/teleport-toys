@@ -69,17 +69,22 @@ at submission time. `beamctl logs investigator` shows its output. LLM calls use
 the native gateway; there is no extra SSH recording client or application-managed
 transcript service.
 
-The operator's request list verifies each candidate against a live beam's native
-SSH owner chain, deployed plan and request ID before offering review, execution
-or removal. Nested executors name the investigator as their immediate owner and
-retain the human in their SSH owner chain, including after the investigator is
-removed. A plan-shaped request reason and a local cache entry do not establish
-that binding.
-Human request listing cannot use `--my-requests`: the native executor is the
-requester. Runner approval checks do use it, under the executor's own identity.
-The example reviewer policy excludes holders of the read and write roles;
-adapt those exclusions together with role names to keep submitters and reviewers
-separate. Teleport enforces that policy even when a request comes from a beam.
+Before execution or removal, the operator verifies the live beam's native SSH
+owner chain, deployed plan and request ID. Nested executors retain the human in
+their SSH owner chain after the investigator is removed. A local cache entry does
+not establish that binding. When the human cannot list the executor's request,
+the operator retrieves it through the owned executor's native identity. A local
+snapshot is labeled when its executor is unreachable or gone. A missing beam can
+be marked torn down locally; an unreachable beam is retained until its records
+can be archived and its binding verified.
+
+A separate reviewer sees requests Teleport permits them to review. They may not
+have SSH access to the executor, so the TUI labels the executor binding as
+unverified and displays the submitted request for review. Teleport enforces the
+review policy, and the runner independently compares the approved request with
+its immutable deployed plan before executing. The example reviewer policy
+excludes holders of the read and write roles; adapt those exclusions and role
+names to keep submitters and reviewers separate.
 
 Primary references:
 

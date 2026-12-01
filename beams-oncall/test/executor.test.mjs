@@ -284,3 +284,50 @@ test("unset beam roles use native delegation defaults without injecting project 
   const result = await run([process.execPath, "--import", "tsx", "--input-type=module", "-e", 'import {createBeam} from "./cli/beamops.ts"; await createBeam();'], { env, echo: false });
   assert.equal(result.code, 0, result.stderr);
 });
+
+test("approval lookup failures before a command leave the operation retryable", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oncall-gate-retry-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = "00000000-0000-4000-8000-000000000003";
+  const cr = { kind: "change-request", summary: "retry approval", risk: "low", steps: [
+    { name: "scale", run: "kubectl scale deploy/web --replicas=0", rollback: "kubectl scale deploy/web --replicas=2" },
+    { name: "check", run: "kubectl get deploy/web", verify: "kubectl rollout status deploy/web --timeout=90s" },
+  ], executor: { username: "native-executor", beam: "executor", uuid: "00000000-0000-4000-8000-000000000004", owner: "operator@example.com" } };
+  const file = join(dir, "cr.yaml"); writeFileSync(file, serializeCR(cr));
+  const request = { metadata: { name: id }, spec: { user: cr.executor.username, roles: ["write"], state: "APPROVED", access_expiry: new Date(Date.now() + 3600000).toISOString(), request_reason: serializeCR(cr) } };
+  const preload = join(dir, "native-files.mjs");
+  writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const read=fs.readFileSync; fs.readFileSync=function(p,...o){if(p==='/etc/teleport-beam/owners')return 'operator@example.com\\n';if(p==='/etc/teleport-beam/sshd_config')return 'AuthorizedPrincipalsCommand /usr/local/bin/beams-authorized-principals %u %i\\n';return read.call(this,p,...o)};syncBuiltinESMExports();`);
+  writeFileSync(join(dir, "tsh"), `#!${process.execPath}
+const fs=require('node:fs'),a=process.argv.slice(2),dir=${JSON.stringify(dir)};
+if(a.includes('request')&&a.includes('ls')){let n=fs.existsSync(dir+'/count')?+fs.readFileSync(dir+'/count','utf8')+1:1;fs.writeFileSync(dir+'/count',String(n));if(fs.existsSync(dir+'/fail')&&n===+fs.readFileSync(dir+'/fail','utf8')){console.error('temporary failure');process.exit(7)}console.log(JSON.stringify([${JSON.stringify(request)}]));}
+else if(a.includes('status'))console.log(JSON.stringify({active:{active_requests:[${JSON.stringify(id)}]}}));
+else if(a.includes('kube')){fs.appendFileSync(dir+'/commands',JSON.stringify(a)+'\\n');console.log('ok')}else process.exit(99);
+`, { mode: 0o755 });
+  const invoke = async op => JSON.parse((await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
+    "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", id, "--proxy", "teleport.example.com:443", "--kube-cluster", "selected", "--approval-role", "write", "--path-prepend", dir,
+    ...(op === "init" || op === "status" ? [] : ["--invocation", randomUUID()])],
+    { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false })).stdout);
+  const failNextCommand = () => writeFileSync(join(dir, "fail"), String((existsSync(join(dir, "count")) ? Number(readFileSync(join(dir, "count"), "utf8")) : 0) + 3));
+  await invoke("init");
+  failNextCommand(); assert.equal((await invoke("exec")).status.phase, "IN_PROGRESS");
+  assert.equal(existsSync(join(dir, "commands")), false);
+  assert.equal((await invoke("exec")).status.phase, "IN_PROGRESS");
+  failNextCommand(); assert.equal((await invoke("exec")).status.phase, "IN_PROGRESS");
+  assert.equal((await invoke("exec")).status.phase, "COMPLETE");
+  failNextCommand(); assert.equal((await invoke("verify")).status.phase, "COMPLETE");
+  failNextCommand(); assert.equal((await invoke("rollback")).status.phase, "COMPLETE");
+  assert.equal((await invoke("rollback")).status.phase, "ROLLED_BACK");
+});
+
+test("an error after spawn preserves uncertain intent and cannot be retried", async (t) => {
+  const { dir, config, invoke, status } = await executor(t);
+  const preload = join(dir, "spawn-error.mjs");
+  writeFileSync(preload, `import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module'; import {EventEmitter} from 'node:events'; import {PassThrough} from 'node:stream';
+const original=cp.spawn; cp.spawn=function(command,...args){if(command!=='echo')return original.call(this,command,...args); const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();process.nextTick(()=>{child.emit('spawn');child.emit('error',new Error('transport lost after launch'));});return child;};syncBuiltinESMExports();`);
+  const result = await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", "exec", ...config, "--invocation", randomUUID()], { env: localEnv(), echo: false });
+  assert.match(JSON.parse(result.stdout).output, /transport lost after launch/);
+  assert.equal((await status()).phase, "UNCERTAIN");
+  const retry = await invoke("exec");
+  assert.equal(retry.denied, true);
+  assert.match(retry.output, /outcome uncertain/);
+});

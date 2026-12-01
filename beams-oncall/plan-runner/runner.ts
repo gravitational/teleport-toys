@@ -100,10 +100,10 @@ async function invoke(): Promise<RunnerReply> {
     const caller = devFile ? "dev" : "native SSH owner (see Teleport session audit)";
     const output: string[] = [];
     let isError = false;
-    for (const cmd of commands) {
+    for (const [index, cmd] of commands.entries()) {
       try { await gate.require(); }
       catch (error) {
-        state.failOperation(op);
+        if (index > 0) state.failOperation(op);
         output.push(`Approval check failed before ${cmd.step.name}.${cmd.kind}: ${(error as Error).message}`);
         isError = true;
         break;

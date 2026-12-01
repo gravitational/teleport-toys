@@ -92,7 +92,27 @@ test("an irreversible write remains a rollback barrier and cannot be reported as
   const state = new CRState(cr);
   for (let i = 0; i < 2; i++) state.record("execute", state.plan("execute")[0], "test", 0);
   state.record("rollback", state.plan("rollback")[0], "test", 0);
-  assert.equal(state.phase, "ROLLBACK_FAILED");
+  assert.equal(state.phase, "ROLLBACK_PARTIAL");
   assert.equal(state.status().next_rollback, null);
   assert.equal(state.steps[0].rolledBack, undefined);
+});
+
+test("kubectl handles attached output and flags without inspecting command arguments", () => {
+  assert.throws(() => readOnlyKubectl("get pods -ogo-template-file=go-template=t2.tmpl"), /inline|forbidden/);
+  for (const text of ["get pods -ojsonpath={.items[0].metadata.name}", "get pods -L app --show-kind", "logs deploy/web --max-log-requests=5", "api-resources --verbs=list"]) assert.ok(readOnlyKubectl(text));
+  const cr = plan();
+  cr.steps[0].run = "kubectl create job smoke --image=busybox -- curl -s http://web/healthz";
+  assert.doesNotThrow(() => validateCommands(cr, ["kubectl"]));
+  cr.steps[0].run = "kubectl patch deploy web -p'{}'";
+  assert.doesNotThrow(() => validateCommands(cr, ["kubectl"]));
+});
+
+test("a failed informational verify does not change a rollback failure", () => {
+  const cr = plan("kubectl get deploy/web");
+  const state = new CRState(cr);
+  for (const cmd of state.plan("execute")) state.record("execute", cmd, "test", 0);
+  state.record("rollback", state.plan("rollback")[0], "test", 1);
+  state.failOperation("verify");
+  assert.equal(state.phase, "ROLLBACK_FAILED");
+  assert.deepEqual(state.availableOperations(), ["verify"]);
 });
