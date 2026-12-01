@@ -472,9 +472,12 @@ class Robot:
         return "stopped"
 
     def resume(self):
+        with self.lock:
+            gen = self.halt_gen   # before waiting for the file: a STOP pressed while we wait is newer than this Resume
         with self.halt_io:
             with self.lock:
-                gen = self.halt_gen
+                if self.halt_gen != gen:   # STOP was pressed again while we waited: keep its saved latch
+                    raise RuntimeError("still latched: STOP was pressed again, resume once more")
             failed = self._save_halt(False)
             if not failed:
                 self.halt_saved = False

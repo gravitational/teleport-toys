@@ -196,6 +196,33 @@ def test_stop_pressed_again_while_resume_clears_the_file_stays_latched(rm, monke
         r.drive(20, 0.2, 0, wait=False)
 
 
+def test_stop_pressed_while_resume_waits_for_the_latch_write_stays_latched(rm, monkeypatch, tmp_path):
+    """STOP, Resume (it waits for that STOP's slow latch write), STOP again. Resume read the STOP count only after the
+    wait, so it cleared the newer STOP too."""
+    f = tmp_path / "halted"
+    monkeypatch.setattr(rm, "HALT_FILE", str(f))
+    orig = rm.Robot._save_halt
+    monkeypatch.setattr(rm.Robot, "_save_halt", staticmethod(lambda on: (time.sleep(1.0 if on else 0), orig(on))[1]))
+    r = new_robot(rm)
+    r.emergency_stop()                                 # its latch write takes 1 s
+    out = {}
+
+    def resume():
+        try:
+            out["resume"] = r.resume()
+        except RuntimeError as e:
+            out["resume"] = str(e)
+    t = threading.Thread(target=resume)
+    t.start()
+    time.sleep(0.3)                                    # Resume is waiting for the write
+    r.emergency_stop()                                 # STOP pressed after Resume
+    t.join(5)
+    assert "STOP was pressed again" in out["resume"] and r.halted is True, out
+    with pytest.raises(RuntimeError, match="latched"):
+        r.drive(20, 0.2, 0, wait=False)
+    assert f.exists() and r.halt_saved, "the newer STOP's saved latch was removed"
+
+
 # --------------------------------------------------------------------------- the dashboard's STOP always answers
 def test_a_stop_never_answers_with_an_earlier_stops_mcp_call(monkeypatch):
     """STOP, Resume, STOP: the second STOP must not be answered by the first one's MCP call, which may have reached the
@@ -276,6 +303,38 @@ def test_repeated_stops_with_mcp_hung_do_not_pile_up(monkeypatch):
         hung.close()
     assert peak <= beam_app.MAX_MCP_STOPS_IN_FLIGHT, f"{peak} MCP stops were left running at once"
     assert after == 0, f"{after} MCP stops still running after their timeout"
+
+
+def test_dashboard_resume_does_not_ask_again_over_mcp_when_the_robot_refuses(slow_robot, start_app):
+    """STOP, Resume (the robot waits for STOP's slow latch write), STOP again. The robot refuses that Resume; the
+    dashboard used to ask again with the MCP `resume` tool, and that second resume cleared the second STOP."""
+    r = slow_robot(stall=2.5)
+    app = start_app(robot_mcp=r.mcp, ROBOT_STREAM_URL=r.stream)
+    assert app.post("/api/stop").status_code == 200
+    time.sleep(0.4)                                    # STOP's MCP route lands too
+    out = {}
+    t = threading.Thread(target=lambda: out.update(resume=app.post("/api/resume", json={})))
+    t.start()
+    time.sleep(0.8)                                    # the robot's resume is waiting for the latch write
+    assert app.post("/api/stop").status_code == 200    # STOP pressed after Resume
+    t.join(30)
+    assert tele(r)["halted"] is True, f"the second STOP was cleared: {out['resume'].text}"
+    assert out["resume"].status_code == 502 and app.get("/api/state").json()["halted"] is True, out["resume"].text
+
+
+def test_dashboard_resume_keeps_a_stop_pressed_while_the_robot_resumed(monkeypatch):
+    """A STOP that lands while Resume waits for the robot stands: Resume must not clear it in this app."""
+    import app as beam_app
+    monkeypatch.setattr(beam_app, "halt", {"on": True, "at": time.time()})
+    monkeypatch.setattr(beam_app, "from_page", lambda request: True)
+    monkeypatch.setattr(beam_app, "ROBOT_STREAM_URL", "http://127.0.0.1:1")   # no stream app: Resume goes over MCP
+
+    async def mcp_resume(tool, args):
+        beam_app.halt.update(at=beam_app.halt["at"] + 1)   # STOP pressed again while the robot resumed
+        return beam_app.JSONResponse({"ok": True, "result": "resumed"})
+    monkeypatch.setattr(beam_app, "robot_call", mcp_resume)
+    resp = asyncio.run(beam_app.resume(None))
+    assert beam_app.halt["on"] is True and resp.status_code == 409, resp
 
 
 # --------------------------------------------------------------------------- STOP never queues behind other robot calls

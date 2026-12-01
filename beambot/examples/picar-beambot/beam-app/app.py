@@ -1143,9 +1143,10 @@ async def stop():
 
 @app.post("/api/resume")
 async def resume(request: Request):
-    """Clear the latch on the robot (stream app, or the MCP `resume` tool), then in this app. If the robot can't be
-    reached the latch stays: the page keeps showing Resume. Refused while a robot call sent before STOP could still
-    land, and for a JSON POST only from this page (a form or text/plain request from another site is refused)."""
+    """Clear the latch on the robot (stream app, or the MCP `resume` tool if the stream app can't be reached), then in
+    this app. If the robot can't be reached or refuses, the latch stays: the page keeps showing Resume. Refused while
+    a robot call sent before STOP could still land, and for a JSON POST only from this page (a form or text/plain
+    request from another site is refused)."""
     if not from_page(request):
         return JSONResponse({"ok": False, "error": "Resume must be pressed on the dashboard page."}, status_code=403)
     wait = halt.get("quiet_until", 0) - time.time()
@@ -1154,13 +1155,13 @@ async def resume(request: Request):
         return JSONResponse({"ok": False, "halted": True, "retry_after": secs,
                              "error": f"Not yet: a robot call sent before STOP may still be on its way. Try again in {secs} s."},
                             status_code=409, headers={"Retry-After": str(secs)})
-    errors = []
+    errors, at = [], halt["at"]
     try:
         async with httpx.AsyncClient(timeout=3) as http:
             r = await http.post(f"{ROBOT_STREAM_URL}/resume", json={})
         r.raise_for_status()
         via = "stream"
-    except Exception as e:  # noqa: BLE001
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:   # never reached the robot: try the MCP route
         errors.append(f"stream app: {why(e)}")
         body = json.loads((await robot_call("resume", {})).body)
         if not body.get("ok"):
@@ -1168,6 +1169,11 @@ async def resume(request: Request):
                           " (resuming needs the picar-stream role, or a role that grants the `resume` tool)")
             return JSONResponse({"ok": False, "halted": True, "error": "; ".join(errors)}, status_code=502)
         via = "mcp"
+    except Exception as e:  # noqa: BLE001  refused, or may still be resuming: asking again could clear a newer STOP
+        return JSONResponse({"ok": False, "halted": True, "error": f"stream app: {why(e)}"}, status_code=502)
+    if halt["at"] != at:   # STOP was pressed while the robot resumed: that STOP stands
+        return JSONResponse({"ok": False, "halted": True, "error": "STOP was pressed again, resume once more"},
+                            status_code=409)
     halt.update(on=False, at=None, cleared=time.time(), quiet_until=0)
     return {"ok": True, "halted": False, "via": via}
 
