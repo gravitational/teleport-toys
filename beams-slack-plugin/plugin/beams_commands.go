@@ -382,10 +382,12 @@ func (s beamsSession) claude(ctx context.Context, args []string) (string, error)
 	}, args)
 }
 
-// claudeForBot runs Claude Code for a bot request. While planning it runs in
-// plan mode, where it can look around but not change anything; once the user
-// approves, it may use every tool.
-func (s beamsSession) claudeForBot(ctx context.Context, args []string, planning bool) (string, error) {
+// claudeForBot runs Claude Code for a bot request in the Slack thread's own
+// conversation, session: --continue would pick the beam's newest one, which
+// may be another thread's. While planning it runs in plan mode, where it can
+// look around but not change anything; once the user approves, it may use
+// every tool.
+func (s beamsSession) claudeForBot(ctx context.Context, args []string, planning bool, session string) (string, error) {
 	extraArgs := s.runner.Config.ClaudeArgs
 	if extraArgs == nil {
 		extraArgs = defaultClaudeArgs
@@ -401,7 +403,9 @@ func (s beamsSession) claudeForBot(ctx context.Context, args []string, planning 
 		command: func(continued bool, prompt string) []string {
 			command := append(append([]string{"claude", "-p"}, extraArgs...), mode...)
 			if continued {
-				command = append(command, "--continue")
+				command = append(command, "--resume", session)
+			} else {
+				command = append(command, "--session-id", session)
 			}
 			return append(command, prompt)
 		},
@@ -444,6 +448,56 @@ func (s beamsSession) codex(ctx context.Context, args []string) (string, error) 
 			return append(command, prompt)
 		},
 	}, args)
+}
+
+// codexForBot runs Codex for a bot request in the Slack thread's own
+// conversation: a new one, or session when set. It returns the answer and the
+// conversation's ID. Codex can't be given an ID up front and resume --last
+// picks the newest conversation in the directory, which may be another
+// thread's, so the ID comes from the thread.started event of --json.
+func (s beamsSession) codexForBot(ctx context.Context, name, session, prompt string) (string, string, error) {
+	extraArgs := s.runner.Config.CodexArgs
+	if extraArgs == nil {
+		extraArgs = defaultCodexArgs
+	}
+	s.timeout = defaultAgentTimeout
+	if s.runner.Config.CodexTimeout != "" {
+		timeout, err := time.ParseDuration(s.runner.Config.CodexTimeout)
+		if err != nil {
+			return "", "", trace.BadParameter("invalid beams.codex_timeout: %v", err)
+		}
+		s.timeout = timeout
+	}
+	command := append([]string{"codex", "exec", "--skip-git-repo-check", "--json"}, extraArgs...)
+	if session != "" {
+		command = append(command, "resume", session)
+	}
+	// Not through target: it truncates, and the answer is the last event.
+	out, err := s.userTSH(ctx, "beams", "exec", name, shellQuoteJoin(append(command, prompt))+" < /dev/null")
+	if err != nil {
+		return "", "", trace.Wrap(err)
+	}
+	var reply string
+	for _, line := range strings.Split(out, "\n") {
+		var event struct {
+			Type     string `json:"type"`
+			ThreadID string `json:"thread_id"`
+			Item     struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"item"`
+		}
+		if json.Unmarshal([]byte(line), &event) != nil {
+			continue
+		}
+		switch {
+		case event.Type == "thread.started":
+			session = event.ThreadID
+		case event.Type == "item.completed" && event.Item.Type == "agent_message":
+			reply = event.Item.Text
+		}
+	}
+	return reply, session, nil
 }
 
 // shellQuoteJoin quotes each argument for a POSIX shell.

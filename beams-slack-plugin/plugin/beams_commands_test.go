@@ -155,7 +155,13 @@ echo "$@" >> ` + logPath + `
 case "$3 $4" in
 "beams ls") echo '[{"id":"mine","owner":"access-plugin"},{"id":"theirs","owner":"access-plugin"}]' ;;
 "beams add") echo '{"id":"mine","owner":"access-plugin"}' ;;
-"beams exec") printf 'Built the page.\nBEAMS_BOT_ACTION: publish\n' ;;
+"beams exec")
+  case "$*" in
+  *"'--json'"*)
+    printf '%s\n' '{"type":"thread.started","thread_id":"codex-thread-1"}' \
+      '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Built the page.\nBEAMS_BOT_ACTION: publish"}}' ;;
+  *) printf 'Built the page.\nBEAMS_BOT_ACTION: publish\n' ;;
+  esac ;;
 "beams publish") echo '{"id":"mine","url":"https://mine.example"}' ;;
 *) echo ok ;;
 esac

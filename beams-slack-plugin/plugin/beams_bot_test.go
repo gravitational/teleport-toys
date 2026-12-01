@@ -22,6 +22,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,7 @@ func TestBotAsk(t *testing.T) {
 	require.NotContains(t, string(calls), "--identity=/plugin-identity", "the plugin must never act as its own bot identity")
 	require.Contains(t, string(calls), "Request: make a webpage about Seattle and publish it'", "the pending request runs after connecting")
 	require.Contains(t, string(calls), "beams publish mine --format=json")
-	require.Contains(t, string(calls), "'--continue' 'You are the Teleport Beams Bot")
+	require.Regexp(t, `'--resume' '[0-9a-f-]{36}' 'You are the Teleport Beams Bot`, string(calls))
 
 	_, err = runner.Ask(ctx, "T1", "UALICE", "../escape", "hi")
 	require.Error(t, err)
@@ -248,13 +249,13 @@ esac
 	}
 	require.Len(t, execs, 4)
 	require.Contains(t, execs[0], "beams exec first ")
-	require.NotContains(t, execs[0], "'--continue'")
+	require.Contains(t, execs[0], "'--session-id'")
 	require.Contains(t, execs[1], "beams exec first ")
-	require.Contains(t, execs[1], "'--continue'")
+	require.Contains(t, execs[1], "'--resume'")
 	require.Contains(t, execs[2], "beams exec second ")
-	require.NotContains(t, execs[2], "'--continue'", "first run in a newly created beam must start fresh")
+	require.NotContains(t, execs[2], "'--resume'", "first run in a newly created beam must start fresh")
 	require.Contains(t, execs[3], "beams exec second ")
-	require.Contains(t, execs[3], "'--continue'")
+	require.Contains(t, execs[3], "'--resume'")
 }
 
 func TestIsBeamsListQuestion(t *testing.T) {
@@ -347,6 +348,11 @@ func TestThreadStateCompatibility(t *testing.T) {
 	require.NoError(t, writeThreadState(path, threadState{beam: "mine", agent: agentCodex}))
 	require.Equal(t, threadState{beam: "mine", agent: agentCodex}, readThreadState(path))
 	require.Equal(t, threadState{agent: agentClaude}, readThreadState(filepath.Join(t.TempDir(), "missing")))
+	// Threads saved before conversation IDs load without one, so they start fresh.
+	require.NoError(t, os.WriteFile(path, []byte("mine claude"), 0o600))
+	require.Equal(t, threadState{beam: "mine", agent: agentClaude}, readThreadState(path))
+	require.NoError(t, writeThreadState(path, threadState{beam: "mine", agent: agentClaude, session: testSessionID}))
+	require.Equal(t, threadState{beam: "mine", agent: agentClaude, session: testSessionID}, readThreadState(path))
 }
 
 func TestBotAgentPerThread(t *testing.T) {
@@ -368,6 +374,8 @@ func TestBotAgentPerThread(t *testing.T) {
 	out, err := runner.Ask(ctx, "T1", "UALICE", thread, "use codex to make a page")
 	require.NoError(t, err)
 	require.Contains(t, out, "Using Codex for this thread.")
+	require.Contains(t, out, "Built the page.", "the answer comes from Codex's JSON events")
+	require.Contains(t, out, "Published: https://mine.example")
 	for _, text := range []string{"make the title bigger", "use claude to review it", "thanks, tweak the colors"} {
 		_, err := runner.Ask(ctx, "T1", "UALICE", thread, text)
 		require.NoError(t, err, text)
@@ -385,11 +393,11 @@ func TestBotAgentPerThread(t *testing.T) {
 	require.Contains(t, execs[0], "'codex' 'exec'")
 	require.NotContains(t, execs[0], "'resume'")
 	require.Contains(t, execs[1], "'codex' 'exec'")
-	require.Contains(t, execs[1], "'resume' '--last'", "follow-ups continue the Codex conversation")
+	require.Contains(t, execs[1], "'resume' 'codex-thread-1'", "follow-ups continue the thread's Codex conversation")
 	require.Contains(t, execs[2], "'claude' '-p'")
-	require.NotContains(t, execs[2], "'--continue'", "switching agents starts a fresh conversation")
+	require.NotContains(t, execs[2], "'--resume'", "switching agents starts a fresh conversation")
 	require.Contains(t, execs[3], "'claude' '-p'")
-	require.Contains(t, execs[3], "'--continue'")
+	require.Contains(t, execs[3], "'--resume'")
 }
 
 func TestRemoveTargets(t *testing.T) {
@@ -541,7 +549,7 @@ esac
 	require.Contains(t, out, "Reply *yes*")
 	calls, err = os.ReadFile(logPath)
 	require.NoError(t, err)
-	require.Contains(t, string(calls), `'--permission-mode' 'plan' '--continue' 'The user replied to your plan: yes, but check example.org too`)
+	require.Regexp(t, `'--permission-mode' 'plan' '--resume' '[0-9a-f-]{36}' 'The user replied to your plan: yes, but check example.org too`, string(calls))
 
 	// Yes carries it out in the same conversation.
 	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "yes please")
@@ -550,7 +558,7 @@ esac
 	require.Contains(t, out, "Published: https://mine.example")
 	calls, err = os.ReadFile(logPath)
 	require.NoError(t, err)
-	require.Contains(t, string(calls), `'claude' '-p' '--dangerously-skip-permissions' '--continue' 'The user approved your plan.`)
+	require.Regexp(t, `'claude' '-p' '--dangerously-skip-permissions' '--resume' '[0-9a-f-]{36}' 'The user approved your plan.`, string(calls))
 
 	// No drops a plan.
 	_, err = runner.Ask(ctx, "T1", "UALICE", thread, "now delete the script")
@@ -558,4 +566,62 @@ esac
 	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "no thanks")
 	require.NoError(t, err)
 	require.Equal(t, "OK, I won't go ahead with that.", out)
+}
+
+// A yes approves the plan made in its own thread, even when another thread
+// planned in the same beam since.
+func TestBotApprovalStaysInThread(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "calls")
+	tshPath := filepath.Join(dir, "tsh")
+	script := `#!/bin/sh
+echo "$@" >> ` + logPath + `
+case "$3 $4" in
+"beams ls") echo '[{"id":"mine","owner":"alice@example.com"}]' ;;
+"beams exec")
+  case "$6" in
+  *"'plan'"*) printf 'Plan:\n- change the page\nBEAMS_BOT_ACTION: approve\n' ;;
+  *) echo 'Done.' ;;
+  esac ;;
+*) echo ok ;;
+esac
+`
+	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	runner := BeamsCommandRunner{
+		Config: BeamsConfig{
+			TSHPath:     tshPath,
+			ProfilesDir: t.TempDir(),
+			BotName:     "teleport-beams-bot",
+			Users:       map[string]string{"UALICE": "alice@example.com"},
+		},
+		MintIdentity: fakeMint,
+	}
+	ctx := t.Context()
+	_, err := runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
+	require.NoError(t, err)
+	threadA, threadB := "C1-1700000000.014000", "C1-1700000000.015000"
+
+	for _, thread := range []string{threadA, threadB} {
+		out, err := runner.Ask(ctx, "T1", "UALICE", thread, "make the title bigger")
+		require.NoError(t, err)
+		require.Contains(t, out, "Reply *yes*")
+	}
+	_, err = runner.Ask(ctx, "T1", "UALICE", threadA, "yes")
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	var execs []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, "beams exec mine") {
+			execs = append(execs, line)
+		}
+	}
+	require.Len(t, execs, 3)
+	sessionID := regexp.MustCompile(`'--session-id' '([0-9a-f-]{36})'`)
+	a, b := sessionID.FindStringSubmatch(execs[0]), sessionID.FindStringSubmatch(execs[1])
+	require.NotNil(t, a, "thread A starts its own conversation")
+	require.NotNil(t, b, "thread B starts its own conversation")
+	require.NotEqual(t, a[1], b[1])
+	require.Contains(t, execs[2], "'--dangerously-skip-permissions' '--resume' '"+a[1]+"' 'The user approved your plan.")
 }
