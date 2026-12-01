@@ -15,8 +15,12 @@ export function longFlag(arg: string): string {
 export function validateKubeConnectionArgs(args: readonly string[]): void {
   let verb: string | undefined;
   try { verb = args[skipGlobals(args, 0)]; } catch { /* classification will reject unsupported globals */ }
-  for (const arg of args) {
-    if (arg === "--") break;
+  for (const [i, arg] of args.entries()) {
+    if (arg === "--") {
+      // kubectl lets a flag without an attached value take -- as its value and keeps parsing flags.
+      if (/^(--[^=]+|-[^-])$/.test(args[i - 1] ?? "")) throw new Error(`kubectl flag before -- needs its value attached with "="; write ${args[i - 1]}=<value>`);
+      break;
+    }
     if (arg.startsWith("--")) {
       if (CONNECTION_FLAGS.has(longFlag(arg))) throw new Error("Kubernetes credential and connection overrides are not allowed");
     } else if (/^-[^-]/.test(arg)) {

