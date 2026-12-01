@@ -3,7 +3,7 @@ import { BeamItem, setBeamLabel } from './beamItem';
 import { BeamsProvider } from './beamsProvider';
 import { PhasesProvider } from './phasesProvider';
 import { PhaseItem } from './phaseItem';
-import { BeamFileExplorer, FileItem } from './fileExplorer';
+import { BeamFileExplorer, FileItem, copyAskingToReplace } from './fileExplorer';
 import { addBeam, removeBeam, publishBeam, unpublishBeam, execOnBeam, shellSingleQuote, scpFromBeam, checkStatus, listBeams, waitForBeamReady, detectRepoRoot, tshErrorMessage, tshBinary, listClusterProfiles, Phase, listPhases, listFailedPhaseSnapshots, removePhase } from './tsh';
 import { openBeamTerminal, openPhaseAddTerminal, openPhaseAddForkTerminal, openPhaseEditTerminal, openPhaseSnapshotTerminal, openPhaseApplyTerminal, closeBeamTerminals, untrackBeamTerminal } from './terminal';
 import { reportTshError } from './notify';
@@ -576,11 +576,13 @@ export function registerCommands(
                 }
                 const destUri = vscode.Uri.joinPath(destFolder[0], item.entry.name);
                 try {
-                    await vscode.window.withProgress(
+                    const copied = await vscode.window.withProgress(
                         { location: vscode.ProgressLocation.Notification, title: `Downloading "${item.entry.name}"...` },
-                        () => vscode.workspace.fs.copy(beamUri, destUri, { overwrite: true })
+                        () => copyAskingToReplace(beamUri, destUri, destUri.fsPath)
                     );
-                    vscode.window.showInformationMessage(`Downloaded to ${destUri.fsPath}.`);
+                    if (copied) {
+                        vscode.window.showInformationMessage(`Downloaded to ${destUri.fsPath}.`);
+                    }
                 } catch (err: unknown) {
                     reportTshError(err, { beamId: item.entry.beamId, action: 'download folder' });
                 }

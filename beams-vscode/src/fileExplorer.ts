@@ -4,6 +4,29 @@ import { Beam, execOnBeam, classifyTshError, tshErrorMessage, shellSingleQuote }
 import { reportTshError } from './notify';
 import { PollConsumer } from './polling';
 
+// VS Code's copy with `overwrite: true` deletes an existing target first, which would wipe a
+// whole folder. Replace only after the user confirms; returns false if they declined.
+export async function copyAskingToReplace(source: vscode.Uri, target: vscode.Uri, targetLabel: string): Promise<boolean> {
+    try {
+        await vscode.workspace.fs.copy(source, target, { overwrite: false });
+        return true;
+    } catch (err: unknown) {
+        if (!(err instanceof vscode.FileSystemError && err.code === 'FileExists')) {
+            throw err;
+        }
+    }
+    const choice = await vscode.window.showWarningMessage(
+        `"${targetLabel}" already exists. Replace it? Everything there now will be deleted.`,
+        { modal: true },
+        'Replace'
+    );
+    if (choice !== 'Replace') {
+        return false;
+    }
+    await vscode.workspace.fs.copy(source, target, { overwrite: true });
+    return true;
+}
+
 interface FileEntry {
     name: string;
     path: string;
@@ -201,6 +224,7 @@ export class BeamFileExplorer implements vscode.TreeDataProvider<FileTreeItem>, 
         const dir = targetDir.endsWith('/') ? targetDir : `${targetDir}/`;
 
         const failures: string[] = [];
+        let uploaded = 0;
         await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Notification, title: 'Uploading files...' },
             async progress => {
@@ -209,7 +233,9 @@ export class BeamFileExplorer implements vscode.TreeDataProvider<FileTreeItem>, 
                     progress.report({ message: name });
                     const destUri = vscode.Uri.parse(`beam://${beamId}${dir}${name}`);
                     try {
-                        await vscode.workspace.fs.copy(uri, destUri, { overwrite: true });
+                        if (await copyAskingToReplace(uri, destUri, `${dir}${name}`)) {
+                            uploaded++;
+                        }
                     } catch (err: unknown) {
                         failures.push(`${name}: ${err instanceof Error ? err.message : err}`);
                     }
@@ -222,7 +248,7 @@ export class BeamFileExplorer implements vscode.TreeDataProvider<FileTreeItem>, 
             vscode.window.showErrorMessage(`Some files failed to upload:\n${failures.join('\n')}`);
         } else {
             vscode.window.showInformationMessage(
-                `Uploaded ${localUris.length} item${localUris.length === 1 ? '' : 's'} to ${targetDir}.`
+                `Uploaded ${uploaded} item${uploaded === 1 ? '' : 's'} to ${targetDir}.`
             );
         }
     }
