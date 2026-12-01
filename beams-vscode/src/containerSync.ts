@@ -30,6 +30,12 @@ function hashString(s: string): number {
     return h;
 }
 
+// The developer edited a synced file inside the container if its mtime moved since our last write.
+function editedLocally(localPath: string, lastWritten: number | undefined): boolean {
+    return lastWritten !== undefined && fs.existsSync(localPath)
+        && Math.floor(fs.statSync(localPath).mtimeMs / 1000) !== lastWritten;
+}
+
 // Beam -> local container, one-directional pull only. This engine only ever
 // writes into the host-side workspace directory that the (network-less)
 // container has bind-mounted — it never reads anything back out of the
@@ -111,16 +117,20 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
             for (const known of [...st.remoteMtimes.keys()]) {
                 if (!pathSet.has(known)) {
                     const localPath = path.join(workspaceDir, known);
-                    if (fs.existsSync(localPath)) {
+                    if (fs.existsSync(localPath) && !editedLocally(localPath, st.writtenLocalMtimes.get(known))) {
                         fs.rmSync(localPath, { force: true });
+                        deletedCount++;
                     }
                     st.remoteMtimes.delete(known);
-                    st.writtenLocalMtimes.delete(known);
-                    deletedCount++;
                 }
             }
             if (deletedCount > 0) {
                 this.log(beamId, `removed ${deletedCount} file(s) no longer present on beam`);
+            }
+            const gone = [...st.writtenLocalMtimes.keys()].filter(p => !pathSet.has(p));
+            if (gone.length > 0) {
+                gone.forEach(p => st.writtenLocalMtimes.delete(p));
+                updateWrittenLocalMtimes(beamId, Object.fromEntries(st.writtenLocalMtimes));
             }
 
             if (paths.length === 0) {
@@ -199,14 +209,9 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
                 const applied: string[] = [];
                 const skipped: string[] = [];
                 for (const p of changed) {
-                    const localPath = path.join(workspaceDir, p);
-                    if (!forceApply && fs.existsSync(localPath)) {
-                        const localMtime = Math.floor(fs.statSync(localPath).mtimeMs / 1000);
-                        const lastWritten = st.writtenLocalMtimes.get(p);
-                        if (lastWritten !== undefined && localMtime !== lastWritten) {
-                            skipped.push(p);
-                            continue;
-                        }
+                    if (!forceApply && editedLocally(path.join(workspaceDir, p), st.writtenLocalMtimes.get(p))) {
+                        skipped.push(p);
+                        continue;
                     }
                     applied.push(p);
                 }
