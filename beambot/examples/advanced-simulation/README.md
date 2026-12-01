@@ -108,6 +108,11 @@ node runs code older than the heartbeat: deploy the safety node too. The heartbe
 carries no name and stops every robot on the port. Like STOP, the heartbeat isn't authenticated. It tells the nodes
 the safety node is alive; it doesn't decide who may move the robot (Teleport does).
 
+A latched STOP survives a restart of the node: a crash, an OOM kill, or a redeploy (`setup_pi.sh` restarts the
+service). Each node saves it to `/var/lib/beambot-sim/estop` (`StateDirectory=beambot-sim`), and only
+`admin_reset_estop` removes it. A file the node can't read counts as latched. Run outside systemd, a node keeps the
+latch in memory unless you set `ESTOP_FILE`.
+
 ## Put an agent in a beam
 
 From a normal (non-delegated) `tsh login`:

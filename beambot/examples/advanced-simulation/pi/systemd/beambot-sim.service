@@ -13,6 +13,9 @@ WorkingDirectory=/opt/beambot-sim
 ExecStart=/opt/beambot-sim/venv/bin/python -m robot_mcp
 Restart=always
 RestartSec=2
+# The e-stop latch is saved under $STATE_DIRECTORY (/var/lib/beambot-sim), so a restart (a crash, an OOM kill, a
+# redeploy) comes back still latched. A human clears it with admin_reset_estop.
+StateDirectory=beambot-sim
 # Pi 3 has 1 GB; keep the server small and the Teleport agent happy
 MemoryMax=250M
 NoNewPrivileges=true

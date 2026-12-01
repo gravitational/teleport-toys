@@ -1,6 +1,6 @@
 """Local safety layer. Enforced on the Pi, never trusted to the agent.
 
-* Latched e-stop: once tripped, every act_* tool is refused until admin_reset_estop.
+* Latched e-stop: once tripped, every act_* tool is refused until admin_reset_estop, also after a restart.
 * LAN broadcast: any node (or the physical button on the safety Pi) can trip
   e-stop on every node via UDP broadcast. The packet can only STOP the robot,
   never move it, so it is deliberately unauthenticated and works even if the
@@ -11,6 +11,7 @@
   control (Teleport decides who may move the robot).
 * Watchdog helper: timed motions always auto-stop.
 """
+import json
 import logging
 import os
 import socket
@@ -27,9 +28,31 @@ HEARTBEAT = HEARTBEAT_MAGIC + b"|" + ROBOT_NAME.encode()[:100]  # named: another
 HEARTBEAT_MS = int(os.environ.get("ESTOP_HEARTBEAT_MS", "500"))                   # how often the safety node beats
 HEARTBEAT_TIMEOUT_MS = int(os.environ.get("ESTOP_HEARTBEAT_TIMEOUT_MS", "3000"))  # silence after which others stop
 MAX_MOTION_MS = int(os.environ.get("MAX_MOTION_MS", "2000"))
+# The latch is saved here so a restart (Restart=always, an OOM kill, a redeploy) comes back still latched. systemd sets
+# $STATE_DIRECTORY (StateDirectory=beambot-sim); ESTOP_FILE overrides it, ESTOP_FILE="" turns it off.
+# shortcut: with neither set (a laptop run, the tests) the latch is in memory only, set ESTOP_FILE outside systemd.
+_state_dir = os.environ.get("STATE_DIRECTORY", "").split(":")[0]
+ESTOP_FILE = os.environ.get("ESTOP_FILE", _state_dir and os.path.join(_state_dir, "estop")) or None
+
+
+def _load():
+    """The latch saved before a restart. A file that is there but can't be read or parsed counts as latched."""
+    clear = {"estopped": False, "reason": None, "since": None, "source": None}
+    if not ESTOP_FILE:
+        return clear
+    try:
+        with open(ESTOP_FILE) as f:
+            saved = json.load(f)
+        return {"estopped": True, "reason": saved["reason"], "since": saved["since"], "source": saved["source"]}
+    except FileNotFoundError:
+        return clear
+    except Exception as e:  # noqa: BLE001  unreadable or corrupt: we can't tell, so stay latched
+        return {"estopped": True, "reason": f"unreadable e-stop file ({e})", "since": time.time(), "source": ESTOP_FILE}
+
 
 _lock = threading.Lock()
-_state = {"estopped": False, "reason": None, "since": None, "source": None}
+_state = _load()
+_file_lock = threading.Lock()  # one file update at a time, so the file ends up matching the latch in memory
 _stop_hooks = []
 _listener = {"up": False}  # True only while the e-stop listener is bound and its thread alive
 _heartbeat = {"required": True, "last": None}  # last: monotonic time of the last heartbeat heard
@@ -48,6 +71,25 @@ def _run_stop_hooks():
             log.exception("stop hook failed")
 
 
+def _save():
+    """Make the saved latch match the one in memory. If that fails the latch in memory still holds."""
+    if not ESTOP_FILE:
+        return
+    with _file_lock:
+        s = state()
+        try:
+            if s["estopped"]:
+                with open(ESTOP_FILE, "w") as f:
+                    json.dump(s, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+            elif os.path.lexists(ESTOP_FILE):
+                os.unlink(ESTOP_FILE)
+        except OSError as e:
+            log.error("could not update the e-stop file %s (latched=%s), a restart reads the old one: %s",
+                      ESTOP_FILE, s["estopped"], e)
+
+
 def trip(reason, source="local", broadcast=True):
     with _lock:
         first = not _state["estopped"]
@@ -55,13 +97,17 @@ def trip(reason, source="local", broadcast=True):
     _run_stop_hooks()
     if first:
         log.warning("E-STOP tripped: %s (source=%s)", reason, source)
-    if broadcast:
-        send_broadcast(reason)
+    try:
+        if broadcast:
+            send_broadcast(reason)
+    finally:
+        _save()  # motors first (this node's, then the others'), then the disk
 
 
 def reset(by):
     with _lock:
         _state.update(estopped=False, reason=None, since=None, source=None)
+    _save()
     log.warning("E-STOP reset by %s", by)
 
 

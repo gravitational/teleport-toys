@@ -512,3 +512,36 @@ def test_max_motion_ms_stays_at_two_seconds(sim, monkeypatch):
     t = time.monotonic()
     assert safety.timed(600000, lambda: None, lambda: None) == 40
     assert time.monotonic() - t < 1
+
+
+# =========================================================================== 9. the latch survives a restart
+def test_a_latched_estop_survives_a_restart(node, tmp_path):
+    """systemd restarts the node (Restart=always, an OOM kill under MemoryMax, every deploy). The latch lived in memory,
+    so the restarted node moved again."""
+    state = tmp_path / "state"                          # what StateDirectory=beambot-sim gives the unit
+    state.mkdir()
+    n = ready(node(STATE_DIRECTORY=state))
+    assert not call(n.port, "safety_stop", {"reason": "person in the way"})["isError"]
+    n.proc.kill()
+    n.proc.wait(10)
+    n = ready(node(STATE_DIRECTORY=state))
+    res = call(n.port, "act_turn", TURN)
+    assert res["isError"] and "E-STOP is latched" in text(res) and "person in the way" in text(res), res
+    assert not call(n.port, "admin_reset_estop", {"confirm": True})["isError"]
+    assert not (state / "estop").exists()
+    n.proc.kill()
+    n.proc.wait(10)
+    n = ready(node(STATE_DIRECTORY=state))
+    assert not call(n.port, "act_turn", TURN)["isError"], "a reset latch came back after a restart"
+
+
+def test_a_bad_estop_file_never_lets_the_node_move(node, tmp_path):
+    corrupt = tmp_path / "corrupt"
+    corrupt.write_text("{half a write")
+    n = ready(node(ESTOP_FILE=corrupt))
+    res = call(n.port, "act_turn", TURN)
+    assert res["isError"] and "E-STOP is latched" in text(res), "a file it can't read must count as latched"
+    n = ready(node(ESTOP_FILE=tmp_path / "no-such-dir/estop"))        # can't be written: the latch in memory holds
+    assert not call(n.port, "safety_stop", {"reason": "test"})["isError"]
+    res = call(n.port, "act_turn", TURN)
+    assert res["isError"] and "E-STOP is latched" in text(res), res
