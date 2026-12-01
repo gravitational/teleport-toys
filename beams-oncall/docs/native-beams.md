@@ -25,11 +25,13 @@ workload identities. Reviews use a human's normal Teleport login outside the
 workload.
 
 The configured request role grants namespace-scoped Kubernetes write access.
-The execution role also permits reading Access Request metadata so the runner
-can recheck approval after elevation. Current native request-listing clients
-require that explicit permission for an elevated workload. Do not assign it as
-standing access to the operator or include it in beam creation roles. Before
-approval, the executor has only its delegated read access.
+Teleport must allow the executor to read its own Access Request after elevation
+so it can recheck approval. The example relies on Teleport's implicit visibility
+of own requests and reviewable requests; it grants no blanket `access_request`
+list/read permission, which would expose every request's complete reason and
+plan. Verify own-request visibility with your deployed client and tenant policy.
+Do not assign the write role as standing access to the operator or include it in
+beam creation roles. Before approval, the executor has only delegated read access.
 Your tenant must allow delegation of standing read roles, including for the
 nested investigator-to-executor path. With no explicit beam role override,
 Beams uses its native delegation defaults. Role names and label selectors are
@@ -66,6 +68,18 @@ its beam uses a separate native SSH invocation with the request role selected
 at submission time. `beamctl logs investigator` shows its output. LLM calls use
 the native gateway; there is no extra SSH recording client or application-managed
 transcript service.
+
+The operator's request list verifies each candidate against a live beam's native
+SSH owner chain, deployed plan and request ID before offering review, execution
+or removal. Nested executors name the investigator as their immediate owner and
+retain the human in their SSH owner chain, including after the investigator is
+removed. A plan-shaped request reason and a local cache entry do not establish
+that binding.
+Human request listing cannot use `--my-requests`: the native executor is the
+requester. Runner approval checks do use it, under the executor's own identity.
+The example reviewer policy excludes holders of the read and write roles;
+adapt those exclusions together with role names to keep submitters and reviewers
+separate. Teleport enforces that policy even when a request comes from a beam.
 
 Primary references:
 

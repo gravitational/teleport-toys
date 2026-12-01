@@ -288,7 +288,7 @@ test("CLI explains missing setup without prompting or creating files in noninter
   const f = fixture(t);
   const env = { ...process.env, ONCALLRC: f.path, HOME: f.dir };
   for (const key of Object.keys(env)) if (key.startsWith("CR_") || key.startsWith("TELEPORT_")) delete env[key];
-  const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", "request-id"], { env, echo: false });
+  const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", "00000000-0000-4000-8000-000000000003"], { env, echo: false });
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Missing settings: proxy.*npm run oncall -- setup/);
   assert.equal(existsSync(f.path), false);
@@ -308,13 +308,13 @@ test("interactive commands reuse the active tsh profile without asking for a pro
 const a=process.argv.slice(2);
 if(a.includes('status')) console.log(JSON.stringify({active:{profile_url:'https://current.example.com:443'}}));
 else if(a[a.indexOf('--proxy')+1]!=='current.example.com:443') process.exit(90);
-else console.log(JSON.stringify([{metadata:{name:'request-id'},spec:{user:'requester',roles:['tenant-write'],state:'PENDING'}}]));
+else console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'requester',roles:['tenant-write'],state:'PENDING'}}]));
 `, { mode: 0o755 });
   const env = { ...process.env, HOME: f.dir, ONCALLRC: f.path, PATH: `${f.dir}:${process.env.PATH}` };
   for (const key of Object.keys(env)) if (key.startsWith("CR_") || key.startsWith("TELEPORT_")) delete env[key];
-  const result = await run([process.execPath, "--import", preload, "--import", "tsx", "cli/oncall.ts", "status", "request-id"], { env, echo: false });
+  const result = await run([process.execPath, "--import", preload, "--import", "tsx", "cli/oncall.ts", "status", "00000000-0000-4000-8000-000000000003"], { env, echo: false });
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /request request-id/);
+  assert.match(result.stdout, /request 00000000-0000-4000-8000-000000000003/);
   assert.doesNotMatch(result.stderr, /Teleport proxy|Oncall setup|Complete the settings/);
 });
 
@@ -354,11 +354,11 @@ for (const legacy of [false, true]) test(legacy ? "bare CLI opens setup for an e
   writeFileSync(preload, "for (const stream of [process.stdin, process.stdout, process.stderr]) Object.defineProperty(stream, 'isTTY', {value: true}); Object.defineProperty(process.stdout, 'columns', {value: 120}); Object.defineProperty(process.stdout, 'rows', {value: 30});\n");
   writeFileSync(join(f.dir, "tsh"), `#!${process.execPath}
 const a = process.argv.slice(2);
-console.log(JSON.stringify(a.includes('ls') ? [{metadata:{name:'request-id'},spec:{user:'requester',roles:['tenant-write'],state:'PENDING'}}] : {}));
+console.log(JSON.stringify(a.includes('ls') ? [{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'requester',roles:['tenant-write'],state:'PENDING'}}] : {}));
 `, { mode: 0o755 });
   const env = { ...process.env, HOME: f.dir, ONCALLRC: f.path, PATH: `${f.dir}:${process.env.PATH}` };
   for (const key of Object.keys(env)) if (key.startsWith("CR_") || key.startsWith("TELEPORT_")) delete env[key];
-  const child = spawn(process.execPath, ["--import", preload, "--import", "tsx", "cli/oncall.ts", ...(legacy ? [] : ["status", "request-id"])], { env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--import", preload, "--import", "tsx", "cli/oncall.ts", ...(legacy ? [] : ["status", "00000000-0000-4000-8000-000000000003"])], { env, stdio: ["pipe", "pipe", "pipe"] });
   const prompts = legacy ? ["Teleport proxy", "Kubernetes cluster (", "Investigation model ("] : ["Teleport proxy"];
   const answers = legacy ? ["teleport.example.com", "", ""] : ["teleport.example.com"];
   let output = "", errors = "", cursor = 0, quit = false;
@@ -376,6 +376,6 @@ console.log(JSON.stringify(a.includes('ls') ? [{metadata:{name:'request-id'},spe
   clearTimeout(timer);
   assert.equal(code, 0, errors);
   assert.equal(cursor, prompts.length);
-  assert.match(output, legacy ? /Alerts.*Investigations.*Change Requests/ : /request request-id/);
+  assert.match(output, legacy ? /Alerts.*Investigations.*Change Requests/ : /request 00000000-0000-4000-8000-000000000003/);
   assert.equal(loadConfig(f.path).proxies["teleport.example.com:443"].approval_role, undefined);
 });

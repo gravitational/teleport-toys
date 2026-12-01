@@ -11,7 +11,7 @@ import { CRSchema, parseCR, serializeCR, validateChangeSemantics, validateComman
 import { type InvestigationResult } from "../shared/investigation";
 import { getProxy } from "../shared/settings";
 import { nativeEnv } from "../shared/native";
-import { run as runCommand } from "../shared/teleport";
+import { quoteShellArg, run as runCommand } from "../shared/teleport";
 import { investigateKubernetes } from "./kubectl";
 import { auditQuery } from "./audit";
 import bundledPrompt from "./prompt.md";
@@ -111,7 +111,8 @@ async function main(): Promise<InvestigationResult> {
         resourceName: p?.resourceName ? String(p.resourceName) : undefined,
         includeReads: Boolean(p?.includeReads), limit,
       });
-      const r = await run(["tctl", "audit", "query", "exec", sql, `--days=${auditDays(sinceMs)}`, "--format=json", "--auth-server", proxy], 30_000);
+      const queryArgv = ["tctl", "audit", "query", "exec", sql, `--days=${auditDays(sinceMs)}`, "--format=json", "--auth-server", proxy];
+      const r = await run(queryArgv, 30_000);
       if (r.code !== 0) {
         if (!auditEvidence) auditEvidence = `Teleport audit query failed (exit ${r.code}): ${(r.stderr || r.stdout).slice(0, 500)}`;
         return { content: [{ type: "text", text: `audit query failed (exit ${r.code}):\n${(r.stderr || r.stdout).slice(0, 2000)}` }], details: { error: true } };
@@ -129,7 +130,7 @@ async function main(): Promise<InvestigationResult> {
       const verbIdx = header.indexOf("verb");
       const term = (nameIdx >= 0 && body[0]?.[nameIdx]) || (userIdx >= 0 && body[0]?.[userIdx]) || undefined;
       const auditUrl = `https://${proxyHost}/web/cluster/${proxyHost}/audit${term ? `?search=${encodeURIComponent(term)}` : ""}`;
-      const queryLine = `tctl audit query exec ${JSON.stringify(sql)} --days=${auditDays(sinceMs)} --format=json --auth-server ${proxy}`;
+      const queryLine = queryArgv.map(quoteShellArg).join(" ");
       const writes = verbIdx < 0 ? [] : body.filter((row) => ["PATCH", "PUT", "POST", "DELETE"].includes(row[verbIdx]));
       if (writes.length) {
         auditEvidence = `Related Teleport audit events (correlation does not establish cause):\n${header.join(" | ")}\n${writes.slice(0, 3).map((row) => row.join(" | ").slice(0, 300)).join("\n")}\nAudit: ${auditUrl}\nQuery: ${queryLine}`.slice(0, 2000);
@@ -170,7 +171,11 @@ async function main(): Promise<InvestigationResult> {
     }),
     execute: async (_id, params: any) => {
       if (outcome) throw new Error("investigation already concluded");
-      const cr = CRSchema.parse({ kind: "change-request", ...params, ...(auditEvidence ? { audit_evidence: auditEvidence } : {}), alert: {
+      const cr = CRSchema.parse({ kind: "change-request", summary: params.summary, risk: params.risk,
+        steps: Array.isArray(params.steps) ? params.steps.map((step: any) => ({
+          name: step.name, run: step.run, rollback: step.rollback, verify: step.verify,
+        })) : params.steps,
+        ...(auditEvidence ? { audit_evidence: auditEvidence } : {}), alert: {
         name: alertName, fingerprint: alert?.fingerprint, namespace: alert?.labels?.namespace, since: alert?.startsAt,
       } });
       validateCommands(cr, ["kubectl"]);
@@ -204,7 +209,7 @@ async function main(): Promise<InvestigationResult> {
   let turns = 0;
   const agent = new Agent({
     initialState: {
-      systemPrompt: loadPrompt(args.prompt!).replaceAll("{{alert_name}}", alertName).replaceAll("{{runbooks}}", runbooks),
+      systemPrompt: loadPrompt(args.prompt!).replaceAll("{{runbooks}}", runbooks),
       model,
       thinkingLevel: thinking as ThinkingLevel,
       tools: [kubectlTool, auditTool, draftTool, concludeTool],
@@ -266,7 +271,7 @@ function loadRunbooks(dir: string, name: string): string {
   const general = files.filter((f) => f.startsWith("_") && f !== "_default.md");
   const specific = files.includes(`${name}.md`) ? `${name}.md` : files.includes("_default.md") ? "_default.md" : undefined;
   const parts = [...general, ...(specific ? [specific] : [])].map((f) => `<!-- runbooks/${f} -->\n${readFileSync(join(dir, f), "utf8").trim()}`);
-  if (!specific) parts.push(`No runbook for ${name}. Available: ${files.join(", ")}`);
+  if (!specific) parts.push(`No specific runbook selected. Available: ${files.join(", ")}`);
   return parts.join("\n\n---\n\n");
 }
 

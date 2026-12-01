@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-for (const outcome of ["success", "owned-resources", "explicit-group", "audited-fault", "audited-denied", "unrelated-resource", "unhealthy", "http-failure", "missing-cluster", "invalid-name"]) {
+for (const outcome of ["success", "owned-resources", "explicit-group", "rerun-without-group", "audited-fault", "audited-denied", "unrelated-resource", "unhealthy", "http-failure", "missing-cluster", "invalid-name"]) {
   test(`development example scopes the fault and validates its baseline: ${outcome}`, (t) => {
     const dir = mkdtempSync(join(tmpdir(), "oncall-example-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -13,6 +13,7 @@ for (const outcome of ["success", "owned-resources", "explicit-group", "audited-
     writeFileSync(join(dir, "kubectl"), `#!${process.execPath}
 const fs = require('node:fs'), args = process.argv.slice(2), outcome = process.env.ONCALL_TEST_OUTCOME;
 fs.appendFileSync(process.env.ONCALL_TEST_CALLS, JSON.stringify(args)+'\\n');
+if(args.includes('apply')) fs.copyFileSync(args[args.indexOf('-f')+1], process.env.ONCALL_TEST_CALLS+'-applied');
 if(args.includes('get') && args.includes('-f')) {
  const labels = outcome === 'owned-resources' ? {'app.kubernetes.io/part-of':'oncall-change-example'} : {owner:'someone-else'};
  console.log(JSON.stringify({items:['owned-resources','unrelated-resource'].includes(outcome) ? [{kind:'Deployment',metadata:{namespace:'chosen-workload',name:'chosen-web',labels}}] : []}));
@@ -26,6 +27,14 @@ fs.appendFileSync(process.env.ONCALL_TEST_TSH_CALLS, JSON.stringify(args)+'\\n')
 if(process.env.ONCALL_TEST_OUTCOME === 'audited-denied') process.exit(23);
 `, { mode: 0o755 });
     const callsPath = join(dir, "calls");
+    if (outcome === "rerun-without-group") {
+      const previous = spawnSync(process.execPath, ["scripts/example-resources.mjs"], { encoding: "utf8", env: {
+        ...process.env, CR_EXAMPLE_NAMESPACE: "chosen-workload", CR_EXAMPLE_DEPLOYMENT: "chosen-web",
+        CR_MONITORING_NAMESPACE: "chosen-monitoring", CR_MONITORING_RELEASE: "chosen-release", CR_KUBE_WRITE_GROUP: "previously-selected-group",
+      } });
+      assert.equal(previous.status, 0, previous.stderr);
+      writeFileSync(join(dir, "example-resources.json"), previous.stdout, { mode: 0o600 });
+    }
     const result = spawnSync("bash", ["scripts/example-up.sh"], {
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CR_KUBE_CLUSTER: "chosen-cluster", CR_KIND_STATE_DIR: dir,
         CR_EXAMPLE_NAMESPACE: outcome === "invalid-name" ? 'bad"namespace' : "chosen-workload", CR_EXAMPLE_DEPLOYMENT: "chosen-web",
@@ -34,7 +43,7 @@ if(process.env.ONCALL_TEST_OUTCOME === 'audited-denied') process.exit(23);
         CR_PROXY: "teleport.example.com:443", CR_EXAMPLE_FAULT_VIA_TELEPORT: outcome.startsWith("audited-") ? "1" : "0",
         ONCALL_TEST_OUTCOME: outcome, ONCALL_TEST_CALLS: callsPath, ONCALL_TEST_TSH_CALLS: join(dir, 'tsh-calls') }, encoding: "utf8",
     });
-    assert.equal(result.status, ["success", "owned-resources", "explicit-group", "audited-fault"].includes(outcome) ? 0 : outcome === "unhealthy" ? 17 : outcome === "http-failure" ? 18 : outcome === "audited-denied" ? 23 : 1, result.stderr);
+    assert.equal(result.status, ["success", "owned-resources", "explicit-group", "rerun-without-group", "audited-fault"].includes(outcome) ? 0 : outcome === "unhealthy" ? 17 : outcome === "http-failure" ? 18 : outcome === "audited-denied" ? 23 : 1, result.stderr);
     if (["missing-cluster", "invalid-name"].includes(outcome)) {
       assert.match(result.stderr, outcome === "missing-cluster" ? /run scripts\/kind-up.sh first/ : /Invalid example resource name/);
       return;
@@ -62,11 +71,15 @@ if(process.env.ONCALL_TEST_OUTCOME === 'audited-denied') process.exit(23);
     assert.equal(rule.metadata.labels.release, "chosen-release");
     assert.equal(rule.spec.groups[0].rules[0].expr, 'max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="chosen-workload",deployment="chosen-web"}) < 2');
     const binding = manifest.items.find(item => item.kind === "RoleBinding");
-    if (outcome === "explicit-group") {
-      assert.equal(binding.subjects[0].name, "tenant-approved-group");
+    if (["explicit-group", "rerun-without-group"].includes(outcome)) {
+      assert.equal(binding.subjects[0].name, outcome === "explicit-group" ? "tenant-approved-group" : "previously-selected-group");
       const role = manifest.items.find(item => item.kind === "Role");
       assert.deepEqual(role.rules[0].resourceNames, ["chosen-web"]);
       assert.deepEqual(role.rules[0].resources, ["deployments", "deployments/scale"]);
+      if (outcome === "rerun-without-group") {
+        const applied = JSON.parse(readFileSync(callsPath + "-applied", "utf8"));
+        assert.equal(applied.items.some(item => ["Role", "RoleBinding"].includes(item.kind)), false, "preserve old RBAC for cleanup without reapplying it");
+      }
     } else assert.equal(binding, undefined, "never invent a write group");
     if (outcome.startsWith("audited-")) {
       assert.equal(scale, undefined, "never fall back to the local administrator connection");

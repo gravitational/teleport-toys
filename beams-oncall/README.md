@@ -70,10 +70,12 @@ a role that remains only in a cached `tsh` login. You can use explicit beam role
 to narrow delegation.
 
 The requested write role must never be a standing beam role. The executor must
-be able to request it, and it must grant namespace-scoped Kubernetes writes and
-list/read access to Access Request metadata so the executor can recheck approval
-after elevation. Existing review policies decide who may approve. The app creates
-no users or reviewer accounts.
+be able to request it, and it must grant namespace-scoped Kubernetes writes.
+Teleport must preserve the executor's ability to read its own request after
+elevation. Blanket `access_request` list/read grants expose complete plans and
+are omitted from the example. Existing review policies decide who may approve;
+the example excludes submitters' read and write roles from reviewing. The app
+creates no users or reviewer accounts.
 
 The optional references [teleport/roles.yaml](teleport/roles.yaml) and
 [examples/kubernetes-rbac.yaml](examples/kubernetes-rbac.yaml) use `YOUR_*`
@@ -91,7 +93,8 @@ commands require their settings in the file or environment and never prompt.
 
 Investigations need a model available through your tenant's Beams gateway. You can
 build an optional tools Phase from [phase.yaml](phase.yaml) and select it in setup.
-Without one, bootstraps install kubectl v1.31.14; keep it compatible with your cluster.
+Without one, bootstraps install kubectl v1.31.14 using pinned SHA-256 checksums;
+keep it compatible with your cluster.
 Plans and credentials do not belong in Phase images.
 
 ## Use
@@ -181,6 +184,8 @@ approval. If it expires, submit a new reviewed plan.
 
 Commands execute as argv without a shell. Only `kubectl` is allowed; shell
 operators and Kubernetes credential or connection overrides are rejected.
+Variable expansion is rejected too; use literal values. Put unfamiliar flags
+after the kubectl subcommand, and pass boolean shorthand flags separately.
 Plans support up to 12 steps and must fit Teleport's 4096-byte request-reason
 limit, including executor metadata added at submission.
 
@@ -198,6 +203,8 @@ tsh beams rm INVESTIGATOR_UUID
 
 Teardown exports the executor log, journal, and execution summary to the proxy's
 `~/.oncall/proxies/PROFILE` directory, then deletes that executor by UUID.
+If either record cannot be saved, teardown retains the executor; fix the copy
+failure and retry the same command.
 After finishing any submissions, remove the selected investigator using its
 printed UUID. Removing beams does not undo
 workload changes; perform an approved rollback first when needed. Teleport

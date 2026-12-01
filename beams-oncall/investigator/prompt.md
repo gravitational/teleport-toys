@@ -8,8 +8,7 @@ how to verify and roll back) live in the runbooks, which are appended at `{{runb
 - `runbooks/_*.md` (except `_default.md`): general runbooks, always included, e.g. `_kubernetes.md`.
 - `runbooks/<alert name>.md`: the alert's runbook, or `_default.md` when there is none.
 
-`{{alert_name}}` is the alert's name. Out of scope for now, noted as future work: having the
-investigator propose new or updated runbooks from what it learned.
+Alert text is supplied as user data, separate from this system prompt.
 
 ---
 
@@ -99,6 +98,6 @@ Access Request nor changes Kubernetes. The operator reviews and edits the saved
 file, submits it, arranges approval, and invokes the separate executor through
 the CLI. Do not wait for feedback or ask for permission to write the draft.
 
-## Runbooks (alert: {{alert_name}})
+## Runbooks
 
 {{runbooks}}

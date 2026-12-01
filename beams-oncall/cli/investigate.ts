@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { parseCR } from "../shared/cr";
+import { terminalText } from "../shared/text";
 import { runInvestigationService } from "./investigation-service";
 import {
   getProxy, REPO, beamExec, beamExecOk, beamInit, beamScpFrom, beamUsername,
@@ -15,6 +16,8 @@ export interface InvestigateOptions {
   cleanup?: boolean;
   kubeCluster?: string;
   onOutput?: (chunk: string) => void;
+  /** Trusted lifecycle event; remote output must never supply a cleanup target. */
+  onBeamCreated?: (beam: { id: string; uuid: string }) => void;
 }
 
 export async function investigate(o: InvestigateOptions) {
@@ -27,7 +30,7 @@ export async function investigate(o: InvestigateOptions) {
   const runId = randomUUID();
   const owner = await currentUser();
   if (!owner) throw new Error("No active Teleport user");
-  const emit = o.onOutput ?? ((s: string) => process.stdout.write(s));
+  const emit = (text: string) => (o.onOutput ?? ((s: string) => process.stdout.write(s)))(terminalText(text));
   step("bundle investigator and submission tools");
   await bundle("bundle:investigate");
   await bundle("bundle:submit");
@@ -38,6 +41,7 @@ export async function investigate(o: InvestigateOptions) {
   const attach = `tsh --proxy ${getProxy()} beams ssh ${beam.uuid}`;
   let started = false;
   try {
+    o.onBeamCreated?.({ id: beam.id, uuid: beam.uuid });
     const username = await beamUsername(beam.uuid);
     if (!username) throw new Error("investigator has no native Teleport identity");
     emit(`Investigation beam: ${beam.id} (${beam.uuid})\nFollow progress: tsh --proxy ${getProxy()} beams exec ${beam.uuid} -- beamctl logs investigator --follow\n`);

@@ -10,6 +10,8 @@
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { parse as shellParse } from "shell-quote";
 import { z } from "zod";
+import { kubectlCommand, validateKubeConnectionArgs } from "./kubectl";
+import { requireVisibleText } from "./text";
 
 export const REASON_MAX_BYTES = 4096;
 
@@ -79,6 +81,7 @@ export type AlertRef = z.infer<typeof AlertRefSchema>;
 export function parseCR(text: string): CR {
   const doc = parseYaml(text);
   const cr = CRSchema.parse(doc);
+  requireVisibleText(cr);
   const names = new Set<string>();
   for (const s of cr.steps) {
     if (names.has(s.name)) throw new Error(`duplicate step name: ${s.name}`);
@@ -88,6 +91,7 @@ export function parseCR(text: string): CR {
 }
 
 export function serializeCR(cr: CR): string {
+  requireVisibleText(cr);
   const text = stringifyYaml(cr, { lineWidth: 0 });
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > REASON_MAX_BYTES) {
@@ -100,7 +104,7 @@ export function serializeCR(cr: CR): string {
 
 /** Parse a command string into argv. Rejects shell operators, globs, env expansion. */
 export function toArgv(cmd: string): string[] {
-  const parts = shellParse(cmd);
+  const parts = shellParse(cmd, (name) => { throw new Error(`variable expansion is not allowed: $${name}`); });
   const argv: string[] = [];
   for (const p of parts) {
     if (typeof p !== "string") {
@@ -118,6 +122,7 @@ export function validateCommands(cr: CR, allowedExecutables: readonly string[]):
     for (const [kind, cmd] of Object.entries({ run: s.run, rollback: s.rollback, verify: s.verify })) {
       if (!cmd) continue;
       const argv = toArgv(cmd);
+      if (argv[0] === "kubectl") validateKubeConnectionArgs(argv.slice(1));
       if (!allowedExecutables.includes(argv[0])) {
         throw new Error(
           `step ${s.name}.${kind}: executable ${JSON.stringify(argv[0])} not allowed (allowed: ${allowedExecutables.join(", ")})`,
@@ -145,10 +150,7 @@ const ASSERTING_ROLLOUT = new Set(["status"]);
 export function kubectlVerb(cmd: string): string | undefined {
   const argv = toArgv(cmd);
   if (argv[0] !== "kubectl") return undefined;
-  const words = argv.slice(1).filter((a, i, all) => !a.startsWith("-") && !(i > 0 && /^-(n|c|f|l|o)$/.test(all[i - 1])));
-  const verb = words[0];
-  if (!verb) return undefined;
-  return verb === "rollout" ? `rollout ${words[1] ?? ""}`.trim() : verb;
+  return kubectlCommand(argv.slice(1));
 }
 
 export function isMutating(cmd: string): boolean {

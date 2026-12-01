@@ -8,6 +8,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { run } from "../shared/teleport.ts";
 import { profileStateDir } from "../shared/settings.ts";
+import { serializeCR } from "../shared/cr.ts";
 
 function localEnv() {
   const env = { ...process.env, ONCALLRC: "/nonexistent-oncall-config" };
@@ -63,25 +64,112 @@ test("failed verification stops execution and permits reverse rollback across in
   assert.equal((await status()).phase, "ROLLED_BACK");
 });
 
+test("a spawn failure before launching a command leaves earlier writes available for rollback", async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "oncall-spawn-failure-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const file = join(temp, "plan.json");
+  writeFileSync(file, JSON.stringify({ kind: "change-request", summary: "test spawn failure", risk: "low", steps: [
+    { name: "first", run: "echo changed", rollback: "echo restored" },
+    { name: "missing", run: "oncall-does-not-exist" },
+  ] }));
+  const { invoke, status } = await executor(t, file, "echo,oncall-does-not-exist");
+  await invoke("exec");
+  const invocation = randomUUID();
+  const failed = await invoke("exec", { id: invocation });
+  assert.equal(failed.isError, true);
+  assert.match(failed.output, /not started/);
+  assert.equal(failed.status.phase, "FAILED");
+  assert.equal(failed.status.inflight, null);
+  assert.deepEqual(failed.status.available, ["rollback"]);
+  assert.equal((await invoke("exec", { id: invocation })).output, failed.output);
+  await invoke("rollback");
+  assert.equal((await status()).phase, "ROLLED_BACK");
+});
+
+test("a transient native approval lookup between run and verify commits failure and permits rollback", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oncall-gate-boundary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const requestId = "00000000-0000-4000-8000-000000000003";
+  const cr = {
+    kind: "change-request", summary: "test approval boundary", risk: "low", steps: [{
+      name: "scale", run: "kubectl scale deploy/web --replicas=0", rollback: "kubectl scale deploy/web --replicas=2", verify: "kubectl rollout status deploy/web --timeout=90s",
+    }], executor: { username: "native-executor", beam: "executor", uuid: "00000000-0000-4000-8000-000000000004", owner: "operator@example.com" },
+  };
+  const file = join(dir, "cr.yaml");
+  writeFileSync(file, serializeCR(cr));
+  const request = { metadata: { name: requestId }, spec: { user: cr.executor.username, roles: ["write"], state: "APPROVED", access_expiry: new Date(Date.now() + 3600000).toISOString(), request_reason: serializeCR(cr) } };
+  // Only the native provisioned files are simulated. The actual runner, gate,
+  // journal and process boundaries execute unchanged, with a stub tsh.
+  const preload = join(dir, "native-files.mjs");
+  writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module';
+const read = fs.readFileSync;
+fs.readFileSync = function(path, ...options) {
+  if(path === '/etc/teleport-beam/owners') return 'operator@example.com\\n';
+  if(path === '/etc/teleport-beam/sshd_config') return 'AuthorizedPrincipalsCommand /usr/local/bin/beams-authorized-principals %u %i\\n';
+  return read.call(this,path,...options);
+}; syncBuiltinESMExports();`);
+  writeFileSync(join(dir, "tsh"), `#!${process.execPath}
+const fs = require('node:fs'), a = process.argv.slice(2), dir = ${JSON.stringify(dir)};
+fs.appendFileSync(dir+'/calls', JSON.stringify(a)+'\\n');
+if(a.includes('request') && a.includes('ls')) {
+  const count = fs.existsSync(dir+'/lookups') ? Number(fs.readFileSync(dir+'/lookups','utf8'))+1 : 1;
+  fs.writeFileSync(dir+'/lookups',String(count));
+  if(count === 4) { console.error('temporary transport failure'); process.exit(7); }
+  console.log(JSON.stringify([${JSON.stringify(request)}]));
+} else if(a.includes('status')) console.log(JSON.stringify({active:{active_requests:[${JSON.stringify(requestId)}]}}));
+else if(a.includes('kube')) console.log('command completed');
+else process.exit(99);
+`, { mode: 0o755 });
+  const invoke = async (op, invocation = randomUUID()) => {
+    const result = await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
+      "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", requestId, "--proxy", "teleport.example.com:443",
+      "--kube-cluster", "selected", "--approval-role", "write", "--path-prepend", dir,
+      ...(op === "init" || op === "status" ? [] : ["--invocation", invocation]),
+    ], { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false });
+    return JSON.parse(result.stdout);
+  };
+  assert.equal((await invoke("init")).isError, false);
+  const invocation = randomUUID();
+  const failed = await invoke("exec", invocation);
+  assert.equal(failed.isError, true);
+  assert.match(failed.output, /Approval check failed before scale.verify/);
+  assert.equal(failed.status.phase, "FAILED");
+  assert.equal(failed.status.inflight, null);
+  assert.deepEqual(failed.status.available, ["verify", "rollback"]);
+  assert.equal((await invoke("exec", invocation)).output, failed.output, "a retry retains the handled failure");
+  assert.equal((await invoke("status")).status.phase, "FAILED");
+  assert.equal((await invoke("rollback")).status.phase, "ROLLED_BACK");
+  const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse);
+  assert.deepEqual(calls.filter(args => args.includes("kube")).map(args => args.filter(arg => arg.startsWith("--exec-arg="))), [
+    ["--exec-arg=scale", "--exec-arg=deploy/web", "--exec-arg=--replicas=0"],
+    ["--exec-arg=scale", "--exec-arg=deploy/web", "--exec-arg=--replicas=2"],
+  ]);
+});
+
 test("CLI native beam transport runs the durable fixture using its bound UUID", async (t) => {
   const { dir, status } = await executor(t);
   const fakeHome = join(dir, "home");
   const cache = profileStateDir("teleport.example.com:443", join(fakeHome, ".oncall"));
   mkdirSync(cache, { recursive: true });
   const uuid = "00000000-0000-4000-8000-000000000001";
-  writeFileSync(join(cache, "native-test.json"), JSON.stringify({requestId:"native-test",target:"kube",beam:"test-beam",beamUuid:uuid}));
+  writeFileSync(join(cache, "00000000-0000-4000-8000-000000000003.json"), JSON.stringify({requestId:"00000000-0000-4000-8000-000000000003",target:"kube",beam:"test-beam",beamUuid:uuid}));
   const project = process.cwd();
+  const bindingPlan = {kind:'change-request',summary:'transport binding',risk:'low',steps:[{name:'run',run:'kubectl scale deploy/web --replicas=2'}],executor:{username:'native-executor',beam:'test-beam',uuid,owner:'operator'}};
   writeFileSync(join(dir, "tsh"), `#!${process.execPath}
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
+if(args[2] === 'status') { console.log(JSON.stringify({active:{username:'operator'}})); process.exit(0); }
+if(args[2] === 'request') { console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'native-executor',request_reason:JSON.stringify(${JSON.stringify(bindingPlan)})}}])); process.exit(0); }
+if(args[2] === 'beams' && args[3] === 'ls') { console.log(JSON.stringify([{id:'test-beam',uuid:${JSON.stringify(uuid)},owner:'operator'}])); process.exit(0); }
 if (args[2] !== 'beams' || args[3] !== 'exec' || args[4] !== ${JSON.stringify(uuid)}) process.exit(90);
 const remote = args.slice(args.indexOf('--') + 1);
+if (remote[0] === 'node') { console.log(JSON.stringify({request:'00000000-0000-4000-8000-000000000003',plan:JSON.stringify(${JSON.stringify(bindingPlan)}),owners:'operator\\n',nativeOwnership:true})); process.exit(0); }
 if (remote[0] !== 'bash' || remote[1] !== '/home/beams/plan-runner/invoke.sh') process.exit(91);
 const result = spawnSync(process.execPath, ['--import','tsx',${JSON.stringify(join(project, "plan-runner/runner.ts"))}, ...remote.slice(2), '--insecure-cr-file', ${JSON.stringify(join(project, "test/fixtures/plan-ok.yaml"))}, '--state-dir', ${JSON.stringify(dir)}, '--allow','true,false,echo'], {encoding:'utf8'});
 process.stdout.write(result.stdout || ''); process.stderr.write(result.stderr || ''); process.exit(result.status ?? 92);
 `, { mode: 0o755 });
   const env = {...localEnv(), HOME:fakeHome, PATH:`${dir}:${process.env.PATH}`, CR_PROXY:"teleport.example.com:443"};
-  const cli = (operation) => run([process.execPath,"--import","tsx","cli/oncall.ts",operation,"native-test"], {env,echo:false,timeoutMs:15000});
+  const cli = (operation) => run([process.execPath,"--import","tsx","cli/oncall.ts",operation,"00000000-0000-4000-8000-000000000003"], {env,echo:false,timeoutMs:15000});
   const executed = await cli("run");
   assert.equal(executed.code, 0, executed.stderr);
   assert.equal((await status()).phase, "COMPLETE");

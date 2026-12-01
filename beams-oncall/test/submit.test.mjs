@@ -93,3 +93,18 @@ else process.exit(99);
   assert.match(result.stderr, /already a standing role/);
   assert.equal(f.calls().some(args => args.includes('scp') || args.includes('add')), false);
 });
+
+test("parent submission rejects an invalid request ID before writing any cache file", async (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.dir, "tsh"), `#!${process.execPath}
+const a = process.argv.slice(2);
+if(a[2] === 'status') console.log(JSON.stringify({active:{username:'operator@example.com'}}));
+else if(a[3] === 'exec' && a.includes('status')) console.log(JSON.stringify({active:{username:'native-investigator',roles:['read']}}));
+else if(a[3] === 'exec' && a.includes('bash')) console.log(JSON.stringify({requestId:'../../../.claude/settings',target:'kube',beam:'executor',beamUuid:'00000000-0000-4000-8000-000000000004'}));
+else if(!['exec','scp'].includes(a[3])) process.exit(99);
+`, { mode: 0o755 });
+  const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "submit", "examples/change-request.yaml", "--parent", "investigator-beam"], { env: f.env, echo: false });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Invalid UUID/);
+  assert.deepEqual(readdirSync(f.home), [], "untrusted identifiers cannot escape or even initialize the cache");
+});

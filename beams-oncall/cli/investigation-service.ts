@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { InvestigationResultSchema, type InvestigationResult } from "../shared/investigation";
 import { type RunResult } from "../shared/teleport";
+import { terminalText } from "../shared/text";
 
 type Exec = (argv: string[]) => Promise<RunResult>;
 const DIR = "/home/beams/investigate";
@@ -63,6 +64,6 @@ export async function runInvestigationService(
     throw error;
   } finally {
     const logs = await exec(["beamctl", "logs", "investigator"]).catch(() => undefined);
-    if (logs?.code === 0 && logs.stdout) emit(logs.stdout);
+    if (logs?.code === 0 && logs.stdout) emit(terminalText(logs.stdout));
   }
 }

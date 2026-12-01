@@ -3,7 +3,7 @@
 // re-checks the request state on every tool call (with a short cache).
 
 import { readFileSync } from "node:fs";
-import { parseCR, validateCommands, type CR } from "../shared/cr";
+import { parseCR, validateCommands, validateChangeSemantics, type CR } from "../shared/cr";
 import { nativeEnv } from "../shared/native";
 import { getRequest, runJson, runOk, type AccessRequest, type TshStatus } from "../shared/teleport";
 
@@ -61,6 +61,7 @@ export class ApprovalGate {
 
     const submittedPlan = parseCR(request.reason);
     validateCommands(submittedPlan, this.config.allowedExecutables);
+    validateChangeSemantics(submittedPlan);
     const reason = this.rejectionReason(request, submittedPlan);
     const value: ApprovalStatus = { request, cr: this.deployedPlan, approved: !reason, reason };
     this.cached = { at: Date.now(), value };

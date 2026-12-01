@@ -49,12 +49,6 @@ spec:
         verbs:
           - "*"
         api_group: "*"
-    rules:
-      - resources:
-          - access_request
-        verbs:
-          - list
-          - read
 ---
 kind: role
 version: v8
@@ -65,9 +59,8 @@ spec:
     review_requests:
       roles:
         - YOUR_WRITE_ROLE
-    rules:
-      - resources:
-          - access_request
-        verbs:
-          - list
-          - read
+      # Separate the human who investigates/submits from the human who reviews,
+      # including requests filed by that operator's delegated executor identity.
+      where: '!contains(reviewer.roles, "YOUR_READ_ROLE") && !contains(reviewer.roles, "YOUR_WRITE_ROLE")'
+# Teleport supplies own-request and authorized-review visibility implicitly.
+# Do not add blanket access_request list/read grants: reasons contain full plans.

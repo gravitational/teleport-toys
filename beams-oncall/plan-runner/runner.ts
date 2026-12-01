@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { readFileSync, appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ApprovalGate, DevApprovalGate } from "./approval";
-import { execCommand } from "./exec";
+import { CommandNotStartedError, execCommand } from "./exec";
 import { ExecutionStore } from "./store";
 import { requireNativeAccess } from "./native-access";
 import { parseCR, type Operation } from "../shared/cr";
@@ -103,21 +103,34 @@ async function invoke(): Promise<RunnerReply> {
     for (const cmd of commands) {
       try { await gate.require(); }
       catch (error) {
-        // A run may have succeeded before approval expired at its verify boundary.
-        if (output.length) { state.phase = "FAILED"; store.save(state, data); }
-        throw error;
+        state.failOperation(op);
+        output.push(`Approval check failed before ${cmd.step.name}.${cmd.kind}: ${(error as Error).message}`);
+        isError = true;
+        break;
       }
       data.inflight = { pid: process.pid, invocation, op, step: cmd.step.name, kind: cmd.kind, since: new Date().toISOString(), caller };
       store.save(state, data); // Durable intent before launching a command.
-      const result = await execCommand(cmd.command, {
-        allowedExecutables: allowed, native: args.native, proxy: args.proxy,
-        kubeCluster: args["kube-cluster"], pathPrepend: args["path-prepend"] ? [args["path-prepend"]] : [],
-      }, cmd.stdin);
+      let result;
+      try {
+        result = await execCommand(cmd.command, {
+          allowedExecutables: allowed, native: args.native, proxy: args.proxy,
+          kubeCluster: args["kube-cluster"], pathPrepend: args["path-prepend"] ? [args["path-prepend"]] : [],
+        }, cmd.stdin);
+      } catch (error) {
+        if (!(error instanceof CommandNotStartedError)) throw error; // Preserve intent for unknown outcomes.
+        state.record(op, cmd, caller, -1);
+        store.save(state, data);
+        audit("command not started", { op, step: cmd.step.name, kind: cmd.kind, caller, command: cmd.command, error: error.message, phase: state.phase });
+        output.push(`${cmd.step.name}.${cmd.kind}: not started: ${error.message}`);
+        isError = true;
+        break;
+      }
       const proceed = state.record(op, cmd, caller, result.code);
+      // Persist the known result, retaining the operation reservation until its
+      // reply and invocation ID commit together (including handled failures).
+      store.save(state, data);
       audit("command executed", { op, step: cmd.step.name, kind: cmd.kind, caller, argv: result.argv, code: result.code, ms: result.durationMs, phase: state.phase });
       output.push(`${cmd.step.name}.${cmd.kind}: ${result.code === 0 ? "ok" : `FAILED (exit ${result.code})`}`, `$ ${result.argv.join(" ")}`, result.stdout.trimEnd(), result.stderr.trimEnd());
-      // Keep the operation reserved on disk until its final result is committed.
-      store.save(state, data);
       if (!proceed) { isError = true; break; }
     }
     data.inflight = null;

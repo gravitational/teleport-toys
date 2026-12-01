@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { toArgv } from "../shared/cr";
 import { nativeEnv, isolatedEnv, kubeCommand } from "../shared/native";
+import { validateKubeConnectionArgs } from "../shared/kubectl";
 
 export interface ExecConfig {
   allowedExecutables: readonly string[];
@@ -22,25 +23,42 @@ export interface ExecResult {
   durationMs: number;
 }
 
+/** Validation and spawn failures establish that no child command started. */
+export class CommandNotStartedError extends Error {}
+
 export async function execCommand(command: string, config: ExecConfig, stdin?: string): Promise<ExecResult> {
-  const argv = toArgv(command);
-  if (!config.allowedExecutables.includes(argv[0])) {
-    throw new Error(`executable ${argv[0]} is not allowed`);
+  let boundArgv: string[];
+  try {
+    const argv = toArgv(command);
+    if (!config.allowedExecutables.includes(argv[0])) throw new Error(`executable ${argv[0]} is not allowed`);
+    boundArgv = bindCommand(argv, config);
+  } catch (error) {
+    throw new CommandNotStartedError((error as Error).message, { cause: error });
   }
-  const boundArgv = bindCommand(argv, config);
   const env = config.native ? nativeEnv() : isolatedEnv();
   if (config.pathPrepend?.length) env.PATH = [...config.pathPrepend, env.PATH ?? ""].join(":");
 
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const child = spawn(boundArgv[0], boundArgv.slice(1), {
-      env,
-      detached: process.platform !== "win32",
-      stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    });
-    if (stdin !== undefined) child.stdin!.end(stdin);
+    let child;
+    try {
+      child = spawn(boundArgv[0], boundArgv.slice(1), {
+        env,
+        detached: process.platform !== "win32",
+        stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      });
+    } catch (error) {
+      reject(new CommandNotStartedError((error as Error).message, { cause: error }));
+      return;
+    }
+    if (stdin !== undefined) {
+      child.stdin!.on("error", () => {}); // Early exit may close stdin; the child exit remains the verdict.
+      child.stdin!.end(stdin);
+    }
     let stdout = "";
     let stderr = "";
+    let spawned = false;
+    child.once("spawn", () => { spawned = true; });
     child.stdout!.on("data", (d) => (stdout += d));
     child.stderr!.on("data", (d) => (stderr += d));
     const timeout = setTimeout(() => {
@@ -54,7 +72,7 @@ export async function execCommand(command: string, config: ExecConfig, stdin?: s
     }, config.timeoutMs ?? 180_000);
     child.on("error", (error) => {
       clearTimeout(timeout);
-      reject(error);
+      reject(spawned ? error : new CommandNotStartedError(error.message, { cause: error }));
     });
     child.on("close", (code) => {
       clearTimeout(timeout);
@@ -70,16 +88,11 @@ export async function execCommand(command: string, config: ExecConfig, stdin?: s
 }
 
 // Plans must use the selected Teleport cluster and the executor's own identity.
-const KUBE_CONNECTION_OVERRIDE = /^--(kubeconfig|server|token|client-key|client-certificate|certificate-authority|insecure-skip-tls-verify|proxy-url|context|cluster|user|as|as-group|as-uid|tls-server-name)(=|$)/;
-
 function bindCommand(argv: string[], config: ExecConfig): string[] {
   if (argv[0] !== "kubectl" || !config.native) return argv;
   if (!config.kubeCluster) throw new Error("native Kubernetes cluster is required");
 
-  const overridesConnection = argv.some((arg) => KUBE_CONNECTION_OVERRIDE.test(arg) || /^-s/.test(arg));
-  if (overridesConnection) {
-    throw new Error("Kubernetes credential and connection overrides are not allowed");
-  }
+  validateKubeConnectionArgs(argv.slice(1));
   return kubeCommand(config.kubeCluster, "kubectl", argv.slice(1), config.proxy);
 }
 

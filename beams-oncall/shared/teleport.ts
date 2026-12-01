@@ -1,6 +1,7 @@
 // Shell-free wrappers around tsh/tctl, with command logging and timeouts.
 
 import { spawn } from "node:child_process";
+import { terminalText } from "./text";
 
 export interface RunResult {
   code: number;
@@ -39,7 +40,7 @@ export function setEchoSink(sink: (line: string) => void): () => void {
   return () => { echoSink = previous; };
 }
 
-export function echo(line: string): void { echoSink(line); }
+export function echo(line: string): void { echoSink(terminalText(line)); }
 
 export function run(argv: string[], opts: RunOpts = {}): Promise<RunResult> {
   const { env = process.env, cwd, timeoutMs = 120_000, echo: shouldEcho = true, redact = [] } = opts;

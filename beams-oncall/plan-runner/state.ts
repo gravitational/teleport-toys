@@ -9,7 +9,7 @@
 //
 // A step "completed" iff its run succeeded. Only completed steps are ever rolled back.
 
-import type { CR, Step } from "../shared/cr";
+import { isReadOnly, type CR, type Step } from "../shared/cr";
 
 export type Phase = "IN_PROGRESS" | "COMPLETE" | "FAILED" | "ROLLING_BACK" | "ROLLED_BACK" | "ROLLBACK_FAILED" | "ABORTED" | "UNCERTAIN";
 
@@ -60,6 +60,22 @@ export class CRState {
     return undefined;
   }
 
+  /** Read steps have no effect to undo and cannot obstruct earlier rollbacks. */
+  private lastEffectIndex(): number | undefined {
+    for (let i = this.steps.length - 1; i >= 0; i--) {
+      const rec = this.steps[i];
+      if (!rec.runOk || rec.rolledBack || isReadOnly(this.cr.steps[i].run)) continue;
+      return i;
+    }
+    return undefined;
+  }
+
+  nextRollbackIndex(): number | undefined {
+    const i = this.lastEffectIndex();
+    // An irreversible write remains a barrier; do not undo its prerequisites.
+    return i !== undefined && this.cr.steps[i].rollback ? i : undefined;
+  }
+
   availableOperations(): Operation[] {
     if (this.phase === "UNCERTAIN") return [];
     const ops: Operation[] = [];
@@ -67,8 +83,8 @@ export class CRState {
     const last = this.lastCompletedIndex();
     if (last !== undefined) {
       if (this.cr.steps[last].verify && this.phase !== "ROLLING_BACK") ops.push("verify");
-      if (this.cr.steps[last].rollback && ["FAILED", "COMPLETE", "ROLLING_BACK"].includes(this.phase)) ops.push("rollback");
     }
+    if (this.nextRollbackIndex() !== undefined && ["FAILED", "COMPLETE", "ROLLING_BACK"].includes(this.phase)) ops.push("rollback");
     return ops;
   }
 
@@ -81,7 +97,7 @@ export class CRState {
       if (s.verify) cmds.push({ step: s, kind: "verify", command: s.verify });
       return cmds;
     }
-    const s = this.cr.steps[this.lastCompletedIndex()!];
+    const s = this.cr.steps[(op === "rollback" ? this.nextRollbackIndex() : this.lastCompletedIndex())!];
     if (op === "verify") return [{ step: s, kind: "verify", command: s.verify! }];
     return [{ step: s, kind: "rollback", command: s.rollback! }];
   }
@@ -109,9 +125,16 @@ export class CRState {
         this.phase = "ROLLING_BACK";
         rec.rolledBack = ok;
         if (!ok) this.phase = "ROLLBACK_FAILED";
-        else if (this.lastCompletedIndex() === undefined) this.phase = "ROLLED_BACK";
+        else if (this.lastEffectIndex() === undefined) this.phase = "ROLLED_BACK";
+        else if (this.nextRollbackIndex() === undefined) this.phase = "ROLLBACK_FAILED";
         return ok;
     }
+  }
+
+  /** A known failure between commands has no uncertain command outcome. */
+  failOperation(op: Operation): void {
+    if (op === "rollback") this.phase = "ROLLBACK_FAILED";
+    else this.fail();
   }
 
   private fail(): void {
@@ -130,7 +153,7 @@ export class CRState {
 
   status(extra: Record<string, unknown> = {}) {
     const next = this.nextStepIndex();
-    const last = this.lastCompletedIndex();
+    const rollback = this.nextRollbackIndex();
     return {
       phase: this.phase,
       // steps done (ran ok) out of total; READY = approved and nothing run yet, IN PROGRESS n/m after that
@@ -140,7 +163,7 @@ export class CRState {
       steps: this.cr.steps.map((s, i) => ({ ...this.steps[i], run: s.run, verify: s.verify, rollback: s.rollback })),
       available: this.availableOperations(),
       next_execute: next !== undefined ? this.cr.steps[next].name : null,
-      next_rollback: last !== undefined && this.cr.steps[last].rollback ? this.cr.steps[last].name : null,
+      next_rollback: rollback !== undefined ? this.cr.steps[rollback].name : null,
       log: this.log,
       ...extra,
     };

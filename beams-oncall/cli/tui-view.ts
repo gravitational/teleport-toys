@@ -1,4 +1,4 @@
-import { stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 export type Tone = "normal" | "muted" | "heading" | "accent" | "success" | "warning" | "error";
 export type DetailLine = { text: string; tone?: Tone };
@@ -7,9 +7,8 @@ export type ListRow = { title: string; status?: string };
 export const PANES = ["Alerts", "Investigations", "Change Requests"];
 
 /** Data from alerts, plans, and remote output is never allowed to control the terminal. */
-export function plain(value: unknown): string {
-  return stripTerminalSequences(String(value)).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
-}
+export { singleLine as plain } from "../shared/text";
+import { singleLine as plain, terminalText } from "../shared/text";
 
 export function statusTone(status: string): Tone {
   switch (status.toLowerCase()) {
@@ -48,7 +47,7 @@ export function renderFrame(frame: Frame): { lines: string[]; scroll: number } {
   const bodyHeight = height - 8;
   const top = Math.max(0, frame.selection - bodyHeight + 1);
   const right = frame.details.flatMap(({ text, tone = "normal" }) =>
-    plain(text).split(/\r?\n/).flatMap((line) => (line ? wrapTextWithAnsi(line, rightWidth) : [""]).map((part) => paint(part, tone))),
+    terminalText(text).split(/\r?\n/).flatMap((line) => (line ? wrapTextWithAnsi(line, rightWidth) : [""]).map((part) => paint(part, tone))),
   );
   const scroll = Math.max(0, Math.min(frame.scroll, Math.max(0, right.length - bodyHeight)));
   const position = right.length > bodyHeight ? ` ${scroll + 1}–${Math.min(scroll + bodyHeight, right.length)}/${right.length}` : "";

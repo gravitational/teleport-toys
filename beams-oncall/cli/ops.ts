@@ -1,9 +1,13 @@
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, chmodSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
+import { z } from "zod";
 import { parseCR, serializeCR, validateChangeSemantics, validateCommands, type CR, type Operation } from "../shared/cr";
 import { runnerArgs, parseRunnerReply } from "../shared/executor";
-import { getRequest, listRequests, type AccessRequest } from "../shared/teleport";
+import { getRequest, listRequests, runOk, type AccessRequest } from "../shared/teleport";
+import { isolatedEnv } from "../shared/native";
+import { terminalText } from "../shared/text";
+import { verifyNativeOwners } from "../plan-runner/native-access";
 import {
   getProxy,
   REPO,
@@ -27,7 +31,7 @@ export type { Operation } from "../shared/cr";
 export const ALLOW: Record<string, string[]> = { kube: ["kubectl"] };
 
 export type Emit = (line: string) => void;
-const stdout: Emit = (l) => console.log(l);
+const stdout: Emit = (l) => console.log(terminalText(l));
 
 export interface CRRun {
   requestId: string;
@@ -38,6 +42,16 @@ export interface CRRun {
   phase?: string;
   /** when the executor was torn down (close) */
   closedAt?: string;
+}
+
+const RunSchema = z.object({
+  requestId: z.uuid(), target: z.literal("kube"), username: z.string().min(1).optional(),
+  beam: z.string().min(1).optional(), beamUuid: z.uuid().optional(),
+  phase: z.string().optional(), closedAt: z.iso.datetime().optional(),
+});
+
+function requireId(id: string): void {
+  if (!z.uuid().safeParse(id).success) throw new Error("invalid Access Request or beam UUID");
 }
 
 /** Phases after which nothing further can run (COMPLETE is not terminal: it still offers rollback). */
@@ -63,8 +77,8 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
     await beamScp(file, parentBeam, remotePlan);
     try {
       const result = await beamExecOk(parentBeam, ["bash", "/home/beams/investigate/submit-cr.sh", remotePlan, parentBeam, owner, approvalRole]);
-      const submitted = JSON.parse(result.trim().split("\n").filter((line) => line.startsWith("{")).at(-1)!) as CRRun;
-      if (!submitted.requestId || !submitted.beamUuid) throw new Error("investigator returned an invalid executor binding");
+      const submitted = RunSchema.parse(JSON.parse(result.trim().split("\n").filter((line) => line.startsWith("{")).at(-1)!));
+      if (!submitted.beamUuid || !submitted.beam) throw new Error("investigator returned an invalid executor binding");
       saveState(submitted);
       return submitted;
     } finally { await beamExec(parentBeam, ["rm", "-f", remotePlan]); }
@@ -130,7 +144,16 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
 }
 
 export async function requestStatus(id: string): Promise<AccessRequest | undefined> {
-  return getRequest(id, { proxy: getProxy() });
+  requireId(id);
+  return getRequest(id, { proxy: getProxy(), env: ambientEnv() });
+}
+
+/** Review only a request bound to this operator's live, immutable executor. */
+export async function reviewCR(id: string, decision: "approve" | "deny", reason: string): Promise<string> {
+  if (!reason.trim()) throw new Error("Enter a review reason");
+  requireId(id);
+  if (!(await listCRs()).some((request) => request.id === id)) throw new Error("request is not bound to one of your live executors");
+  return terminalText(await runOk(["tsh", "--proxy", getProxy(), "request", "review", `--${decision}`, "--reason", reason, id], { env: isolatedEnv() }));
 }
 
 // ---- operations ------------------------------------------------------------------------
@@ -179,7 +202,7 @@ export async function executorStatus(id: string, _emit: Emit = stdout, o: RunOpt
 /** One native invocation; command failures still return state for deliberate rollback. */
 export async function callOperation(id: string, op: Operation, emit: Emit = stdout, o: RunOptions = {}): Promise<{ output: string; status: ExecutorStatus }> {
   const reply = await invokeExecutor(id, op, o);
-  for (const line of reply.output.split("\n")) emit("    " + line);
+  for (const line of terminalText(reply.output).split("\n")) emit("    " + line);
   const st = loadState(id);
   if (st) { st.phase = reply.status.phase; saveState(st); }
   return reply;
@@ -191,16 +214,16 @@ export async function runCR(id: string, emit: Emit = stdout, o: RunOptions = {})
     const status = await executorStatus(id, emit, o);
     emit(`phase=${status.phase} approved=${status.approved} available=[${status.available.join(", ")}]`);
     if (status.phase === "UNCERTAIN") throw new Error("execution outcome uncertain; inspect Kubernetes and audit records and file a new request");
-    if (!status.approved) {
-      emit(`waiting for approval: ${status.approvalNote ?? ""}`);
-      await new Promise((resolve) => setTimeout(resolve, 10_000));
-      continue;
-    }
     if (TERMINAL.includes(status.phase) || status.phase === "COMPLETE") {
       const st = loadState(id);
       if (st) { st.phase = status.phase; saveState(st); }
       emit(`change request ${id}: ${status.phase}`);
       return status.phase;
+    }
+    if (!status.approved) {
+      emit(`waiting for approval: ${terminalText(status.approvalNote ?? "")}`);
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+      continue;
     }
     const next = status.available.includes("execute") ? "execute" : status.available.includes("rollback") ? "rollback" : undefined;
     if (!next) throw new Error("no operation available; check executor status before continuing");
@@ -215,24 +238,36 @@ export async function teardown(id: string, emit: Emit = stdout): Promise<void> {
   const st = await stateFor(id);
   if (!st) throw new Error(`no executor known for ${id} (locally or in Teleport)`);
   if (st.beam) {
+    const beamUuid = st.beamUuid!;
     // The exact argv plan-runner ran lives only in its own log (Teleport audits the plan and the
     // kube.request effects, not the commands). Keep it before the beam disappears.
     const logPath = join(stateDir(), `${id}.exec.log`);
     stepLog(`save executor log → ${logPath}`);
+    const failures: string[] = [];
+    async function archive(remote: string, local: string) {
+      const temporary = `${local}.${randomUUID()}.tmp`;
+      try {
+        await beamScpFrom(beamUuid, remote, temporary);
+        chmodSync(temporary, 0o600);
+        renameSync(temporary, local);
+      } finally { rmSync(temporary, { force: true }); }
+    }
     try {
-      await beamScpFrom(st.beamUuid ?? st.beam, "/home/beams/logs/plan-runner.log", logPath);
+      await archive("/home/beams/logs/plan-runner.log", logPath);
       emit(`executor log saved: ${logPath}`);
       const summaryPath = join(stateDir(), `${id}.summary.md`);
-      writeFileSync(summaryPath, executionSummary(id, st, readFileSync(logPath, "utf8")));
+      writeFileSync(summaryPath, executionSummary(id, st, readFileSync(logPath, "utf8")), { mode: 0o600 });
+      chmodSync(summaryPath, 0o600);
       emit(`execution summary: ${summaryPath}`);
     } catch (e) {
-      emit(`executor log not saved (${(e as Error).message})`);
+      failures.push(`executor log/summary not saved (${(e as Error).message})`);
     }
     try {
       const journalPath = join(stateDir(), `${id}.exec-state.json`);
-      await beamScpFrom(st.beamUuid ?? st.beam, "/home/beams/plan-runner/state/state.json", journalPath);
+      await archive("/home/beams/plan-runner/state/state.json", journalPath);
       emit(`execution journal saved: ${journalPath}`);
-    } catch (error) { emit(`execution journal not saved (${(error as Error).message})`); }
+    } catch (error) { failures.push(`execution journal not saved (${(error as Error).message})`); }
+    if (failures.length) throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
     stepLog(`remove beam ${st.beam}`);
     await removeBeam(st.beamUuid ?? st.beam);
   } else emit(`executor beam already gone (no log to save)`);
@@ -242,13 +277,38 @@ export async function teardown(id: string, emit: Emit = stdout): Promise<void> {
 
 // ---- listing / recovery (Teleport is the source of truth) ------------------------------
 
-/** Recognize bound plans independently of the currently configured request role. */
+// Read the deployment binding and provisioned SSH ownership in one native
+// invocation. Neither log text nor a reason establishes this binding.
+const READ_BINDING = `const fs = require('node:fs'); process.stdout.write(JSON.stringify({
+  request: fs.readFileSync('/home/beams/plan-runner/request-id', 'utf8').trim(),
+  plan: fs.readFileSync('/home/beams/plan-runner/cr.yaml', 'utf8'),
+  owners: fs.readFileSync('/etc/teleport-beam/owners', 'utf8'),
+  nativeOwnership: fs.readFileSync('/etc/teleport-beam/sshd_config', 'utf8').split('\\n').includes('AuthorizedPrincipalsCommand /usr/local/bin/beams-authorized-principals %u %i')
+}));`;
+
+/** Human request listings include executor requests, which are filed by another
+ * native identity. --my-requests would hide them. Bind candidates to owned live
+ * beams and the exact deployed request instead of trusting their reason fields. */
 export async function listCRs(): Promise<AccessRequest[]> {
-  const all = await listRequests({ proxy: getProxy() });
-  return all.filter((r) => {
-    try { return parseCR(r.reason).executor?.username === r.user; }
-    catch { return false; }
-  }).sort((a, b) => (a.created < b.created ? 1 : -1));
+  const [all, beams, owner] = await Promise.all([listRequests({ proxy: getProxy(), env: ambientEnv() }), listBeams(), currentUser()]);
+  if (!owner) throw new Error("No active Teleport user");
+  // Native listing includes descendants. A nested beam's immediate owner is
+  // the investigator; the human remains in its provisioned SSH owner chain.
+  const visible = new Map(beams.map((beam) => [beam.uuid, beam]));
+  const matches = await Promise.all(all.map(async (request) => {
+    try {
+      requireId(request.id);
+      const cr = parseCR(request.reason), binding = cr.executor;
+      if (!binding || binding.owner !== owner || binding.username !== request.user) return;
+      const beam = visible.get(binding.uuid);
+      if (!beam || beam.id !== binding.beam || beam.owner !== (binding.caller ?? owner)) return;
+      const deployed = JSON.parse(await beamExecOk(beam.uuid, ["node", "-e", READ_BINDING], { echo: false }));
+      if (deployed.nativeOwnership !== true || deployed.request !== request.id || JSON.stringify(parseCR(deployed.plan)) !== JSON.stringify(cr)) return;
+      verifyNativeOwners(binding, deployed.owners);
+      return request;
+    } catch { return; }
+  }));
+  return matches.filter((request): request is AccessRequest => !!request).sort((a, b) => (a.created < b.created ? 1 : -1));
 }
 
 /** Recover execution endpoints from native request bindings and live beam UUIDs. */
@@ -284,18 +344,19 @@ export async function recoverExecutors(): Promise<Map<string, CRRun>> {
   return out;
 }
 
-/** Local cache first, then Teleport. */
+/** A cache is a display hint; every action rechecks the native request binding. */
 async function stateFor(id: string): Promise<CRRun | undefined> {
-  const local = loadState(id);
-  if (local?.beam && local.beamUuid) return local;
-  return (await recoverExecutors()).get(id) ?? local;
+  requireId(id);
+  return (await recoverExecutors()).get(id);
 }
 
 export function saveState(st: CRRun) {
+  requireId(st.requestId || st.beamUuid || "");
   writeFileSync(join(stateDir(), `${st.requestId || st.beamUuid}.json`), JSON.stringify(st, null, 2), { mode: 0o600 });
 }
 
 export function loadState(id: string): CRRun | undefined {
+  requireId(id);
   const p = join(stateDir(), `${id}.json`);
   return existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as CRRun) : undefined;
 }

@@ -21,7 +21,8 @@ if [ ! -f "$STATE/kubeconfig" ]; then
 fi
 MANIFEST="$(mktemp "$STATE/example-resources.XXXXXX")"
 EXISTING="$(mktemp "$STATE/example-existing.XXXXXX")"
-trap 'rm -f "$MANIFEST" "$EXISTING"' EXIT
+CLEANUP="$(mktemp "$STATE/example-cleanup.XXXXXX")"
+trap 'rm -f "$MANIFEST" "$EXISTING" "$CLEANUP"' EXIT
 node "$SCRIPT_DIR/example-resources.mjs" > "$MANIFEST"
 kubectl "${KUBE_ARGS[@]}" --namespace "$MONITORING_NAMESPACE" get service alertmanager-operated >/dev/null
 # Reruns may re-arm this example, but may never take over unrelated resources.
@@ -40,8 +41,9 @@ namespace_resource="$(kubectl "${KUBE_ARGS[@]}" get namespace "$NAMESPACE" --ign
 if [ -z "$namespace_resource" ]; then
   kubectl "${KUBE_ARGS[@]}" create namespace "$NAMESPACE"
 fi
-mv "$MANIFEST" "$STATE/example-resources.json"
-kubectl "${KUBE_ARGS[@]}" apply -f "$STATE/example-resources.json"
+node "$SCRIPT_DIR/example-cleanup.mjs" "$MANIFEST" "$STATE/example-resources.json" > "$CLEANUP"
+mv "$CLEANUP" "$STATE/example-resources.json"
+kubectl "${KUBE_ARGS[@]}" apply -f "$MANIFEST"
 kubectl "${KUBE_ARGS[@]}" --namespace "$NAMESPACE" rollout status "deployment/$WORKLOAD" --timeout=120s
 kubectl "${KUBE_ARGS[@]}" --namespace "$NAMESPACE" wait \
   --for=jsonpath='{.status.availableReplicas}'=2 "deployment/$WORKLOAD" --timeout=120s

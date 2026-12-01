@@ -9,12 +9,12 @@ import {
 } from "@earendil-works/pi-tui";
 import { alertTitle, fetchAlerts, type Alert } from "../shared/alerts";
 import { parseCR, toArgv } from "../shared/cr";
-import { isolatedEnv } from "../shared/native";
 import { applySettings, type Settings } from "../shared/profile";
-import { runOk, setEchoSink, type AccessRequest } from "../shared/teleport";
+import { setEchoSink, type AccessRequest } from "../shared/teleport";
+import { terminalText } from "../shared/text";
 import { removeBeam, stateDir } from "./beamops";
 import { investigate } from "./investigate";
-import { callOperation, executorStatus, listCRs, submit, teardown, type ExecutorStatus, type Operation } from "./ops";
+import { callOperation, executorStatus, listCRs, reviewCR, submit, teardown, type ExecutorStatus, type Operation } from "./ops";
 import { interactiveSetup, missingSettings, type RequiredSetting } from "./setup";
 import { PANES, plain, renderFrame, statusTone, type DetailLine, type ListRow } from "./tui-view";
 
@@ -86,7 +86,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
   const done = new Promise<void>((resolve) => { finish = resolve; });
 
   function log(text: string) {
-    logs.push(...plain(text).split(/\r?\n/).filter(Boolean));
+    logs.push(...terminalText(text).split(/\r?\n/).filter(Boolean));
     if (logs.length > 1000) logs.splice(0, logs.length - 1000);
     if (!stopped) tui.requestRender();
   }
@@ -195,11 +195,9 @@ export async function startTui(options: TuiOptions): Promise<void> {
       writeFileSync(entry.alertFile, JSON.stringify(alert), { mode: 0o600 });
       saveHistory();
       recorded = true;
-      const result = await investigate({ alertFile: entry.alertFile, kubeCluster: entry.cluster, onOutput: (text) => {
-        log(text);
-        const match = text.match(/Investigation beam: (\S+) \(([0-9a-f-]{36})\)/);
-        if (match) { entry.beam = match[1]; entry.uuid = match[2]; saveHistory(); }
-      } });
+      const result = await investigate({ alertFile: entry.alertFile, kubeCluster: entry.cluster, onOutput: log,
+        onBeamCreated: (beam) => { entry.beam = beam.id; entry.uuid = beam.uuid; saveHistory(); },
+      });
       Object.assign(entry, {
         status: result.outcome === "drafted" ? "drafted" : "concluded", summary: result.summary,
         path: result.path, beam: result.beam, uuid: result.uuid, cluster: result.kubeCluster,
@@ -302,7 +300,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
           key: decision === "approve" ? "a" : "d", label: decision,
           run: async () => ask(`${decision} ${id.slice(0, 8)} as your current Teleport user · reason`, async (reason) => {
             if (!reason) throw new Error("Enter a review reason");
-            log(await runOk(["tsh", "--proxy", settings.proxy!, "request", "review", `--${decision}`, "--reason", reason, id], { env: isolatedEnv() }));
+            log(await reviewCR(id, decision, reason));
           }),
         });
       }

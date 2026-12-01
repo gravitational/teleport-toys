@@ -126,25 +126,25 @@ test("native approval rejects expiry, invalid expiry, requester, role, steps and
   fixture.request.spec.state = "APPROVED";
   const originalRequest = structuredClone(fixture.request);
   const substitutions = [
-    ["expired approval", (request) => {
+    [/expired/, (request) => {
       request.spec.access_expiry = new Date(Date.now() - 1).toISOString();
     }],
-    ["invalid expiry", (request) => {
+    [/expired/, (request) => {
       request.spec.access_expiry = "invalid";
     }],
-    ["another requester", (request) => {
+    [/another identity/, (request) => {
       request.spec.user = "another-beam";
     }],
-    ["extra role", (request) => {
+    [/does not request role/, (request) => {
       request.spec.roles = ["oncall-change", "editor"];
     }],
-    ["replaced steps", (request) => {
+    [/differs from the immutable/, (request) => {
       request.spec.request_reason = serializeCR({
         ...plan,
         steps: [{ name: "scale", run: "kubectl delete namespace production" }],
       });
     }],
-    ["replaced caller", (request) => {
+    [/differs from the immutable/, (request) => {
       request.spec.request_reason = serializeCR({
         ...plan,
         executor: { ...plan.executor, caller: "bot-oncall-bot" },
@@ -181,6 +181,10 @@ test("native Kubernetes execution uses tsh proxy, keeps argv and stdin, and reje
     execCommand("kubectl --kubeconfig=/tmp/admin scale deploy/api --replicas=2", config),
     /overrides/,
   );
+  for (const flags of ["-s URL", "-Rs URL", "-As URL", "-fs URL", "-ps URL", "--as_group=system:masters", "--client_certificate=/tmp/cert"]) {
+    await assert.rejects(execCommand(`kubectl get pods ${flags}`, config), /overrides|combined/, flags);
+  }
+  await assert.rejects(execCommand("node -e 'process.exit(0)'", config), /executable node is not allowed/);
 });
 
 test("beam SSH transport preserves scripts and literal arguments through the remote shell", async (t) => {

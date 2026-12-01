@@ -130,22 +130,24 @@ Object.defineProperty(process.stdout, 'columns', {value: 150}); Object.definePro
   });
   const stateDir = profileStateDir(proxy, join(dir, ".oncall"));
   mkdirSync(stateDir, { recursive: true });
-  writeFileSync(join(stateDir, "request-id.json"), JSON.stringify({ requestId: "request-id", target: "kube", beam: "selected-beam", beamUuid: uuid }));
+  writeFileSync(join(stateDir, "00000000-0000-4000-8000-000000000003.json"), JSON.stringify({ requestId: "00000000-0000-4000-8000-000000000003", target: "kube", beam: "selected-beam", beamUuid: uuid }));
   const calls = join(dir, "calls.jsonl");
   writeFileSync(join(dir, "tsh"), `#!${process.execPath}
-import {appendFileSync,writeFileSync} from 'node:fs';
+import {appendFileSync,writeFileSync,existsSync} from 'node:fs';
 const a = process.argv.slice(2);
 appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + '\\n');
-if (a.includes('request') && a.includes('ls')) console.log(JSON.stringify([{metadata:{name:'request-id'},spec:{user:'native-executor',roles:['chosen-write'],state:${JSON.stringify(approved ? "APPROVED" : "PENDING")},request_reason:${JSON.stringify(plan)}}}]));
+if (a.includes('request') && a.includes('ls')) console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'native-executor',roles:['chosen-write'],state:${JSON.stringify(approved ? "APPROVED" : "PENDING")},request_reason:${JSON.stringify(plan)}}}]));
+else if (a[2] === 'beams' && a[3] === 'ls') console.log(JSON.stringify([{id:'selected-beam',uuid:${JSON.stringify(uuid)},owner:'operator'}]));
 else if (a[2] === 'kube' && a.includes('ls')) console.log(JSON.stringify([{kube_cluster_name:'registered'}]));
 else if (a.includes('proxy') && a.includes('kube') && a.includes('--exec-arg=services')) console.log(JSON.stringify({items:[{metadata:{name:'alertmanager',namespace:'ops'},spec:{ports:[{name:'http-web',port:9093}]}}]}));
 else if (a.includes('proxy') && a.includes('kube') && a.includes('--exec-arg=--raw')) console.log(JSON.stringify([${JSON.stringify({ ...alert, labels: { ...alert.labels, cluster: 'external-cluster-label' } })}]));
-else if (a.includes('beams') && a.includes('exec')) console.log(JSON.stringify({output:a.includes('exec', a.indexOf('--')+1)?'Step finished':'',isError:false,status:{phase:'READY',approved:${approved},approvalNote:'Awaiting approval',request:'request-id',executor:'native-executor',summary:'Repair the selected workload',steps:[],available:${JSON.stringify(approved ? ["execute"] : [])},next_execute:'repair',next_rollback:null}}));
+else if (a.includes('beams') && a.includes('exec') && a.includes('node')) console.log(JSON.stringify({request:'00000000-0000-4000-8000-000000000003',plan:${JSON.stringify(plan)},owners:'operator\\n',nativeOwnership:true}));
+else if (a.includes('beams') && a.includes('exec')) console.log(JSON.stringify({output:a.includes('exec', a.indexOf('--')+1)?'Step finished':'',isError:false,status:{phase:'READY',approved:${approved},approvalNote:'Awaiting approval',request:'00000000-0000-4000-8000-000000000003',executor:'native-executor',summary:'Repair the selected workload',steps:[],available:${JSON.stringify(approved ? ["execute"] : [])},next_execute:'repair',next_rollback:null}}));
 else if (a.includes('status')) {
-  if (${JSON.stringify(scenario)} === 'slow-investigation') {
+  if (${JSON.stringify(scenario)} === 'slow-investigation' && existsSync(${JSON.stringify(join(stateDir, 'tui-investigations.json'))})) {
     writeFileSync(${JSON.stringify(join(dir, "status-started"))}, 'yes');
     setTimeout(() => { writeFileSync(${JSON.stringify(join(dir, "status-finished"))}, 'yes'); console.log('{}'); }, 1500);
-  } else console.log('{}');
+  } else console.log(existsSync(${JSON.stringify(join(stateDir, 'tui-investigations.json'))}) ? '{}' : JSON.stringify({active:{username:'operator'}}));
 }
 else process.exit(93);
 `, { mode: 0o755 });
@@ -205,7 +207,7 @@ else process.exit(93);
       await waitFor(() => output.includes("Setup cancelled"));
       assert.equal(existsSync(join(stateDir, 'tui-investigations.json')), false, "cancelled setup must not record an investigation");
       assert.equal(loadConfig(config).proxies[proxy].model, undefined);
-      assert.equal(recorded().some((args) => args.includes('status')), false);
+      assert.equal(recorded().some((args) => args.includes('add')), false);
     } else {
       // Stop before creating infrastructure: this stub has no logged-in owner.
       await waitFor(() => output.includes("No active Teleport user"));
