@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { execOnBeam, scpFromBeam } from './tsh';
+import { execOnBeam, scpFromBeam, shellSingleQuote } from './tsh';
 import { PollConsumer } from './polling';
 import { getLocalContainerRecord, updateLastSyncSignature, getWorkspaceDir } from './localContainer';
 
@@ -101,7 +101,7 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
 
             // 1. Enumerate tracked + untracked-but-not-gitignored files (one round trip).
             const listOutput = await execOnBeam(beamId, [
-                `cd "${repoRoot}" && git ls-files --cached --others --exclude-standard`,
+                `cd ${shellSingleQuote(repoRoot)} && git ls-files --cached --others --exclude-standard`,
             ], 15000);
             const paths = listOutput.split('\n').map(l => l.trim()).filter(Boolean);
             const pathSet = new Set(paths);
@@ -129,7 +129,7 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
 
             // 2. Stat-diff (one round trip, batched — mirrors polling.ts's pollFileStats idiom).
             const statOutput = await execOnBeam(beamId, [
-                `cd "${repoRoot}" && stat --format='%n %Y' ${paths.map(p => `"${p}"`).join(' ')} 2>/dev/null || true`,
+                `cd ${shellSingleQuote(repoRoot)} && stat --format='%n %Y' ${paths.map(shellSingleQuote).join(' ')} 2>/dev/null || true`,
             ], 20000);
 
             const changed: string[] = [];
@@ -175,7 +175,7 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
         try {
             // 3. Fetch content for changed files only (one round trip).
             await execOnBeam(beamId, [
-                `cd "${repoRoot}" && tar -czf ${remoteArchive} ${changed.map(p => `"${p}"`).join(' ')}`,
+                `cd ${shellSingleQuote(repoRoot)} && tar -czf ${remoteArchive} ${changed.map(shellSingleQuote).join(' ')}`,
             ], 60000);
 
             const sizeOutput = await execOnBeam(beamId, [`stat --format='%s' ${remoteArchive}`], 10000);

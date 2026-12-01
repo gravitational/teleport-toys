@@ -4,7 +4,7 @@ import { BeamsProvider } from './beamsProvider';
 import { PhasesProvider } from './phasesProvider';
 import { PhaseItem } from './phaseItem';
 import { BeamFileExplorer, FileItem } from './fileExplorer';
-import { addBeam, removeBeam, publishBeam, unpublishBeam, execOnBeam, scpFromBeam, checkStatus, listBeams, waitForBeamReady, detectRepoRoot, tshErrorMessage, tshBinary, listClusterProfiles, Phase, listPhases, listFailedPhaseSnapshots, removePhase } from './tsh';
+import { addBeam, removeBeam, publishBeam, unpublishBeam, execOnBeam, shellSingleQuote, scpFromBeam, checkStatus, listBeams, waitForBeamReady, detectRepoRoot, tshErrorMessage, tshBinary, listClusterProfiles, Phase, listPhases, listFailedPhaseSnapshots, removePhase } from './tsh';
 import { openBeamTerminal, openPhaseAddTerminal, openPhaseAddForkTerminal, openPhaseEditTerminal, openPhaseSnapshotTerminal, openPhaseApplyTerminal, closeBeamTerminals, untrackBeamTerminal } from './terminal';
 import { reportTshError } from './notify';
 import { setupGithubOnBeam, autoSetupGithub, SECRET_KEY } from './github';
@@ -895,7 +895,7 @@ export function registerCommands(
                             '--exclude=./node_modules',
                             '--exclude=./.git',
                             '--exclude=./.claude',
-                            '-C', remotePath, '.'
+                            '-C', shellSingleQuote(remotePath), '.'
                         ]);
                         await scpFromBeam(item.beam.id, remoteArchive, saveUri.fsPath);
                         await execOnBeam(item.beam.id, ['rm', '-f', remoteArchive]);

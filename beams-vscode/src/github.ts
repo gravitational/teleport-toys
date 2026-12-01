@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { spawn } from 'child_process';
-import { execOnBeam, tshBinary } from './tsh';
+import { execOnBeam, tshBinary, shellSingleQuote } from './tsh';
 export const SECRET_KEY = 'beams.githubPat';
 
 
@@ -55,8 +55,8 @@ export async function setupGithubOnBeam(
     const timeout = 120000;
 
     progress.report({ message: 'Configuring git identity...' });
-    await execOnBeam(beamId, ['git', 'config', '--global', 'user.name', username], timeout);
-    await execOnBeam(beamId, ['git', 'config', '--global', 'user.email', email], timeout);
+    await execOnBeam(beamId, ['git', 'config', '--global', 'user.name', shellSingleQuote(username)], timeout);
+    await execOnBeam(beamId, ['git', 'config', '--global', 'user.email', shellSingleQuote(email)], timeout);
     await execOnBeam(beamId, ['git', 'config', '--global', 'pager.branch', 'false'], timeout);
 
     if (authMethod === 'tsh-git') {
@@ -93,12 +93,13 @@ export async function setupGithubOnBeam(
         const ownerRepo = toOwnerRepo(cloneRepo);
         const repoName = ownerRepo.split('/').pop()?.replace(/\.git$/, '') || 'repo';
         const resolvedCloneDir = cloneDir?.trim().replace(/\/+$/, '') || `/home/beams/${repoName}`;
+        const quotedCloneDir = shellSingleQuote(resolvedCloneDir);
         const cloneCmd = authMethod === 'tsh-git'
-            ? `tsh git clone git@github.com:${ownerRepo}.git "${resolvedCloneDir}"`
-            : `gh repo clone "${ownerRepo}" "${resolvedCloneDir}"`;
+            ? `tsh git clone ${shellSingleQuote(`git@github.com:${ownerRepo}.git`)} ${quotedCloneDir}`
+            : `gh repo clone ${shellSingleQuote(ownerRepo)} ${quotedCloneDir}`;
         await execScriptOnBeam(beamId, [
-            `if [ -d "${resolvedCloneDir}/.git" ]; then`,
-            `  echo "Repo already exists at ${resolvedCloneDir}, skipping clone."`,
+            `if [ -d ${quotedCloneDir}/.git ]; then`,
+            `  echo Repo already exists at ${quotedCloneDir}, skipping clone.`,
             `else`,
             `  ${cloneCmd}`,
             `fi`,
@@ -106,7 +107,7 @@ export async function setupGithubOnBeam(
 
         if (authMethod === 'tsh-git') {
             progress.report({ message: 'Configuring Teleport git proxy...' });
-            await execScriptOnBeam(beamId, `cd "${resolvedCloneDir}" && tsh git config update`, timeout);
+            await execScriptOnBeam(beamId, `cd ${quotedCloneDir} && tsh git config update`, timeout);
         }
     }
 }

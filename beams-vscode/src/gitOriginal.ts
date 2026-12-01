@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { execOnBeam } from './tsh';
+import { execOnBeam, shellSingleQuote } from './tsh';
 import { BeamPoller } from './polling';
 
 export class BeamGitOriginalProvider implements vscode.FileSystemProvider {
@@ -25,7 +25,7 @@ export class BeamGitOriginalProvider implements vscode.FileSystemProvider {
         const relPath = this.relativePath(remotePath, repoRoot);
         try {
             const output = await execOnBeam(beamId, [
-                'git', '-C', repoRoot, 'cat-file', '-s', `HEAD:${relPath}`,
+                'git', '-C', shellSingleQuote(repoRoot), 'cat-file', '-s', shellSingleQuote(`HEAD:${relPath}`),
             ], 10000);
             const size = parseInt(output.trim(), 10) || 0;
             return { type: vscode.FileType.File, ctime: 0, mtime: 0, size };
@@ -52,7 +52,7 @@ export class BeamGitOriginalProvider implements vscode.FileSystemProvider {
 
         try {
             const output = await execOnBeam(beamId, [
-                'git', '-C', repoRoot, 'show', `HEAD:${relPath}`,
+                'git', '-C', shellSingleQuote(repoRoot), 'show', shellSingleQuote(`HEAD:${relPath}`),
             ], 15000);
             const content = Buffer.from(output);
 

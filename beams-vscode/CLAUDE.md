@@ -12,7 +12,7 @@ npm run install-local  # install the built .vsix into VS Code
 npm test                # compile + run test/*.test.js (node:test)
 ```
 
-There is no linter configured. The test suite covers SSH config repair (`test/ssh.test.js`) and tsh error classification (`test/tshError.test.js`) — TypeScript compilation (`tsc`) remains the primary correctness check for everything else.
+There is no linter configured. The test suite covers SSH config repair (`test/ssh.test.js`), tsh error classification (`test/tshError.test.js`) and shell quoting for `tsh beams exec` (`test/shellQuote.test.js`) — TypeScript compilation (`tsc`) remains the primary correctness check for everything else.
 
 ### Error reporting
 

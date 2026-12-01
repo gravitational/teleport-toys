@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Beam, execOnBeam } from './tsh';
+import { Beam, execOnBeam, shellSingleQuote } from './tsh';
 
 interface AgentEvent {
     timestamp: string;
@@ -69,7 +69,7 @@ export class AgentEventsProvider implements vscode.TreeDataProvider<EventItem> {
             }
 
             const sizeOutput = await execOnBeam(this.currentBeam.id, [
-                'stat', '--format=%s', this.transcriptPath
+                'stat', '--format=%s', shellSingleQuote(this.transcriptPath)
             ]);
             const fileSize = parseInt(sizeOutput.trim(), 10);
             if (isNaN(fileSize) || fileSize === 0) {
@@ -85,12 +85,12 @@ export class AgentEventsProvider implements vscode.TreeDataProvider<EventItem> {
             let output: string;
             if (!this.initialLoadDone) {
                 output = await execOnBeam(this.currentBeam.id, [
-                    'cat', this.transcriptPath
+                    'cat', shellSingleQuote(this.transcriptPath)
                 ], 60000);
                 this.initialLoadDone = true;
             } else {
                 output = await execOnBeam(this.currentBeam.id, [
-                    'tail', '-c', `+${this.bytesRead + 1}`, this.transcriptPath
+                    'tail', '-c', `+${this.bytesRead + 1}`, shellSingleQuote(this.transcriptPath)
                 ]);
             }
 

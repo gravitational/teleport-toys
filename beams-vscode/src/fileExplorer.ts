@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { Beam, execOnBeam, classifyTshError, tshErrorMessage } from './tsh';
+import { Beam, execOnBeam, classifyTshError, tshErrorMessage, shellSingleQuote } from './tsh';
 import { reportTshError } from './notify';
 import { PollConsumer } from './polling';
 
@@ -115,7 +115,7 @@ export class BeamFileExplorer implements vscode.TreeDataProvider<FileTreeItem>, 
         const beamId = this.currentBeam.id;
 
         try {
-            const output = await execOnBeam(beamId, ['ls', '-1F', dirPath]);
+            const output = await execOnBeam(beamId, ['ls', '-1F', shellSingleQuote(dirPath)]);
 
             if (!output.trim()) {
                 return [];
