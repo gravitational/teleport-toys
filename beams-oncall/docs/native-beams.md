@@ -73,7 +73,10 @@ Before execution or removal, the operator verifies the live beam's native SSH
 owner chain, deployed plan and request ID. Nested executors retain the human in
 their SSH owner chain after the investigator is removed. A local cache entry does
 not establish that binding. When the human cannot list the executor's request,
-the operator retrieves it through the owned executor's native identity. A local
+the operator retrieves it through the owned executor's native identity, but only
+for executors submitted from this laptop under the current profile and not yet
+torn down (cached under `~/.oncall`). From another machine, `tsh beams rm`
+removes the executor beam without saving its log and journal. A local
 snapshot is labeled when its executor is unreachable or gone. A missing beam can
 be marked torn down locally; an unreachable beam is retained until its records
 can be archived and its binding verified.
