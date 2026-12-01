@@ -34,7 +34,7 @@ function readSshConfig(): string {
     return fs.readFileSync(configPath, 'utf-8');
 }
 
-/** Backs up the current config, then atomically replaces it via a sibling file. */
+/** Backs up the config once, so the backup keeps the user's original, then atomically replaces it via a sibling file. */
 function writeSshConfig(content: string): void {
     const configPath = getSshConfigPath();
     const sshDir = path.dirname(configPath);
@@ -44,7 +44,7 @@ function writeSshConfig(content: string): void {
 
     const backupPath = `${configPath}.teleport-beams.bak`;
     const tempPath = `${configPath}.teleport-beams.${process.pid}.tmp`;
-    if (fs.existsSync(configPath)) {
+    if (fs.existsSync(configPath) && !fs.existsSync(backupPath)) {
         fs.copyFileSync(configPath, backupPath);
         fs.chmodSync(backupPath, 0o600);
     }
@@ -92,7 +92,7 @@ function patchTshConfigForBeams(tshConfig: string, cluster: string): string {
             inClusterBlock = true;
             result.push(line);
             continue;
-        } else if (line.startsWith('Host ') && inClusterBlock) {
+        } else if (inClusterBlock && /^\s*(host|match)\s/i.test(line)) {
             inClusterBlock = false;
         }
 

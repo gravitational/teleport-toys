@@ -123,3 +123,59 @@ test('hoists a Beam entry above the tsh wildcard so /dev/null known_hosts wins',
         fs.rmSync(testHome, { recursive: true, force: true });
     }
 });
+
+test('patches only the tsh section and keeps the first backup', async () => {
+    const originalHome = process.env.HOME;
+    const originalUserProfile = process.env.USERPROFILE;
+    const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'beam-vs-code-'));
+    const configPath = path.join(testHome, '.ssh', 'config');
+    fs.mkdirSync(path.dirname(configPath));
+    const userEntries = [
+        'Match host *.corp.example.com',
+        '    Port 2222',
+        '    ProxyCommand ssh -W %h:%p bastion.corp.example.com',
+        '',
+        'host gitlab.example.com',
+        '    Port 2200',
+        '',
+        '  Host indented.example.com',
+        '    Port 2201',
+        '',
+    ].join('\n');
+    const originalConfig = [
+        '# Begin generated Teleport configuration for example.beams.sh by tsh',
+        'Host *.example.beams.sh !example.beams.sh',
+        '    Port 3022',
+        '    ProxyCommand "/usr/local/bin/tsh" proxy ssh --cluster=example.beams.sh --proxy=example.beams.sh:443 %r@%h:%p',
+        '# End generated Teleport configuration',
+        '',
+        userEntries,
+    ].join('\n');
+    fs.writeFileSync(configPath, originalConfig);
+
+    try {
+        process.env.HOME = testHome;
+        process.env.USERPROFILE = testHome;
+        await ensureBeamSshConfig('beam-1', 'example.beams.sh');
+        const config = fs.readFileSync(configPath, 'utf8');
+        assert.ok(config.endsWith(userEntries), config);
+        assert.doesNotMatch(config, /Port 3022/);
+        assert.match(config, /alias=/);
+
+        await ensureBeamSshConfig('beam-2', 'example.beams.sh');
+        assert.match(fs.readFileSync(configPath, 'utf8'), /Host vscode--beam-2\.example\.beams\.sh/);
+        assert.equal(fs.readFileSync(`${configPath}.teleport-beams.bak`, 'utf8'), originalConfig);
+    } finally {
+        if (originalHome === undefined) {
+            delete process.env.HOME;
+        } else {
+            process.env.HOME = originalHome;
+        }
+        if (originalUserProfile === undefined) {
+            delete process.env.USERPROFILE;
+        } else {
+            process.env.USERPROFILE = originalUserProfile;
+        }
+        fs.rmSync(testHome, { recursive: true, force: true });
+    }
+});
