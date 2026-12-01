@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { spawn } from 'child_process';
-import { execOnBeam, tshBinary, shellSingleQuote } from './tsh';
+import { execOnBeam, tshBinary, shellSingleQuote, shellQuotePath } from './tsh';
 export const SECRET_KEY = 'beams.githubPat';
 
 
@@ -93,7 +93,7 @@ export async function setupGithubOnBeam(
         const ownerRepo = toOwnerRepo(cloneRepo);
         const repoName = ownerRepo.split('/').pop()?.replace(/\.git$/, '') || 'repo';
         const resolvedCloneDir = cloneDir?.trim().replace(/\/+$/, '') || `/home/beams/${repoName}`;
-        const quotedCloneDir = shellSingleQuote(resolvedCloneDir);
+        const quotedCloneDir = shellQuotePath(resolvedCloneDir);
         const cloneCmd = authMethod === 'tsh-git'
             ? `tsh git clone ${shellSingleQuote(`git@github.com:${ownerRepo}.git`)} ${quotedCloneDir}`
             : `gh repo clone ${shellSingleQuote(ownerRepo)} ${quotedCloneDir}`;
