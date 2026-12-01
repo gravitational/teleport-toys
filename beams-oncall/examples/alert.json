@@ -1,0 +1,10 @@
+{
+  "labels": {
+    "alertname": "KubePodCrashLooping",
+    "namespace": "workload",
+    "deployment": "api"
+  },
+  "annotations": {
+    "description": "Pods in the api deployment are repeatedly restarting."
+  }
+}

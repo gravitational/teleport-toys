@@ -1,0 +1,16 @@
+# Optional: tsh phase apply -f phase.yaml, then set CR_BEAM_PHASE=oncall-tools.
+# Only shared tools belong in this image. Plans are shipped per run; Beams manages identity and tsh manages Kubernetes proxies.
+version: v1
+metadata:
+  name: oncall-tools
+commands:
+  - comment: Install tools used by investigation and executor beams
+    shell: |
+      set -eu
+      apt-get update
+      apt-get install -y --no-install-recommends ca-certificates curl
+      arch="$(dpkg --print-architecture)"
+      # Match scripts/kind-up.sh's Kubernetes minor version.
+      version=v1.31.14
+      curl -fsSL "https://dl.k8s.io/release/${version}/bin/linux/${arch}/kubectl" -o /usr/local/bin/kubectl
+      chmod +x /usr/local/bin/kubectl

@@ -1,0 +1,73 @@
+# Optional policy reference, not an installation prerequisite.
+# Replace every YOUR_* placeholder and adapt the scope to your tenant.
+# Existing roles and review policies can be used without creating these roles.
+kind: role
+version: v8
+metadata:
+  name: YOUR_READ_ROLE
+spec:
+  allow:
+    request:
+      roles:
+        - YOUR_WRITE_ROLE
+      max_duration: 30m
+    kubernetes_labels:
+      YOUR_CLUSTER_LABEL:
+        - YOUR_CLUSTER_LABEL_VALUE
+    kubernetes_groups:
+      - YOUR_READ_GROUP
+    kubernetes_resources:
+      - kind: "*"
+        namespace: "*"
+        name: "*"
+        verbs:
+          - get
+          - list
+          - watch
+        api_group: "*"
+    rules:
+      - resources:
+          - audit_query
+        verbs:
+          - use
+---
+kind: role
+version: v8
+metadata:
+  name: YOUR_WRITE_ROLE
+spec:
+  allow:
+    kubernetes_labels:
+      YOUR_CLUSTER_LABEL:
+        - YOUR_CLUSTER_LABEL_VALUE
+    kubernetes_groups:
+      - YOUR_WRITE_GROUP
+    kubernetes_resources:
+      - kind: "*"
+        namespace: YOUR_NAMESPACE
+        name: "*"
+        verbs:
+          - "*"
+        api_group: "*"
+    rules:
+      - resources:
+          - access_request
+        verbs:
+          - list
+          - read
+---
+kind: role
+version: v8
+metadata:
+  name: YOUR_REVIEWER_ROLE
+spec:
+  allow:
+    review_requests:
+      roles:
+        - YOUR_WRITE_ROLE
+    rules:
+      - resources:
+          - access_request
+        verbs:
+          - list
+          - read
