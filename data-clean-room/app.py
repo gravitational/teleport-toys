@@ -709,8 +709,7 @@ def clean_insights(raw, metrics):
 INSIGHT_PROMPT = """You are an org-health analyst working inside a secure, disposable environment.
 
 Read playbook.md (the analysis playbook) and metrics.json (org-level metrics
-already computed from the raw data in people_coded.csv, which is also in this
-directory if you need to check a pattern).
+already computed from the raw data). Use only these two files.
 
 For EACH org in metrics.json, write the top things its leader should look at,
 following playbook section 4 and its interpretation notes. Use only red, then
@@ -897,6 +896,11 @@ def playbook_flow(worker, dataset, emit):
     emit("status", "Computing org-level metrics inside the beam (raw rows stay in the beam)...")
     ref = reference_date(from_database)
     worker.sh(f"cd {worker.path('')} && python3 compute_metrics.py people_coded.csv metrics.json {ref}", timeout=60)
+    # Claude works only from playbook.md and metrics.json: the raw rows go before it starts.
+    try:
+        worker.sh(f"cd {worker.path('')} && rm people_coded.csv")
+    except RuntimeError as exc:
+        raise RuntimeError(f"couldn't delete the raw data from the beam, so Claude was not started: {exc}")
     with tempfile.TemporaryDirectory() as tmp:
         worker.get("metrics.json", os.path.join(tmp, "metrics.json"))
         with open(os.path.join(tmp, "metrics.json")) as f:

@@ -62,9 +62,9 @@ Pay gaps by gender or other demographic groups are deliberately left out. They n
 
 ---
 
-## 3. Data the agent can see
+## 3. Data the metrics script reads
 
-The coded data only: the sample CSV file, or the `v_people_coded` view when reading from a database. No names, emails or government IDs exist in it.
+The coded data only: the sample CSV file, or the `v_people_coded` view when reading from a database. No names, emails or government IDs exist in it. `compute_metrics.py` reads it inside the Beam, and the app deletes it before the agent starts, so the agent works only from this playbook and `metrics.json`.
 
 | Field | Notes |
 |---|---|
