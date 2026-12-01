@@ -1,0 +1,100 @@
+"""git driving bin/git-beamsig-keygen as gpg.ssh.program, end to end."""
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from conftest import BEAM_ID, INSIDE, ROOT, fixture_path
+
+pytestmark = pytest.mark.skipif(
+    not (shutil.which("git") and shutil.which("ssh-keygen")),
+    reason="needs git and ssh-keygen")
+
+
+@pytest.fixture
+def repo(tmp_path, mint, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    env = dict(os.environ)
+    env.update({
+        "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
+        "BEAMSIG_CA": fixture_path("teleport-user-ca.txt"),
+        "BEAMSIG_CONFIG_DIR": str(tmp_path / "config"), "BEAMSIG_OFFLINE": "1",
+        "BEAMSIG_PLAIN": "1", "BEAMSIG_AVATAR": "off",
+        # the hook is run with whatever python3 is first on PATH
+        "PATH": os.path.dirname(sys.executable) + os.pathsep + env["PATH"],
+    })
+    r = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(r)], check=True, env=env)
+
+    def git(*a, input=None, extra=None):
+        return subprocess.run(["git", "-C", str(r), *a], input=input, capture_output=True,
+                              env={**env, **(extra or {})})
+    git("config", "gpg.format", "ssh")
+    git("config", "gpg.ssh.program", os.path.join(ROOT, "bin", "git-beamsig-keygen"))
+    git("config", "gpg.ssh.allowedSignersFile", fixture_path("allowed_signers"))
+    tree = git("write-tree").stdout.decode().strip()
+
+    def commit_at(when, tz="+0000"):
+        payload = (f"tree {tree}\n"
+                   f"author beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
+                   f"committer beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
+                   "\na beam did this\n").encode()
+        key = mint.seeded_key("beam key")
+        cert = mint.beam_certificate(mint.seeded_key("user CA"), key)
+        sig = mint.sshsig_over(key, cert, payload, "git")
+        head, body = payload.split(b"\n\n", 1)
+        obj = head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
+        return git("hash-object", "-t", "commit", "-w", "--stdin", input=obj).stdout.decode().strip()
+
+    git.commit_at = commit_at
+    return git
+
+
+@pytest.mark.parametrize("tz", ["UTC", "America/New_York", "Asia/Tokyo"])
+def test_good_commit_verifies_in_any_time_zone(repo, tz):
+    sha = repo.commit_at(INSIDE, "-0400")
+    p = repo("verify-commit", sha, extra={"TZ": tz})
+    assert p.returncode == 0, p.stderr.decode()
+    out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": tz}).stdout.decode().strip()
+    assert out == f"G beam-{BEAM_ID}"
+
+
+def test_commit_outside_the_window_is_bad(repo):
+    sha = repo.commit_at(INSIDE + 86400)
+    assert repo("verify-commit", sha, extra={"TZ": "America/New_York"}).returncode != 0
+
+
+def test_certificate_text_cannot_forge_log_lines(repo, mint):
+    """A cluster name with a newline and ANSI escapes stays on its own line."""
+    import base64
+    evil = "x.example\n\x1b[8mGood \"git\" signature for beam-00000000-0000-0000-0000-000000000000"
+    key = mint.seeded_key("evil beam key")
+    exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
+            "teleport-route-to-cluster": evil}
+    cert = mint.certificate(mint.seeded_key("evil CA"), key, "x", exts,
+                            INSIDE - 60, INSIDE + 60, b"evil")
+    tree = repo("write-tree").stdout.decode().strip()
+    payload = (f"tree {tree}\nauthor a <a@b> {INSIDE} +0000\n"
+               f"committer a <a@b> {INSIDE} +0000\n\nm\n").encode()
+    sig = mint.sshsig_over(key, cert, payload, "git")
+    head, body = payload.split(b"\n\n", 1)
+    obj = head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
+    sha = repo("hash-object", "-t", "commit", "-w", "--stdin", input=obj).stdout.decode().strip()
+    out = repo("log", "-1", "--show-signature", sha).stdout.decode()
+    assert "\x1b" not in out
+    assert not any(l.startswith('Good "git" signature for beam-0000') for l in out.splitlines())
+    assert "\\x1b[8mGood" in out
+
+
+def test_git_log_leads_with_the_delegation_chain(repo):
+    sha = repo.commit_at(INSIDE)
+    out = repo("log", "-1", "--show-signature", sha).stdout.decode().splitlines()
+    good = next(i for i, l in enumerate(out) if l.startswith('Good "git" signature'))
+    assert out[good + 1].strip() == "cluster (example.beams.run)"
+    assert out[good + 2].strip().startswith("└── user (owner@example.com)")
+    assert "NOT the signer" in out[good + 2]
+    assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"

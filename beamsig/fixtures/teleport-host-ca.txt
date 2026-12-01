@@ -1,0 +1,1 @@
+@cert-authority example.beams.run,*.example.beams.run ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBG4FIALCWqwi5WErciSzlYnLEV7bCsJ52nP3keEFA9tUQGwNjJmIAGSKmc+Dx8XlszLBsiY/OKGrmS/dqOQWPxI= type=host
