@@ -6,7 +6,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { execOnBeam, scpFromBeam, shellSingleQuote } from './tsh';
 import { PollConsumer } from './polling';
-import { getLocalContainerRecord, updateLastSyncSignature, getWorkspaceDir } from './localContainer';
+import { getLocalContainerRecord, updateLastSyncSignature, updateWrittenLocalMtimes, getWorkspaceDir } from './localContainer';
 
 const exec = promisify(execFile);
 
@@ -73,7 +73,8 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
     private getState(beamId: string): BeamSyncState {
         let st = this.state.get(beamId);
         if (!st) {
-            st = { remoteMtimes: new Map(), writtenLocalMtimes: new Map(), busy: false, lastRunAt: 0 };
+            const written = getLocalContainerRecord(beamId)?.writtenLocalMtimes ?? {};
+            st = { remoteMtimes: new Map(), writtenLocalMtimes: new Map(Object.entries(written)), busy: false, lastRunAt: 0 };
             this.state.set(beamId, st);
         }
         return st;
@@ -235,6 +236,7 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
                             st.writtenLocalMtimes.set(p, Math.floor(fs.statSync(localPath).mtimeMs / 1000));
                         }
                     }
+                    updateWrittenLocalMtimes(beamId, Object.fromEntries(st.writtenLocalMtimes));
                 }
                 return skipped;
             };
