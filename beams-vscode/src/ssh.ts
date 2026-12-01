@@ -92,7 +92,7 @@ function patchTshConfigForBeams(tshConfig: string, cluster: string): string {
             inClusterBlock = true;
             result.push(line);
             continue;
-        } else if (inClusterBlock && /^\s*(host|match)\s/i.test(line)) {
+        } else if (inClusterBlock && /^\s*(host|match)[\s=]/i.test(line)) {
             inClusterBlock = false;
         }
 
