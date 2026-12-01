@@ -69,7 +69,7 @@ func TestRequestLog(t *testing.T) {
 	require.NoError(t, err)
 	_, err = runner.Ask(ctx, "T1", "UALICE", "C1-1700000000.005000", "make a webpage about Seattle")
 	require.NoError(t, err)
-	_, err = runner.Run(ctx, "T1", "UALICE", "exec mine uname -a")
+	_, err = runner.Run(ctx, "T1", "UALICE", "exec mine -- uname -a")
 	require.NoError(t, err)
 
 	logs := requestLogs(t, &buf)
@@ -85,7 +85,7 @@ func TestRequestLog(t *testing.T) {
 	slash := logs[1]
 	require.Equal(t, "slash", slash["kind"])
 	require.Equal(t, "exec", slash["command"])
-	require.Equal(t, "exec mine uname -a", slash["request"])
+	require.Equal(t, "exec mine -- uname -a", slash["request"])
 
 	// The text can be left out.
 	buf.Reset()

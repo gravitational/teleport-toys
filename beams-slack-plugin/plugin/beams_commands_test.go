@@ -187,7 +187,7 @@ func TestBeamsRequireConnection(t *testing.T) {
 	ctx := t.Context()
 
 	// Every beam action asks for authorization first and runs nothing.
-	for _, command := range []string{"ls", "add", "exec mine uname -a", "claude mine hi", "codex mine hi", "publish mine", "rm mine"} {
+	for _, command := range []string{"ls", "add", "exec mine -- uname -a", "claude mine hi", "codex mine hi", "publish mine", "rm mine"} {
 		out, err := runner.Run(ctx, "T1", "UALICE", command)
 		require.NoError(t, err, command)
 		require.Contains(t, out, "Before we can get started, you need to allow me to create beams as you.", command)
@@ -205,7 +205,7 @@ func TestBeamsRequireConnection(t *testing.T) {
 	// After connecting, commands run as the user, never as the bot.
 	_, err = runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
 	require.NoError(t, err)
-	for _, command := range []string{"add", "ls", "exec mine uname -a", "claude mine --continue \"what's failing?\"", "codex mine what's failing?", "codex mine -c fix it", "rm mine"} {
+	for _, command := range []string{"add", "ls", "exec mine -- uname -a", "claude mine --continue \"what's failing?\"", "codex mine what's failing?", "codex mine -c fix it", "rm mine"} {
 		_, err := runner.Run(ctx, "T1", "UALICE", command)
 		require.NoError(t, err, command)
 	}
@@ -221,7 +221,7 @@ func TestBeamsRequireConnection(t *testing.T) {
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.NotContains(t, string(calls), "--identity=/plugin-identity")
-	require.Contains(t, string(calls), "beams exec mine uname -a")
+	require.Contains(t, string(calls), "beams exec mine -- uname -a")
 	require.NotContains(t, string(calls), "beams scp")
 	require.Contains(t, string(calls), `beams exec mine 'claude' '-p' '--dangerously-skip-permissions' '--continue' 'what'\''s failing?'`)
 	require.Contains(t, string(calls), `beams exec mine 'codex' 'exec' '--skip-git-repo-check' '--dangerously-bypass-approvals-and-sandbox' 'what'\''s failing?'`)
@@ -239,6 +239,46 @@ func TestBeamsRequireConnection(t *testing.T) {
 	out, err = runner.Run(ctx, "T1", "UALICE", "status")
 	require.NoError(t, err)
 	require.Equal(t, "Not connected. Run `/beams connect`.", out)
+}
+
+// tsh reads its global flags anywhere and expands @file arguments, so user
+// words that tsh would read that way must never reach it.
+func TestBeamsRefusesTSHFlags(t *testing.T) {
+	tshPath, logPath := writeFakeTSH(t)
+	runner := BeamsCommandRunner{
+		Config: BeamsConfig{
+			TSHPath:     tshPath,
+			ProfilesDir: t.TempDir(),
+			BotName:     "teleport-beams-bot",
+			Users:       map[string]string{"UALICE": "alice@example.com"},
+		},
+		MintIdentity: fakeMint,
+	}
+	ctx := t.Context()
+	_, err := runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
+	require.NoError(t, err)
+
+	for _, command := range []string{
+		"exec mine --identity=/x -- id", "rm -i /x mine", "add --proxy=evil", "publish -di/x mine",
+		"add --console", "publish --format=yaml mine", "exec mine uname -a", "rm @/var/lib/teleport-slack/identity/identity",
+		"claude --identity=/x hi", "codex @/x hi",
+	} {
+		_, err := runner.Run(ctx, "T1", "UALICE", command)
+		require.ErrorContains(t, err, "isn't allowed here", command)
+	}
+	_, err = os.Stat(logPath)
+	require.True(t, os.IsNotExist(err), "refused commands never reach tsh")
+
+	for _, command := range []string{"add --roles=a,b", "add --region us-east-1", "exec mine -- ls -la", "publish --tcp mine", "claude mine -c --verbose please"} {
+		_, err := runner.Run(ctx, "T1", "UALICE", command)
+		require.NoError(t, err, command)
+	}
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(calls), "beams add --no-console --format=json --roles=a,b\n")
+	require.Contains(t, string(calls), "beams add --no-console --format=json --region us-east-1\n")
+	require.Contains(t, string(calls), "beams exec mine -- ls -la\n")
+	require.Contains(t, string(calls), "beams publish --tcp mine\n")
 }
 
 func TestBeamsRetryUntilReady(t *testing.T) {

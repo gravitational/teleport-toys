@@ -133,6 +133,9 @@ func (r BeamsCommandRunner) Run(ctx context.Context, teamID, userID, text string
 		// Leave session IDs out of the log.
 		s.logRequest(ctx, "slash", text, "command", words[0])
 	}
+	if err := checkFlags(words); err != nil {
+		return "", trace.Wrap(err)
+	}
 
 	var out string
 	switch words[0] {
@@ -615,6 +618,34 @@ func beamTargets(words []string) []string {
 	for _, word := range words[1:] {
 		if !strings.HasPrefix(word, "-") {
 			return []string{word}
+		}
+	}
+	return nil
+}
+
+// userFlags are the tsh flags a user may type, per subcommand. tsh reads its
+// global flags, such as --identity and --proxy, anywhere on the command line
+// and expands @file arguments, so other flags could make it act as the bot.
+var userFlags = map[string][]string{
+	"add":     {"--region", "--roles", "--phase", "--share-connected-accounts", "--no-share-connected-accounts"},
+	"publish": {"--tcp", "--no-tcp"},
+}
+
+// checkFlags refuses words tsh would read as flags or @files, except
+// userFlags. Words after "--" are the remote command, and an agent's prompt is
+// sent quoted, so for claude and codex only the beam name is checked.
+func checkFlags(words []string) error {
+	args := words[1:]
+	if words[0] == "claude" || words[0] == "codex" {
+		args = args[:min(1, len(args))]
+	}
+	for _, word := range args {
+		if word == "--" {
+			break
+		}
+		flag, _, _ := strings.Cut(word, "=")
+		if strings.HasPrefix(word, "@") || strings.HasPrefix(word, "-") && !slices.Contains(userFlags[words[0]], flag) {
+			return trace.BadParameter("%q isn't allowed here; put a command's flags after --, like /beams exec <name> -- ls -la", word)
 		}
 	}
 	return nil
