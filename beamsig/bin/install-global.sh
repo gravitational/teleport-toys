@@ -90,6 +90,9 @@ fi
 
 mkdir -p "$CFG"
 chmod 700 "$CFG"
+# Uninstall deletes $CFG only if it holds this marker, so never mark a folder
+# that already held files: BEAMSIG_CONFIG_DIR could point at ~/.ssh.
+[ -n "$(ls -A "$CFG")" ] || touch "$CFG/.beamsig-config"
 
 echo "== pinning Teleport SSH user CAs =="
 # Pin by value, not by URL: a verifier that re-fetches its own trust anchor is

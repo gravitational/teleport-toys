@@ -86,6 +86,18 @@ def test_uninstall_refuses_to_delete_a_directory_that_is_not_ours(home):
     assert (projects / "work" / "keep.txt").exists()
 
 
+def test_uninstall_refuses_a_config_dir_it_did_not_make(home):
+    ssh = home / ".ssh"
+    ssh.mkdir()
+    (ssh / "id_ed25519").write_text("key")
+    (ssh / "allowed_signers").write_text("")
+    p = subprocess.run(["bash", os.path.join(ROOT, "setup-beamsig.sh"), "--uninstall"],
+                       env={**os.environ, "BEAMSIG_DIR": str(home / "none"),
+                            "BEAMSIG_CONFIG_DIR": str(ssh)},
+                       capture_output=True, text=True)
+    assert p.returncode != 0 and (ssh / "id_ed25519").exists()
+
+
 def test_uninstall_refuses_home(home):
     p = subprocess.run(["bash", os.path.join(ROOT, "setup-beamsig.sh"), "--uninstall"],
                        env={**os.environ, "BEAMSIG_DIR": str(home),

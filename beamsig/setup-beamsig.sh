@@ -38,7 +38,7 @@ INSTALL_ARGS=()
 # $BEAMSIG_DIR and $BEAMSIG_CONFIG_DIR come from the environment, so never
 # delete either unless it is plainly ours.
 is_install() { [[ -f $1/.beamsig-install || ( -f $1/bin/setup.sh && -f $1/beamsig/cli.py && -f $1/setup-beamsig.sh ) ]]; }
-is_config() { [[ -e $1/gitconfig-installed || -d $1/trusted || -e $1/allowed_signers || -e $1/pinned-user-ca.txt ]]; }
+is_config() { [[ -f $1/.beamsig-config ]]; }  # bin/install-global.sh writes it
 remove_dir() { # remove_dir <dir> <is_install|is_config>
     local d=$1 check=$2 real
     [[ -e $d ]] || return 0
