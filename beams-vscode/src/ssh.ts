@@ -88,7 +88,7 @@ function patchTshConfigForBeams(tshConfig: string, cluster: string): string {
     let inClusterBlock = false;
 
     for (const line of lines) {
-        if (line.startsWith('Host ') && line.includes(cluster)) {
+        if (hostPatterns(line)?.includes(`*.${cluster}`)) {
             inClusterBlock = true;
             result.push(line);
             continue;

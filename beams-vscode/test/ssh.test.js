@@ -134,7 +134,7 @@ test('patches only the tsh section and keeps the first backup', async () => {
         process.env.HOME = testHome;
         process.env.USERPROFILE = testHome;
         // Each form of the entry that follows the tsh section must end that section.
-        for (const entry of ['Match host *.corp.example.com', 'host gitlab.example.com', '  Host indented.example.com', 'Host=box.example.com', 'Match=host box.example.com']) {
+        for (const entry of ['Host db.example.beams.sh', 'Match host *.corp.example.com', 'host gitlab.example.com', '  Host indented.example.com', 'Host=box.example.com', 'Match=host box.example.com']) {
             const userEntry = `${entry}\n    Port 2222\n    ProxyCommand ssh -W %h:%p bastion.example.com\n`;
             const originalConfig = [
                 '# Begin generated Teleport configuration for example.beams.sh by tsh',
