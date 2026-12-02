@@ -178,19 +178,6 @@ else
     remove_dir "$DIR" is_install || exit 1
     mkdir -p "$DIR"
     tar -xzf "$TARBALL" -C "$DIR"
-    # A tarball made with `tar czf ... .` unpacks flat; one made from a parent
-    # directory nests. Flatten that case so paths below are predictable.
-    if [[ ! -f "$DIR/bin/setup.sh" ]]; then
-        inner="$(find "$DIR" -mindepth 3 -maxdepth 3 -type f -path '*/bin/setup.sh' \
-            -printf '%h\n' | head -1)"
-        inner="${inner%/bin}"
-        if [[ -n "$inner" && -d "$inner" ]]; then
-            shopt -s dotglob
-            mv "$inner"/* "$DIR"/
-            shopt -u dotglob
-            rmdir "$inner" 2>/dev/null || true
-        fi
-    fi
     STAGED_TARBALL="$TARBALL"
 fi
 
