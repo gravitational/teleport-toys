@@ -74,3 +74,12 @@ def test_discovered_ca_is_cached_and_flagged(monkeypatch, tmp_path):
     assert [(a.cluster, a.fingerprint, a.discovered) for a in got] == [
         ("example.beams.run", CA_FP, True)]
     assert (tmp_path / "example.beams.run.ca").exists()
+
+
+def test_cache_lookup_needs_a_valid_cluster(tmp_path):
+    """The cluster names a file under the cache, so it is checked first."""
+    from conftest import fixture
+    (tmp_path / "evil.ca").write_bytes(fixture("teleport-user-ca.txt"))
+    (tmp_path / "cache").mkdir()
+    with pytest.raises(discover.DiscoveryRefused, match="not a valid hostname"):
+        discover.discover("../evil", cache=str(tmp_path / "cache"))

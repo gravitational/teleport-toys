@@ -125,8 +125,8 @@ def _verify_with_discovery(a, fn):
             print(f"BEAMSIG UNTRUSTED TENANT: {e}", file=sys.stderr)
             print(f"  {refused}", file=sys.stderr)
             return 3
-        print(f"NOTE: fetched the user CA for {e.cluster_claimed} over HTTPS "
-              f"({', '.join(x.fingerprint for x in new)}) and cached it. "
+        print(f"NOTE: using the user CA for {e.cluster_claimed} discovered over "
+              f"HTTPS ({', '.join(x.fingerprint for x in new)}) and cached. "
               "The cluster name is authenticated by TLS; whether you accept "
               "that cluster is policy -- see --cluster.", file=sys.stderr)
         try:

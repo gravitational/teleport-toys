@@ -153,10 +153,11 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
     """Fetch, cache and return the trust anchors for `cluster`.
 
     `known` is the anchors already in use. If any of them is labelled with
-    this cluster, nothing is fetched: a pin always wins.
+    this cluster, nothing is fetched: a pin always wins. A CA already cached
+    for the cluster is returned as it is, never replaced.
 
     Raises DiscoveryRefused with a usable explanation on any refusal, and
-    PinConflict when a CA for the cluster is already pinned or cached.
+    PinConflict when `known` holds a CA for the cluster.
     """
     c = (cluster or "").strip().lower()
     cache = cache or cache_dir()
@@ -167,14 +168,16 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
                 f"signed by the {'cached' if a.discovered else 'pinned'} CA for "
                 f"that cluster ({a.fingerprint}). If the cluster rotated its CA, "
                 "confirm the new one out of band and re-pin it")
-    if c and os.path.exists(os.path.join(cache, f"{c}.ca")):
-        raise PinConflict(
-            f"a CA for {cluster!r} is already cached and did not sign this "
-            "certificate; refusing to replace it")
     if not valid_cluster(cluster):
         raise DiscoveryRefused(
             f"the certificate names {cluster!r} as its cluster, which is not a "
             "valid hostname, so there is nothing to fetch")
+    cached = os.path.join(cache, f"{c}.ca")
+    if os.path.exists(cached):
+        # The caller did not load the cache (--ca). Use what is there; the
+        # retry then passes or fails on its own.
+        with open(cached) as f:
+            return parse_anchors(f.read(), cached, c, discovered=True)
     if offline:
         raise DiscoveryRefused(
             f"offline: cluster {cluster!r} is not pinned locally. Pin it with "

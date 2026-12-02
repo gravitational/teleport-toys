@@ -190,6 +190,20 @@ def test_a_cached_ca_is_not_replaced(capsys, tmp_path, monkeypatch, mint):
     assert "cached CA" in err
 
 
+def test_a_cached_ca_is_used_with_ca(capsys, tmp_path, mint):
+    """--ca skips the cache, but a good signature from a cached CA is not a false claim."""
+    from beamsig import discover
+    import base64, os
+    os.makedirs(discover.cache_dir())
+    shutil.copy(CA, os.path.join(discover.cache_dir(), f"{CLUSTER}.ca"))
+    other = tmp_path / "other.ca"
+    other.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+        mint.pubkey_blob(mint.seeded_key("other CA"))).decode() + "\n")
+    rc, out, _ = run(capsys, *verify_args(ca=str(other)))
+    assert rc == 0
+    assert json.loads(out)["cluster_trust"] == "discovered"
+
+
 def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, tmp_path, monkeypatch):
     from beamsig import discover
     shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")
