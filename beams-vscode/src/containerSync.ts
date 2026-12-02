@@ -115,7 +115,8 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
             const pathSet = new Set(paths);
 
             let deletedCount = 0;
-            for (const known of [...st.remoteMtimes.keys()]) {
+            // remoteMtimes is empty after a reload; writtenLocalMtimes is on disk and covers it.
+            for (const known of new Set([...st.remoteMtimes.keys(), ...st.writtenLocalMtimes.keys()])) {
                 if (!pathSet.has(known)) {
                     const localPath = path.join(workspaceDir, known);
                     if (fs.existsSync(localPath) && !editedLocally(localPath, st.writtenLocalMtimes.get(known))) {

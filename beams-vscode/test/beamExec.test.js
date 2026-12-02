@@ -168,6 +168,31 @@ test('container sync copies file names git would quote', async () => {
     }
 });
 
+test('container sync removes a file the beam deleted while VS Code was closed, keeps an edited one', async () => {
+    const dir = tmp();
+    const originalHome = process.env.HOME;
+    process.env.HOME = path.join(dir, 'home');
+    try {
+        beamCwd = dir;
+        const repo = path.join(dir, 'repo');
+        mk(repo, 'a.txt', 'b.txt');
+        execSync('git init -q', { cwd: repo });
+        lc.createLocalContainerRecord('b1', repo, 'manual');
+        await new ContainerSyncEngine().syncNow('b1', repo);
+        const edited = path.join(lc.getWorkspaceDir('b1'), 'a.txt');
+        fs.writeFileSync(edited, 'local edit');
+        fs.utimesSync(edited, new Date(2000, 0, 1), new Date(2000, 0, 1));
+        fs.rmSync(path.join(repo, 'a.txt'));
+        fs.rmSync(path.join(repo, 'b.txt'));
+        await new ContainerSyncEngine().syncNow('b1', repo);
+        assert.deepEqual(fs.readdirSync(lc.getWorkspaceDir('b1')), ['a.txt']);
+        assert.deepEqual(Object.keys(lc.getLocalContainerRecord('b1').writtenLocalMtimes), ['a.txt']);
+    } finally {
+        process.env.HOME = originalHome;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('container sync keeps local edits across a restart and a delete on the beam', async () => {
     const dir = tmp();
     const originalHome = process.env.HOME;
