@@ -1,11 +1,13 @@
 """~/.gitconfig handling and the installer's guard on what it deletes."""
 import os
 import subprocess
+import sys
 
 import pytest
 
 from beamsig import gitconfig
-from conftest import ROOT
+from conftest import BEAM_ID, CLUSTER, ROOT, fixture_path
+from test_identity import PIV, cert_line
 
 
 @pytest.fixture
@@ -71,6 +73,43 @@ def test_old_record_format_is_read(home):
     cfg("user.name", "beam-x")
     gitconfig.restore(str(rec))
     assert cfg("user.name") == ""
+
+
+def test_installer_round_trip_gives_back_the_users_settings(home, mint):
+    cfg("user.name", "Real Person")
+    cfg("user.email", "me@example.com")
+    cfg("user.signingkey", "~/.ssh/id_ed25519.pub")
+    cfg("commit.gpgsign", "true")
+    # A beamsig tree whose venv is this interpreter, and a curl that serves the
+    # fixture CA (install-global.sh calls it as curl -fsS URL -o FILE).
+    lab, stub = home / "lab", home / "stub"
+    (lab / "venv" / "bin").mkdir(parents=True)
+    stub.mkdir()
+    for d in ("beamsig", "bin"):
+        (lab / d).symlink_to(os.path.join(ROOT, d))
+    (lab / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+    (stub / "curl").write_text(f'#!/bin/sh\ncp {fixture_path("teleport-user-ca.txt")} "$4"\n')
+    for f in (lab / "venv" / "bin" / "python", stub / "curl"):
+        f.chmod(0o755)
+    (home / "identity").write_text(PIV + cert_line(mint) + "\n")
+    env = {**os.environ, "BEAMSIG_HOME": str(lab), "BEAM_ID": BEAM_ID,
+           "TELEPORT_CLUSTER": CLUSTER, "TELEPORT_IDENTITY_FILE": str(home / "identity"),
+           "PATH": f"{stub}:{os.environ['PATH']}"}
+
+    def install(*a):
+        subprocess.run(["bash", os.path.join(ROOT, "bin", "install-global.sh"), *a],
+                       env=env, check=True, capture_output=True)
+
+    install()
+    assert cfg("user.name") == f"beam-{BEAM_ID}"
+    install("--no-autosign")
+    assert cfg("commit.gpgsign") == "false"
+    install("--uninstall")
+    assert cfg("user.name") == "Real Person"
+    assert cfg("user.email") == "me@example.com"
+    assert cfg("user.signingkey") == "~/.ssh/id_ed25519.pub"
+    assert cfg("commit.gpgsign") == "true"
+    assert cfg("tag.gpgsign") == ""
 
 
 def test_uninstall_refuses_to_delete_a_directory_that_is_not_ours(home):
