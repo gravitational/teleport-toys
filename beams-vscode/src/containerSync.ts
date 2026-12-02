@@ -105,7 +105,7 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
         const record = getLocalContainerRecord(beamId);
         let st = this.state.get(beamId);
         // A container deleted and replicated again is a new record with an empty workspace: start over.
-        if (!st || st.createdAt !== record?.createdAt) {
+        if (!st || (record && st.createdAt !== record.createdAt)) {  // a failed read keeps the saved write times
             const written = record?.writtenLocalMtimes ?? {};
             st = { createdAt: record?.createdAt, remoteMtimes: new Map(), writtenLocalMtimes: new Map(Object.entries(written)), busy: false, lastRunAt: 0 };
             this.state.set(beamId, st);
