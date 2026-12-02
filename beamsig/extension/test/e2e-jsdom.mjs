@@ -223,7 +223,7 @@ console.log("\na forgery claiming a cluster whose CA we already hold");
     await sleep(700);
   };
   await go(SHAS.forged);
-  ok("pinned by another tab after this one loaded: still a red failure", T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p));
+  ok("pinned by another tab after this one loaded: still a red failure, with the pin's fingerprint and hint", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p));
   await go(SHAS.good);
   ok("...and the real commit verifies against that pin", T(p).includes("Signed by beam") && T(p).includes("discovered from"), T(p).slice(0, 120));
 }

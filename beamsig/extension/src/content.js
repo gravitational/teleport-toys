@@ -171,18 +171,17 @@
       // A CA we already hold for the cluster it claims did not sign it. That
       // is a false claim (or a rotation to confirm by hand), not "somebody
       // else's signature", and never a reason to fetch a replacement.
+      const falseClaim = (known) => ({
+        state: "failed",
+        message:
+          `certificate claims cluster ${cluster} but is not signed by the CA ` +
+          `${known.discovered ? "pinned on first use" : "configured"} for it ` +
+          `(${known.fingerprint}). If the cluster rotated its CA, confirm the new ` +
+          "fingerprint out of band, then forget the discovered CA in the extension options",
+        record,
+      });
       const known = cas.find((c) => c.cluster === cluster);
-      if (known) {
-        return {
-          state: "failed",
-          message:
-            `certificate claims cluster ${cluster} but is not signed by the CA ` +
-            `${known.discovered ? "pinned on first use" : "configured"} for it ` +
-            `(${known.fingerprint}). If the cluster rotated its CA, confirm the new ` +
-            "fingerprint out of band, then forget the discovered CA in the extension options",
-          record,
-        };
-      }
+      if (known) return falseClaim(known);
 
       let found;
       try {
@@ -197,16 +196,9 @@
       try {
         return { state: "verified", att: await attempt(found), record };
       } catch (e2) {
-        if (e2.code === "untrusted-ca") {
-          // It claims a cluster we were allowed to ask, but that cluster's CA
-          // did not sign it. That is not "someone else's signature": it is a
-          // false claim.
-          return {
-            state: "failed",
-            message: `certificate claims cluster ${cluster} but is not signed by its CA`,
-            record,
-          };
-        }
+        // The cluster's CA (now pinned, here or by another tab) did not sign
+        // it: the same false claim as above, so the same message.
+        if (e2.code === "untrusted-ca") return falseClaim(found[0]);
         return classify(e2);
       }
     }
