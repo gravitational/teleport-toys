@@ -15,7 +15,7 @@ Git reads `%GS` from the first line of the `verify` output, not from
 `find-principals`. So:
 
   * find-principals -> passed through (retried in the hour DST ends, see
-                       fold_retries), so git feeds a genuine cert principal
+                       later_fold), so git feeds a genuine cert principal
                        back to us as -I
   * verify          -> hand the real work to ssh-keygen, THEN additionally run
                        beamsig's beam checks, and print a first line naming
@@ -137,15 +137,18 @@ def c(code, s):
 
 
 def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
+    """The real ssh-keygen's result, retried once at the later instant when
+    git's local verify-time is ambiguous and the first try failed."""
     def run(args):
         return subprocess.run([REAL] + args, input=stdin_data,
                               stdout=subprocess.PIPE, stderr=stderr)
     p = run(argv)
-    for alt in fold_retries(argv) if p.returncode else []:
+    alt = later_fold(argv) if p.returncode else None
+    if alt:
         q = run(alt)
         if q.returncode == 0:
-            return q.returncode, q.stdout
-    return p.returncode, p.stdout
+            return q
+    return p
 
 
 def git_allowed_signers():
@@ -191,23 +194,21 @@ def verify_time(argv, fold=0):
     return None
 
 
-def fold_retries(argv):
-    """argv with -Overify-time given in UTC, once for each instant git's local
-    time names, when it names two. In the hour repeated when DST ends
-    ssh-keygen picks one of them, and a short certificate fits only the other,
-    so a good signature fails. Empty for any other time."""
-    # shortcut: relies on ssh-keygen reading a trailing Z as UTC (OpenSSH 9.6
-    # does); one that does not fails the retry and the first result stands.
-    # Upgrade by running the retry under TZ=UTC if such a version turns up.
-    times = sorted({verify_time(argv), verify_time(argv, fold=1)} - {None})
-    if len(times) < 2:
-        return []
-    out = []
-    for t in times:
-        utc = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
-        out.append([utc.strftime("-Overify-time=%Y%m%d%H%M%SZ")
-                    if a.startswith("-Overify-time=") else a for a in argv])
-    return out
+def later_fold(argv):
+    """argv with -Overify-time as the later instant, in UTC, when git's local
+    time names two (the hour repeated when DST ends); else None. ssh-keygen
+    reads the earlier one, so a short certificate that fits only the later
+    fails a good signature."""
+    # shortcut: assumes ssh-keygen reads the earlier instant (glibc mktime
+    # does) and reads a trailing Z as UTC (OpenSSH 9.6 does). Where either is
+    # false the retry fails and the first result stands; then try both
+    # instants under TZ=UTC instead.
+    late = verify_time(argv, fold=1)
+    if late == verify_time(argv):
+        return None
+    utc = datetime.datetime.fromtimestamp(late, datetime.timezone.utc)
+    return [utc.strftime("-Overify-time=%Y%m%d%H%M%SZ")
+            if a.startswith("-Overify-time=") else a for a in argv]
 
 
 def claimed_time(payload, argv):
@@ -274,10 +275,10 @@ def do_verify(argv):
 
     # 1. the actual OpenSSH check: cert chains to the CA in allowed_signers,
     #    principal is listed, signature matches payload, time in window.
-    rc, out = run_real(argv, stdin_data=payload)
-    if rc != 0:
-        sys.stdout.buffer.write(out)
-        return rc
+    p = run_real(argv, stdin_data=payload)
+    if p.returncode != 0:
+        sys.stdout.buffer.write(p.stdout)
+        return p.returncode
 
     # 2. the beam-specific checks ssh-keygen cannot do.
     try:
@@ -454,8 +455,9 @@ def do_check_novalidate(argv):
     """
     payload = sys.stdin.buffer.read()
     sig_path = opt_value(argv, "-s")
-    rc, out = run_real(argv, stdin_data=payload)
-    sys.stdout.buffer.write(out)
+    p = run_real(argv, stdin_data=payload)
+    rc = p.returncode
+    sys.stdout.buffer.write(p.stdout)
     if rc != 0:
         return rc
     try:
@@ -564,10 +566,12 @@ def main():
         if mode == "verify":
             return do_verify(argv)
         if mode == "find-principals":
-            # stderr stays apart: git reads the principal from stdout alone
-            rc, out = run_real(argv, stderr=None)
-            sys.stdout.buffer.write(out)
-            return rc
+            # stderr stays apart: git reads the principal from stdout alone,
+            # and shows stderr, so only the attempt that counts may write it
+            p = run_real(argv, stderr=subprocess.PIPE)
+            sys.stdout.buffer.write(p.stdout)
+            sys.stderr.buffer.write(p.stderr)
+            return p.returncode
     # everything else: pass straight through
     os.execv(REAL, [REAL] + argv)
 

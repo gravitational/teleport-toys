@@ -83,6 +83,9 @@ def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
     sha = repo.commit_at(when, tz)
     out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": "America/New_York"})
     assert out.stdout.decode().strip() == f"G beam-{BEAM_ID}@{CLUSTER}"
+    # git shows find-principals' stderr: a failed first try must not leak into it
+    shown = repo("log", "-1", "--show-signature", sha, extra={"TZ": "America/New_York"})
+    assert "No principal matched" not in shown.stdout.decode()
 
 
 @pytest.mark.parametrize("where", ["discovered"])
