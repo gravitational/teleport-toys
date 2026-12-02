@@ -204,6 +204,24 @@ def test_a_cached_ca_is_used_with_ca(capsys, tmp_path, mint):
     assert json.loads(out)["cluster_trust"] == "discovered"
 
 
+def test_a_store_pin_wins_over_ca(capsys, tmp_path, monkeypatch, mint):
+    """--ca replaces the anchors, but a cluster pinned in the store is never discovered."""
+    from beamsig import discover
+    import base64
+    store, other = tmp_path / "store", tmp_path / "other.ca"
+    store.mkdir()
+    for path, label in ((store / f"{CLUSTER}.ca", "pinned CA"), (other, "other CA")):
+        path.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+            mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+    fetched = []
+    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fetched.append(a) or fixture("teleport-user-ca.txt"))
+    monkeypatch.delenv("BEAMSIG_OFFLINE")
+    rc, _, err = run(capsys, *verify_args("--trust-store", str(store), "--cluster", CLUSTER, ca=str(other)))
+    assert rc == 2
+    assert "not signed by the pinned CA" in err
+    assert fetched == []
+
+
 def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, tmp_path, monkeypatch):
     from beamsig import discover
     shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")

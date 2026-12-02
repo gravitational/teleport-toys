@@ -67,6 +67,12 @@ def cmd_sign(a):
 
 # ---------------------------------------------------------------- verifying
 
+def _store_pins(a):
+    store = a.trust_store or DEFAULT_TRUST_STORE
+    return (vmod.load_trust_anchors([store], allow_empty=True)
+            if os.path.isdir(store) else [])
+
+
 def _trust(a):
     """Resolve the trust anchors: explicit --ca wins, else the operator pins
     in the trust store plus anything discovered earlier."""
@@ -74,10 +80,7 @@ def _trust(a):
     if not sources:
         # Operator pins first, then anything previously discovered. Both may be
         # absent on a fresh machine, which is fine: discovery fills them in.
-        anchors = []
-        store = a.trust_store or DEFAULT_TRUST_STORE
-        if os.path.isdir(store):
-            anchors += vmod.load_trust_anchors([store], allow_empty=True)
+        anchors = _store_pins(a)
         cache = disc_mod.cache_dir()
         if os.path.isdir(cache):
             # Mark these, so a previously discovered CA keeps reporting itself
@@ -114,10 +117,12 @@ def _verify_with_discovery(a, fn):
         # Fetch the CA for the cluster the certificate names. The request is
         # verified HTTPS, so WebPKI authenticates that hostname; the cluster
         # then forms part of the reported identity rather than being a trust
-        # decision made here. Pins are loaded first and are never replaced.
+        # decision made here. Pins are loaded first and are never replaced,
+        # store pins included when --ca replaced them as anchors.
         try:
             new = disc_mod.discover(e.cluster_claimed, patterns=patterns,
-                                    offline=offline, known=anchors)
+                                    offline=offline,
+                                    known=anchors + _store_pins(a))
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
@@ -410,7 +415,8 @@ def main(argv=None):
         q.add_argument("--cluster", help="require this exact Teleport cluster")
         q.add_argument("--trust-store",
                        help="directory of operator pins (default "
-                            f"{DEFAULT_TRUST_STORE}); ignored with --ca")
+                            f"{DEFAULT_TRUST_STORE}); with --ca, used only "
+                            "to refuse discovery for a pinned cluster")
         q.add_argument("--discover-allow", action="append", metavar="GLOB",
                        help="restrict CA discovery to clusters matching GLOB, "
                             "e.g. '*.example.com', or '*' for any. Repeatable. "

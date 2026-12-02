@@ -296,7 +296,7 @@ stock `ssh-keygen`) agrees with `beamsig verify-commit`.
 | `--cluster <name>` | require this exact cluster; fail otherwise |
 | `--discover-allow '<glob>'` | replace the `*.beams.run`, `*.beams.sh` allowlist (repeatable; `'*'` for any) |
 | `--offline` / `BEAMSIG_OFFLINE=1` | never fetch; local pins and cache only |
-| `--ca <file\|dir\|https-url\|cluster=file>` | verify against these anchors instead of the store |
+| `--ca <file\|dir\|https-url\|cluster=file>` | verify against these anchors instead of the store (a cluster pinned in the store is still never discovered) |
 | `beamsig trust <cluster>` | pin a CA deliberately, ahead of time |
 
 `--ca` seeds the anchors. It does not restrict them: a `--ca` labelled with a

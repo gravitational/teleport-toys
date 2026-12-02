@@ -99,6 +99,12 @@ TRUST_STORE = os.environ.get("BEAMSIG_TRUST_STORE",
 CA_FILE = os.environ.get("BEAMSIG_CA", "")
 
 
+def store_pins():
+    from beamsig import verify as vmod
+    return (vmod.load_trust_anchors([TRUST_STORE], allow_empty=True)
+            if os.path.isdir(TRUST_STORE) else [])
+
+
 def trust_anchors():
     """Operator pins first, then the discovery cache.
 
@@ -108,9 +114,7 @@ def trust_anchors():
     from beamsig import verify as vmod
     if CA_FILE:
         return vmod.load_trust_anchors([CA_FILE], allow_empty=True)
-    out = []
-    if os.path.isdir(TRUST_STORE):
-        out += vmod.load_trust_anchors([TRUST_STORE], allow_empty=True)
+    out = store_pins()
     cache = os.path.join(_CFG, "discovered")
     if os.path.isdir(cache):
         for a in vmod.load_trust_anchors([cache], allow_empty=True):
@@ -479,7 +483,7 @@ def _explain_unknown_tenant(sig, payload, argv):
             e.cluster_claimed,
             patterns=disc_mod.allow_patterns(),
             offline=disc_mod.is_offline(),
-            known=trust_anchors())
+            known=trust_anchors() + store_pins())   # a pin wins under BEAMSIG_CA too
     except disc_mod.PinConflict as why:
         print(c("31", "FALSE CLUSTER CLAIM: the signature is intact, but the "
                       "cluster it names has a different CA here."))
