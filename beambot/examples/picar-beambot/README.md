@@ -179,9 +179,11 @@ Resume can't reach it the robot stays stopped.
 Clearing the latch is deliberate. The `resume` tool is not in `picar-driver`, so an agent
 running with that role can't undo a stop. That is **not** true of a beam with the built-in `mcp-user` role, which
 grants every tool including `resume`: Claude Code in such a beam can undo a stop (the dashboard's agent still can't,
-because the app never gives it `resume`). Resume works through the stream app (`picar-stream`), or, when the stream app
-can't be reached, a role that grants `resume`. Give `picar-stream` to the dashboard's beam and not to beams that run
-Claude Code.
+because the app never gives it `resume`). Resume goes through the stream app (`picar-stream`). Only when nothing
+listens at `ROBOT_STREAM_URL` (no stream tunnel, e.g. `ROBOT_STREAM_APP` empty) does it use the MCP `resume` tool, which
+needs a role that grants it. A running `tsh proxy app` accepts the connection even when the robot's stream server is
+down, so then Resume fails and the robot stays latched. Give `picar-stream` to the dashboard's beam and not to beams
+that run Claude Code.
 
 - **The latch survives a restart.** It is saved to `$STATE_DIRECTORY/halted` (the systemd unit sets
   `StateDirectory=picar-beambot`), so a server that crashed after STOP and was restarted by systemd is still latched.

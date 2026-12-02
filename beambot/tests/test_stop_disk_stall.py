@@ -362,3 +362,30 @@ def test_mcp_stop_does_not_wait_for_a_busy_thread_pool(rm, monkeypatch):
     out, took = asyncio.run(scenario())
     assert out.startswith("stopped") and took < 1.0, (out, took)
     assert r.car.speed == 0 and r.halted
+
+
+@pytest.mark.parametrize("route", ["mcp", "stream"])
+def test_a_resume_queued_behind_a_busy_thread_pool_does_not_clear_a_later_stop(rm, monkeypatch, route):
+    """Resume waits for a thread of the shared pool (STOP has its own). A STOP pressed while it waits is newer: the
+    Resume used to read the STOP count only once it got a thread, and cleared that STOP."""
+    r = new_robot(rm)
+    monkeypatch.setattr(rm, "robot", r)
+    r.emergency_stop()
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
+        release = threading.Event()
+        busy = [loop.run_in_executor(None, release.wait, 10) for _ in range(2)]   # every default thread is taken
+        try:
+            request = SimpleNamespace(headers={"content-type": "application/json"})   # the dashboard's JSON POST
+            resume = asyncio.ensure_future(rm.resume() if route == "mcp" else rm.resume_route(request))
+            await asyncio.sleep(0.2)                   # Resume is queued for a thread
+            await asyncio.wait_for(rm.stop(), 2)       # STOP pressed after it
+        finally:
+            release.set()
+            await asyncio.gather(*busy)
+        return (await asyncio.gather(resume, return_exceptions=True))[0]
+
+    out = asyncio.run(scenario())
+    assert r.halted is True, f"the later STOP was cleared: {out}"

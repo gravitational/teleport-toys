@@ -471,9 +471,12 @@ class Robot:
             self._stop("released")
         return "stopped"
 
-    def resume(self):
-        with self.lock:
-            gen = self.halt_gen   # before waiting for the file: a STOP pressed while we wait is newer than this Resume
+    def resume(self, gen=None):
+        """gen: the STOP count when the Resume arrived. A STOP pressed after that (while this waited for a thread or
+        for the file) is newer than this Resume and stays."""
+        if gen is None:
+            with self.lock:
+                gen = self.halt_gen
         with self.halt_io:
             with self.lock:
                 if self.halt_gen != gen:   # STOP was pressed again while we waited: keep its saved latch
@@ -583,7 +586,8 @@ async def stop() -> str:
 @mcp.tool()
 async def resume() -> str:
     """Clear the emergency-stop latch so `drive` works again. Not part of the default `picar-driver` role."""
-    return await asyncio.to_thread(robot.resume)   # may wait on the disk: never on the server's only thread
+    # may wait on the disk: never on the server's only thread. The STOP count is read now, not once a thread is free.
+    return await asyncio.to_thread(robot.resume, robot.halt_gen)
 
 
 @mcp.tool()
@@ -655,7 +659,7 @@ async def resume_route(request: Request):
         return JSONResponse({"error": "resume must be a JSON POST from the dashboard, not a browser page"},
                             status_code=403)
     try:
-        return JSONResponse({"result": await asyncio.to_thread(robot.resume), "halted": False})
+        return JSONResponse({"result": await asyncio.to_thread(robot.resume, robot.halt_gen), "halted": False})
     except RuntimeError as e:
         return JSONResponse({"ok": False, "halted": True, "error": str(e)}, status_code=500)
 

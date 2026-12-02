@@ -1143,8 +1143,8 @@ async def stop():
 
 @app.post("/api/resume")
 async def resume(request: Request):
-    """Clear the latch on the robot (stream app, or the MCP `resume` tool if the stream app can't be reached), then in
-    this app. If the robot can't be reached or refuses, the latch stays: the page keeps showing Resume. Refused while
+    """Clear the latch on the robot (stream app, or the MCP `resume` tool if nothing listens at ROBOT_STREAM_URL), then
+    in this app. If the robot can't be reached or refuses, the latch stays: the page keeps showing Resume. Refused while
     a robot call sent before STOP could still land, and for a JSON POST only from this page (a form or text/plain
     request from another site is refused)."""
     if not from_page(request):
@@ -1161,7 +1161,9 @@ async def resume(request: Request):
             r = await http.post(f"{ROBOT_STREAM_URL}/resume", json={})
         r.raise_for_status()
         via = "stream"
-    except (httpx.ConnectError, httpx.ConnectTimeout) as e:   # never reached the robot: try the MCP route
+    # Only when nothing listens at ROBOT_STREAM_URL (no stream tunnel). A running `tsh proxy app` accepts the connection
+    # even when the robot's stream server is down: that error is handled below, and the robot stays latched.
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
         errors.append(f"stream app: {why(e)}")
         body = json.loads((await robot_call("resume", {})).body)
         if not body.get("ok"):
