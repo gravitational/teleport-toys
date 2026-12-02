@@ -88,7 +88,7 @@ def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
     assert "No principal matched" not in shown.stdout.decode()
 
 
-@pytest.mark.parametrize("where", ["discovered"])
+@pytest.mark.parametrize("where", ["discovered", "trusted"])
 def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
     """BEAMSIG_CA names another tenant's CA; ours for CLUSTER is in `where`,
     and a rogue CA signs a cert claiming CLUSTER."""
@@ -98,6 +98,20 @@ def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
     sha = repo.commit_at(INSIDE, ca="rogue CA")
     out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": str(other)})
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
+
+
+def test_another_tenant_reusing_our_beam_id_gets_another_signer(repo, tmp_path, mint):
+    """Tenant B's CA signs a cert with our beam id that claims our cluster."""
+    store = tmp_path / "config" / "trusted"
+    store.mkdir(parents=True)
+    shutil.copy(fixture_path("teleport-user-ca.txt"), store / f"{CLUSTER}.ca")
+    theirs = write_ca(store / "other.beams.run.ca", mint, "tenant B CA")
+    with open(tmp_path / "allowed_signers", "a") as f:
+        f.write("* " + theirs.read_text())
+    gs = [repo("log", "-1", "--format=%GS", repo.commit_at(INSIDE, ca=ca),
+               extra={"BEAMSIG_CA": ""}).stdout.decode().strip()
+          for ca in ("user CA", "tenant B CA")]
+    assert gs == [f"beam-{BEAM_ID}@{CLUSTER}", f"beam-{BEAM_ID}@other.beams.run"]
 
 
 def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):
