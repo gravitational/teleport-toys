@@ -537,7 +537,7 @@ func removeTargets(text string, beams []map[string]any, threadBeam string) (name
 			allWord = true
 		case lower == "the" || lower == "my" || lower == "of" || lower == "and" || lower == "both" || lower == "please" || lower == "":
 		default:
-			if len(names) == 0 && !beamWord {
+			if len(names) == 0 {
 				return nil, false
 			}
 		}
