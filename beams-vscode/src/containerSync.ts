@@ -108,9 +108,10 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
 
             // 1. Enumerate tracked + untracked-but-not-gitignored files (one round trip).
             const listOutput = await execOnBeam(beamId, [
-                `cd ${shellSingleQuote(repoRoot)} && git ls-files --cached --others --exclude-standard`,
+                `cd ${shellSingleQuote(repoRoot)} && git ls-files -z --cached --others --exclude-standard`,
             ], 15000);
-            const paths = listOutput.split('\n').map(l => l.trim()).filter(Boolean);
+            // -z: without it git C-quotes names with non-ASCII, `"` or `\` and those files never sync.
+            const paths = listOutput.split('\0').filter(Boolean);
             const pathSet = new Set(paths);
 
             let deletedCount = 0;
@@ -141,11 +142,11 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
 
             // 2. Stat-diff (one round trip, batched — mirrors polling.ts's pollFileStats idiom).
             const statOutput = await execOnBeam(beamId, [
-                `cd ${shellSingleQuote(repoRoot)} && stat --format='%n %Y' ${paths.map(shellSingleQuote).join(' ')} 2>/dev/null || true`,
+                `cd ${shellSingleQuote(repoRoot)} && stat --printf='%n %Y\\0' ${paths.map(shellSingleQuote).join(' ')} 2>/dev/null || true`,
             ], 20000);
 
             const changed: string[] = [];
-            for (const line of statOutput.split('\n')) {
+            for (const line of statOutput.split('\0')) {
                 const lastSpace = line.lastIndexOf(' ');
                 if (lastSpace === -1) continue;
                 const p = line.slice(0, lastSpace);

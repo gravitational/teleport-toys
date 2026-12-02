@@ -149,6 +149,25 @@ test('upload of "notes#1.txt" next to a "notes" folder keeps the folder', async 
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('container sync copies file names git would quote', async () => {
+    const dir = tmp();
+    const originalHome = process.env.HOME;
+    process.env.HOME = path.join(dir, 'home');
+    try {
+        beamCwd = dir;
+        const repo = path.join(dir, 'repo');
+        const names = ['café.txt', 'a"b.txt', 'back\\slash.txt', 'new\nline.txt'];
+        mk(repo, ...names);
+        execSync('git init -q', { cwd: repo });
+        lc.createLocalContainerRecord('b1', repo, 'manual');
+        await new ContainerSyncEngine().syncNow('b1', repo);
+        assert.deepEqual(fs.readdirSync(lc.getWorkspaceDir('b1')).sort(), names.sort());
+    } finally {
+        process.env.HOME = originalHome;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('container sync keeps local edits across a restart and a delete on the beam', async () => {
     const dir = tmp();
     const originalHome = process.env.HOME;
