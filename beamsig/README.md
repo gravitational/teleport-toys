@@ -79,8 +79,8 @@ the cluster that issued the certificate, the person the Beam acts for, and
 the Beam itself, which is the signer.
 
 Every repository on the Beam now signs as the Beam. Remove it with
-`./main.sh my-beam --uninstall`. Other options: `--no-autosign` (don't turn on
-signing by default; commit with `-S`) and `--no-showsig` (don't verify every
+`./main.sh my-beam --uninstall`. Other options: `--no-autosign` (don't sign by
+default; commit with `-S`) and `--no-showsig` (don't verify every
 commit `git log` shows, which is slow on a long history).
 
 ### Installing in place

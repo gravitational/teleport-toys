@@ -173,8 +173,8 @@ printf '%s %s\n' "$BEAM_ID" "${BEAM_ALIAS:-unknown}" > "$CFG/alias-map"
 echo "   $CFG/alias-map  (self-reported)"
 
 echo "== writing ~/.gitconfig =="
-# --no-autosign and --no-showsig leave those keys as they are, rather than
-# overwriting a value the user chose.
+# Always set the signing keys, so --no-autosign on a re-install turns signing
+# off; uninstall still puts back whatever the user had before.
 SETTINGS=(
   "user.name=beam-$BEAM_ID"
   "user.email=$OWNER_EMAIL"
@@ -182,9 +182,10 @@ SETTINGS=(
   "gpg.ssh.program=$LAB/bin/git-beamsig-keygen"
   "gpg.ssh.allowedSignersFile=$CFG/allowed_signers"
   "user.signingkey=$CFG/beam-cert.pub"
+  "commit.gpgsign=$AUTOSIGN"
+  "tag.gpgsign=$AUTOSIGN"
+  "log.showSignature=$SHOWSIG"
 )
-[ "$AUTOSIGN" = true ] && SETTINGS+=("commit.gpgsign=true" "tag.gpgsign=true")
-[ "$SHOWSIG" = true ] && SETTINGS+=("log.showSignature=true")
 gitconfig apply "$RECORD" "${SETTINGS[@]}"
 
 for k in "${KEYS[@]}"; do
