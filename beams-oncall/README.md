@@ -8,7 +8,8 @@ Teleport Access Request.
 The terminal UI uses Beams for delegated identity, managed services, optional
 tools Phases, and execution over `tsh beams exec`. The plan runner checks
 approval, runs the reviewed commands in order, verifies each step, and keeps a
-journal for retries and reverse-order rollback.
+journal for retries and reverse-order rollback when the requester is the executor
+running that plan. An Access Request can also be filed by a human without a runner.
 
 ## Requirements
 
@@ -77,6 +78,11 @@ are omitted from the example. Existing review policies decide who may approve;
 the example excludes submitters' read and write roles from reviewing. The app
 creates no users or reviewer accounts.
 
+The example read role also lets its human holders request the write role directly.
+Approving such a request grants that human the role without a runner enforcing the
+plan. A reviewer must verify the requester and understand the grant before approval;
+the TUI cannot independently verify that the requester is the named executor.
+
 The optional references [teleport/roles.yaml](teleport/roles.yaml) and
 [examples/kubernetes-rbac.yaml](examples/kubernetes-rbac.yaml) use `YOUR_*`
 placeholders. Administrators can adapt them or use existing roles, labels, and
@@ -118,12 +124,12 @@ Select an alert and press i to investigate. A completed investigation shows its
 draft or conclusion. For a draft, e opens your `VISUAL` or `EDITOR`, and s submits
 it for approval after confirmation. Review the exact commands in Change Requests;
 a separate reviewer uses a to approve or d to deny with their human Teleport login
-and tenant policy. The reviewer cannot verify that the requester is the plan's
-executor beam, and approving grants the requester the listed roles directly. The
-runner compares the approved request with its deployed plan before execution
-only when the requester is that executor beam. Execution stays blocked until the
-native runner confirms an active approval. Then n executes the next step, v verifies,
-and b rolls back. Execution, submission, and teardown ask for confirmation.
+and tenant policy. Approving grants the requester the listed roles directly; the
+reviewer cannot verify that the requester is the plan's executor beam. When the
+application executor's runner handles an operation, it compares the approved
+request with its deployed plan and requires active approval. Then n executes the
+next step, v verifies, and b rolls back. Execution, submission, and teardown ask
+for confirmation.
 x removes the selected executor; X in Investigations removes its investigator.
 
 When available, related Teleport audit events and the query appear in the draft.
@@ -185,10 +191,16 @@ rolls back after a failure. `--expect STEP_NAME` guards an individual operation
 against an unexpected cursor. All changes, including rollback, require unexpired
 approval. If it expires, submit a new reviewed plan.
 
+Recovery of requests invisible to the human requires the local cache for the
+current proxy. Removing a beam from another machine with `tsh beams rm` loses
+its executor log and journal unless those records were saved first.
+
 Commands execute as argv without a shell. Only `kubectl` is allowed; shell
 operators and Kubernetes credential or connection overrides are rejected.
 Variable expansion is rejected too; use literal values. Put unfamiliar flags
 after the kubectl subcommand, and pass boolean shorthand flags separately.
+Before a `--` separator, write a directly preceding flag with an explicit value,
+for example `--save-config=true --` rather than `--save-config --`.
 Plans support up to 12 steps and must fit Teleport's 4096-byte request-reason
 limit, including executor metadata added at submission.
 

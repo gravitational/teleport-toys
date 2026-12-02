@@ -73,23 +73,24 @@ Before execution or removal, the operator verifies the live beam's native SSH
 owner chain, deployed plan and request ID. Nested executors retain the human in
 their SSH owner chain after the investigator is removed. A local cache entry does
 not establish that binding. When the human cannot list the executor's request,
-the operator retrieves it through the owned executor's native identity, but only
-for executors submitted from this laptop under the current profile and not yet
-torn down (cached under `~/.oncall`). From another machine, `tsh beams rm`
-removes the executor beam without saving its log and journal. A local
-snapshot is labeled when its executor is unreachable or gone. A missing beam can
-be marked torn down locally; an unreachable beam is retained until its records
-can be archived and its binding verified.
+the operator retrieves it through the owned executor's native identity, using a
+local cache for the current proxy. A local snapshot is labeled when its executor
+is unreachable or gone. Removing a beam on another machine with `tsh beams rm`
+does not save its log or journal. A missing beam can be marked torn down locally;
+an unreachable beam is retained until its records can be archived and its binding
+verified.
 
 A separate reviewer sees requests Teleport permits them to review. They may not
-have SSH access to the executor, so the TUI cannot verify that the requester is
-the plan's executor beam. It displays the submitted request and warns that
-approving grants the requester the listed roles directly. Teleport enforces the
-review policy. The runner compares the approved request with its immutable
-deployed plan before executing only when the requester is that executor beam.
-The example reviewer policy
-excludes holders of the read and write roles; adapt those exclusions and role
-names to keep submitters and reviewers separate.
+have SSH access to the executor, so the TUI labels the executor binding as
+unverified and displays the submitted request for review. Approving grants the
+requested roles directly to the requester. A human can file a request with a
+plan naming themselves as executor; no runner constrains that grant. The example
+read role permits this. When the requester is the application executor and its
+runner handles the operation, the runner independently compares the approved
+request with its immutable deployed plan before executing. A Beam identity alone
+does not establish that a runner is installed or confines use of the grant. The
+example reviewer policy excludes holders of the read and write roles; adapt those
+exclusions and role names to keep submitters and reviewers separate.
 
 Primary references:
 

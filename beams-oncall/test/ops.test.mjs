@@ -43,7 +43,7 @@ fs.appendFileSync(path.join(dir,'calls'), JSON.stringify({args:a, signer:process
 if(a[2] === 'status') console.log(JSON.stringify({active:{username:data.user || 'operator@example.com'}}));
 else if(a[2] === 'request' && a[3] === 'ls') console.log(JSON.stringify(data.humanRequests ?? data.requests));
 else if(a[2] === 'request' && a[3] === 'review') console.log('reviewed');
-else if(a[2] === 'beams' && a[3] === 'ls') console.log(JSON.stringify(data.beams));
+else if(a[2] === 'beams' && a[3] === 'ls') { if(data.beamListDenied) { console.error('access denied'); process.exit(1); } console.log(JSON.stringify(data.beams)); }
 else if(a[2] === 'beams' && a[3] === 'exec') {
   const remote = a.slice(a.indexOf('--')+1);
   if(data.unreachable) { console.error('executor unavailable'); process.exit(255); }
@@ -96,6 +96,22 @@ test("review switches to the human profile while executor transport retains its 
   const review = f.calls().find(call => call.args.includes("review"));
   for (const key of ["signer", "identity", "keyAgent"]) assert.equal(review[key], undefined, key);
   assert.equal(f.calls().some(call => call.args.includes("exec")), false);
+});
+
+test("a reviewer can list and review requests without permission to list beams", async (t) => {
+  const f = fixture(t, { user: "reviewer@example.com", beamListDenied: true });
+  assert.equal((await listCRs())[0].visibility, "reviewable");
+  assert.equal(await reviewCR(id, "approve", "Reviewed every step"), "reviewed\n");
+  assert.equal(f.calls().some(call => call.args[3] === "exec" || call.args[3] === "rm"), false);
+});
+
+test("an unavailable beam listing never reports a cached executor as gone", async (t) => {
+  fixture(t, { humanRequests: [], beamListDenied: true });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  const [request] = await listCRs();
+  assert.equal(request.visibility, "snapshot");
+  assert.equal(request.state, "EXECUTOR_UNAVAILABLE");
+  await assert.rejects(teardown(id, () => {}), /access denied/);
 });
 
 test("nested executors bind to the human SSH owner even after the parent investigator is removed", async (t) => {
@@ -153,6 +169,7 @@ test("CLI request reasons and executor output cannot send terminal instructions"
   const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /steps:\\n- reviewed command/);
+  assert.match(result.stdout, /Approving grants native-executor write directly/);
   assert.doesNotMatch(result.stdout, /\x1b|\x9b/);
 });
 
@@ -177,7 +194,11 @@ test("missing or unreachable executor remains visible and teardown never removes
   const f = fixture(t, { humanRequests: [], unreachable: true });
   saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
   assert.equal((await listCRs())[0].state, "EXECUTOR_UNAVAILABLE");
-  await assert.rejects(teardown(id, () => {}), /executor unavailable/);
+  await assert.rejects(teardown(id, () => {}), error => {
+    assert.match(error.message, /executor unavailable/);
+    assert.doesNotMatch(error.message, /readFileSync|node -e/);
+    return true;
+  });
   assert.equal(f.calls().some(c => c.args[3] === "rm"), false);
   f.data.beams = []; f.save();
   assert.equal((await listCRs())[0].state, "BEAM_GONE");
@@ -210,6 +231,7 @@ test("legacy cached runs remain visible when their executor is gone", async (t) 
   saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid });
   const [request] = await listCRs();
   assert.equal(request.state, "BEAM_GONE");
+  assert.equal(request.planUnavailable, true);
   assert.match(request.reason, /no cached plan/);
   await teardown(id, () => {});
   assert.equal(loadState(id).phase, "TORN_DOWN");

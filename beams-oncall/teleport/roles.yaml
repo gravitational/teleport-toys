@@ -1,6 +1,8 @@
 # Optional policy reference, not an installation prerequisite.
 # Replace every YOUR_* placeholder and adapt the scope to your tenant.
 # Existing roles and review policies can be used without creating these roles.
+# Human holders of YOUR_READ_ROLE can request YOUR_WRITE_ROLE directly; approval
+# grants that role without any plan-runner enforcement. Adapt policy accordingly.
 kind: role
 version: v8
 metadata:

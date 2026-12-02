@@ -138,7 +138,10 @@ import {appendFileSync,writeFileSync,existsSync} from 'node:fs';
 const a = process.argv.slice(2);
 appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + '\\n');
 if (a.includes('request') && a.includes('ls')) console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'native-executor',roles:['chosen-write'],state:${JSON.stringify(approved ? "APPROVED" : "PENDING")},request_reason:${JSON.stringify(plan)}}}]));
-else if (a[2] === 'beams' && a[3] === 'ls') console.log(JSON.stringify(${JSON.stringify(scenario)} === 'reviewer' ? [] : [{id:'selected-beam',uuid:${JSON.stringify(uuid)},owner:'operator'}]));
+else if (a[2] === 'beams' && a[3] === 'ls') {
+  if (${JSON.stringify(scenario)} === 'reviewer') { console.error('access denied'); process.exit(1); }
+  console.log(JSON.stringify([{id:'selected-beam',uuid:${JSON.stringify(uuid)},owner:'operator'}]));
+}
 else if (a[2] === 'request' && a[3] === 'review') console.log('reviewed');
 else if (a[2] === 'kube' && a.includes('ls')) console.log(JSON.stringify([{kube_cluster_name:'registered'}]));
 else if (a.includes('proxy') && a.includes('kube') && a.includes('--exec-arg=services')) console.log(JSON.stringify({items:[{metadata:{name:'alertmanager',namespace:'ops'},spec:{ports:[{name:'http-web',port:9093}]}}]}));
@@ -220,6 +223,7 @@ else process.exit(93);
   } else if (scenario === "reviewer") {
     child.stdin.write("3");
     await waitFor(() => output.includes("Approving grants native-executor chosen-write directly"));
+    assert.match(stripTerminalSequences(output), /cannot verify that/);
     const retryApprove = setInterval(() => child.stdin.write("a"), 100);
     try { await waitFor(() => output.includes("reason")); } finally { clearInterval(retryApprove); }
     child.stdin.write("Reviewed plan\r");

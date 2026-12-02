@@ -150,6 +150,10 @@ export async function requestStatus(id: string): Promise<AccessRequest | undefin
   return await getRequest(id, { proxy: getProxy(), env: isolatedEnv() }) ?? (await listCRs()).find((request) => request.id === id && request.visibility === "owned");
 }
 
+export function approvalWarning(request: Pick<AccessRequest, "user" | "roles">): string {
+  return `Approving grants ${request.user} ${request.roles.join(", ") || "the requested roles"} directly. This view cannot verify that ${request.user} is the executor beam named in the plan.`;
+}
+
 /** Teleport authorizes the independent reviewer; the reason is the plan being reviewed. */
 export async function reviewCR(id: string, decision: "approve" | "deny", reason: string): Promise<string> {
   if (!reason.trim()) throw new Error("Enter a review reason");
@@ -295,7 +299,9 @@ const READ_BINDING = `const fs = require('node:fs'); process.stdout.write(JSON.s
 
 /** Read and verify a live executor binding before any workload action. */
 async function ownedBinding(beam: { id: string; uuid: string; owner?: string }, owner: string) {
-  const deployed = JSON.parse(await beamExecOk(beam.uuid, ["node", "-e", READ_BINDING], { echo: false }));
+  const result = await beamExec(beam.uuid, ["node", "-e", READ_BINDING], { echo: false });
+  if (result.code !== 0) throw new Error(`binding read failed (exit ${result.code}): ${result.stderr.trim() || result.stdout.trim()}`);
+  const deployed = JSON.parse(result.stdout);
   requireId(deployed.request);
   const cr = parseCR(deployed.plan), binding = cr.executor;
   if (!binding || binding.owner !== owner || binding.uuid !== beam.uuid || binding.beam !== beam.id || beam.owner !== (binding.caller ?? owner) || deployed.nativeOwnership !== true) throw new Error("executor ownership does not match the deployed plan");
@@ -311,10 +317,15 @@ function cachedRuns(): CRRun[] {
 
 /** Owned requests are retrieved through the executor when the human cannot see them.
  * Reviewable requests are presented as submitted; Teleport authorizes review. */
-export type ListedRequest = AccessRequest & { visibility: "owned" | "reviewable" | "snapshot" };
+export type ListedRequest = AccessRequest & { visibility: "owned" | "reviewable" | "snapshot"; planUnavailable?: boolean };
 
 export async function listCRs(): Promise<ListedRequest[]> {
-  const [all, beams, owner] = await Promise.all([listRequests({ proxy: getProxy(), env: isolatedEnv() }), listBeams(), currentUser()]);
+  const [all, visibleBeams, owner] = await Promise.all([
+    listRequests({ proxy: getProxy(), env: isolatedEnv() }),
+    listBeams().catch(() => undefined),
+    currentUser(),
+  ]);
+  const beams = visibleBeams ?? [];
   if (!owner) throw new Error("No active Teleport user");
   const candidates = new Set<string>();
   for (const req of all) {
@@ -352,13 +363,13 @@ export async function listCRs(): Promise<ListedRequest[]> {
     if (inspected.has(run.beamUuid) && inspected.get(run.beamUuid) !== run.requestId) continue;
     if (!run.plan) {
       const reason = serializeCR({ kind: "change-request", summary: "Executor unavailable (no cached plan)", risk: "low", steps: [{ name: "unavailable", run: "(plan unavailable)" }] });
-      output.push({ id: run.requestId, user: run.username ?? "unknown", roles: [], visibility: "snapshot", state: beams.some((b) => b.uuid === run.beamUuid) ? "EXECUTOR_UNAVAILABLE" : "BEAM_GONE", reason, created: "", expires: "" });
+      output.push({ id: run.requestId, user: run.username ?? "unknown", roles: [], visibility: "snapshot", planUnavailable: true, state: !visibleBeams || beams.some((b) => b.uuid === run.beamUuid) ? "EXECUTOR_UNAVAILABLE" : "BEAM_GONE", reason, created: "", expires: "" });
       continue;
     }
     try {
       const cr = parseCR(run.plan);
       if (!cr.executor || cr.executor.owner !== owner || cr.executor.uuid !== run.beamUuid) continue;
-      output.push({ id: run.requestId, user: cr.executor.username, roles: [], visibility: "snapshot", state: beams.some((b) => b.uuid === run.beamUuid) ? "EXECUTOR_UNAVAILABLE" : "BEAM_GONE", reason: run.plan, created: "", expires: "" });
+      output.push({ id: run.requestId, user: cr.executor.username, roles: [], visibility: "snapshot", state: !visibleBeams || beams.some((b) => b.uuid === run.beamUuid) ? "EXECUTOR_UNAVAILABLE" : "BEAM_GONE", reason: run.plan, created: "", expires: "" });
     } catch { /* invalid snapshot */ }
   }
   return output.sort((a, b) => (a.created < b.created ? 1 : -1));

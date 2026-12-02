@@ -14,7 +14,7 @@ import { setEchoSink, type AccessRequest } from "../shared/teleport";
 import { terminalText } from "../shared/text";
 import { removeBeam, stateDir } from "./beamops";
 import { investigate } from "./investigate";
-import { callOperation, executorStatus, listCRs, reviewCR, submit, teardown, type ExecutorStatus, type Operation, type ListedRequest } from "./ops";
+import { approvalWarning, callOperation, executorStatus, listCRs, reviewCR, submit, teardown, type ExecutorStatus, type Operation, type ListedRequest } from "./ops";
 import { interactiveSetup, missingSettings, type RequiredSetting } from "./setup";
 import { PANES, plain, renderFrame, statusTone, type DetailLine, type ListRow } from "./tui-view";
 
@@ -360,7 +360,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
       lines.push(section("Change request"), line(`Request: ${request.id}`),
         { text: `State: ${request.state}`, tone: statusTone(request.state) }, line(`Requester: ${request.user}`),
         line(`Roles: ${request.roles.join(", ")}`), line(`Expires: ${request.accessExpiry || request.expires}`));
-      if (request.visibility === "reviewable") lines.push({ text: `Approving grants ${request.user} ${request.roles.join(", ")} directly. This view cannot verify that ${request.user} is the executor beam named in the plan.`, tone: "warning" });
+      if (request.visibility === "reviewable") lines.push({ text: approvalWarning(request), tone: "warning" });
       if (request.visibility === "snapshot") lines.push({ text: "Local snapshot: executor is unavailable or gone; request state may be stale.", tone: "warning" });
     }
     if (status) {
@@ -368,7 +368,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
         { text: `Approval: ${status.approved ? "active" : status.approvalNote || "unavailable"}`, tone: status.approved ? "success" : "warning" });
       for (const step of status.steps) lines.push(line(`${step.rolledBack ? "↶" : step.verified ? "✓" : step.ran ? "•" : "·"} ${step.name}: ${step.run}`));
     }
-    if (request) lines.push(blank(), section("Plan"), line(request.reason));
+    if (request) lines.push(blank(), section("Plan"), line(request.planUnavailable ? "Plan unavailable; no cached plan is available." : request.reason));
     return lines.length ? lines : [section(PANES[pane]), blank(), line("No items.")];
   }
 

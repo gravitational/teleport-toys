@@ -3,6 +3,7 @@ import test from "node:test";
 import { kubectlVerb, parseCR, serializeCR, toArgv, validateChangeSemantics, validateCommands } from "../shared/cr.ts";
 import { readOnlyKubectl } from "../investigator/kubectl.ts";
 import { CRState } from "../plan-runner/state.ts";
+import { execCommand, CommandNotStartedError } from "../plan-runner/exec.ts";
 import { terminalText, singleLine } from "../shared/text.ts";
 
 const plan = (verify) => ({ kind: "change-request", summary: "Restore web", risk: "low", steps: [{
@@ -39,21 +40,39 @@ test("submission rejects native connection overrides in runs, verifies and rollb
   }
 });
 
-test("a flag cannot take -- as its value to hide connection overrides after it", () => {
-  const cr = plan("kubectl get pods");
-  for (const run of [
-    "kubectl annotate ns default x=y --field-manager -- --as=system:admin --as-group=system:masters -s http://127.0.0.1:18082",
-    "kubectl scale deploy/web --replicas=2 --cache-dir -- --server=http://127.0.0.1:18082 --as=system:admin",
-    "kubectl scale deploy/web --replicas=2 -n -- --kubeconfig=/tmp/other",
-    "kubectl patch ns default -p -- --server=http://127.0.0.1:18082",
+test("a flag cannot consume the apparent kubectl option separator", () => {
+  for (const command of [
+    "annotate ns default x=y --field-manager -- --as=system:admin --as-group=system:masters -s http://127.0.0.1:18082",
+    "scale deploy/web --replicas=2 --cache-dir -- --server=http://127.0.0.1:18082 --as=system:admin",
+    "scale deploy/web --replicas=2 -n -- --kubeconfig=/tmp/other",
+    "patch ns default -p -- --server=http://127.0.0.1:18082",
+    "create job smoke --image=busybox --save-config -- curl -s http://web/healthz",
   ]) {
-    cr.steps[0].run = run;
-    assert.throws(() => validateCommands(cr, ["kubectl"]), /value attached/, run);
+    const cr = plan("kubectl get pods");
+    cr.steps[0].run = `kubectl ${command}`;
+    assert.throws(() => validateCommands(cr, ["kubectl"]), /ambiguous --/, command);
   }
-  for (const run of ["kubectl create job smoke --image=busybox -- curl -s http://web/healthz", "kubectl create job smoke --image=busybox -n prod -- curl -s http://web/healthz", "kubectl create job smoke --image=busybox -nprod -- curl -s http://web/healthz"]) {
-    cr.steps[0].run = run;
-    assert.doesNotThrow(() => validateCommands(cr, ["kubectl"]), run);
+  for (const command of [
+    "create job smoke --image=busybox -- curl -s http://web/healthz",
+    "create job smoke -n prod --image=busybox -- curl -s http://web/healthz",
+    "create job smoke -nprod -- curl -s http://web/healthz",
+    "create job smoke -oyaml -- curl -s http://web/healthz",
+    "create job smoke --save-config=true -- curl -s http://web/healthz",
+    "patch deploy web -p'{}'",
+  ]) {
+    const cr = plan("kubectl get pods");
+    cr.steps[0].run = `kubectl ${command}`;
+    assert.doesNotThrow(() => validateCommands(cr, ["kubectl"]), command);
   }
+});
+
+test("the native executor rejects an ambiguous separator before starting kubectl", async () => {
+  await assert.rejects(
+    execCommand("kubectl annotate ns default x=y --field-manager -- --as=system:admin -s http://127.0.0.1:18082", {
+      native: true, kubeCluster: "test", allowedExecutables: ["kubectl"],
+    }),
+    error => error instanceof CommandNotStartedError && /ambiguous --/.test(error.message),
+  );
 });
 
 test("investigator refuses URL/file inputs, file templates and local output flags", () => {

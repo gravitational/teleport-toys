@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 import { quote } from "shell-quote";
 import { getProxy } from "../shared/settings";
 import { investigate } from "./investigate";
-import { callOperation, executorStatus, loadState, requestStatus, runCR, submit, teardown, type Operation } from "./ops";
+import { approvalWarning, callOperation, executorStatus, loadState, requestStatus, runCR, submit, teardown, type Operation } from "./ops";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -106,6 +106,7 @@ try {
       try { reason = serializeCR(parseCR(req.reason)); }
       catch { reason = singleLine(req.reason); }
       print(`request ${singleLine(req.id)}\n  user:    ${singleLine(req.user)}\n  roles:   ${req.roles.map(singleLine).join(",")}\n  state:   ${singleLine(req.state)}\n  expires: ${singleLine(req.accessExpiry ?? req.expires)}\n--- change request ---\n${reason}`);
+      print(singleLine(approvalWarning(req)));
       const st = loadState(id);
       if (st) print(`--- executor ---\n${JSON.stringify(st, null, 2)}`);
       break;

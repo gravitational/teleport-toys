@@ -15,10 +15,15 @@ export function longFlag(arg: string): string {
 export function validateKubeConnectionArgs(args: readonly string[]): void {
   let verb: string | undefined;
   try { verb = args[skipGlobals(args, 0)]; } catch { /* classification will reject unsupported globals */ }
-  for (const [i, arg] of args.entries()) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (arg === "--") {
-      // kubectl lets a flag without an attached value take -- as its value and keeps parsing flags.
-      if (/^(--[^=]+|-[^-])$/.test(args[i - 1] ?? "")) throw new Error(`kubectl flag before -- needs its value attached with "="; write ${args[i - 1]}=<value>`);
+      const previous = args[i - 1] ?? "";
+      // kubectl consumes -- as the value of a preceding value-taking flag.
+      // Unknown flag arity makes this ambiguous, including for boolean flags.
+      if (/^--[^=]+$/.test(previous) || /^-[^-]$/.test(previous)) {
+        throw new Error(`ambiguous -- after ${previous}; use ${previous}=<value> before --`);
+      }
       break;
     }
     if (arg.startsWith("--")) {
