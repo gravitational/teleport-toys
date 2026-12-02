@@ -215,8 +215,8 @@ git -C "$SMOKE" commit --quiet -S -m "beamsig setup smoke test"
 status="$(git -C "$SMOKE" log --no-show-signature -1 --format='%G?')"
 signer="$(git -C "$SMOKE" log --no-show-signature -1 --format='%GS')"
 
-if [[ "$status" != "G" || "$signer" != "beam-$BEAM_ID" ]]; then
-    echo "error: smoke test failed: expected G / beam-$BEAM_ID," >&2
+if [[ "$status" != "G" || "$signer" != "beam-$BEAM_ID@$TELEPORT_CLUSTER" ]]; then
+    echo "error: smoke test failed: expected G / beam-$BEAM_ID@$TELEPORT_CLUSTER," >&2
     echo "       got '$status' / '$signer'" >&2
     git -C "$SMOKE" log --show-signature -1 >&2 || true
     exit 1

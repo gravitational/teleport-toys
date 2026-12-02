@@ -198,7 +198,7 @@ Done. Every repository in this beam now signs as beam-$BEAM_ID.
 
   git commit -m msg          signed automatically ($AUTOSIGN; otherwise git commit -S)
   git log                    shows the beam signer ($SHOWSIG)
-  git log --format='%G?|%GS' G|beam-$BEAM_ID
+  git log --format='%G?|%GS' G|beam-$BEAM_ID@$TELEPORT_CLUSTER
 
 Caveats worth knowing:
   * log.showSignature=true runs a verification per commit shown, which spawns a

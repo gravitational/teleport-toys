@@ -60,7 +60,7 @@ Then, on the Beam:
 $ git commit -m "a beam did this"
 $ git log
 commit f75f43d42e5f3676cf8fee105133d5688851a620
-Good "git" signature for beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34 with ECDSA-CERT key SHA256:nEX9b2JV…
+Good "git" signature for beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34@example.beams.run with ECDSA-CERT key SHA256:nEX9b2JV…
   cluster (example.beams.run)
   └── user (owner@example.com)  (the beam acts for them; NOT the signer)
       └── beam (brisk-otter)
@@ -71,12 +71,13 @@ Good "git" signature for beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34 with ECDSA-CE
   teleport CA   SHA256:7xwAmo1r0BBrYM0GODSDUt0vkTjJU+ksYagni1tC5qk
 
 $ git log -1 --format='%G? %GS'
-G beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34
+G beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34@example.beams.run
 ```
 
 The lines under `Good` are the delegation chain, as `tsh status` shows it:
 the cluster that issued the certificate, the person the Beam acts for, and
-the Beam itself, which is the signer.
+the Beam itself, which is the signer. `%GS` names the cluster whose CA
+verified the signature, because a beam UUID is unique only inside its tenant.
 
 Every repository on the Beam now signs as the Beam. Remove it with
 `./main.sh my-beam --uninstall`. Other options: `--no-autosign` (don't sign by

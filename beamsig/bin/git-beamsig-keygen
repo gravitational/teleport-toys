@@ -18,7 +18,7 @@ Git reads `%GS` from the first line of the `verify` output, not from
                        principal back to us as -I
   * verify          -> hand the real work to ssh-keygen, THEN additionally run
                        beamsig's beam checks, and print a first line naming
-                       `beam-<uuid>` followed by a beam-aware report.
+                       `beam-<uuid>@<cluster>` followed by a beam-aware report.
 
 This is not cosmetic. ssh-keygen still does the certificate-chain and
 time-window check, and on top of that we require the certificate to chain to a
@@ -264,10 +264,13 @@ def do_verify(argv):
     #   Good "git" signature for <principal> with <KEYTYPE> key SHA256:<fp>
     # git takes everything between "for " and the last " with " as the signer,
     # so putting the beam name there is what makes %GS report the beam and
-    # %G? report G. Anything after the first line is free-form and is shown
+    # %G? report G. The cluster whose CA verified it goes there too: a beam
+    # UUID is only unique within its tenant, so another tenant can mint one
+    # with ours. Anything after the first line is free-form and is shown
     # verbatim by `git log --show-signature`.
     keytype = "ECDSA-CERT" if att.sig_algorithm.startswith("ecdsa") else "CERT"
-    print(f'Good "git" signature for beam-{att.beam_id} '
+    print(f'Good "git" signature for beam-{att.beam_id}@'
+          f'{vmod.printable(att.cluster) or "?"} '
           f'with {keytype} key {att.signing_key_fp}')
     # The delegation chain first, root first, so the cluster is as prominent
     # as the "Good" line: a beam of another tenant verifies just as well.

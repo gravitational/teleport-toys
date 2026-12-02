@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from conftest import BEAM_ID, INSIDE, ROOT, fixture_path
+from conftest import BEAM_ID, CLUSTER, INSIDE, ROOT, fixture_path
 
 pytestmark = pytest.mark.skipif(
     not (shutil.which("git") and shutil.which("ssh-keygen")),
@@ -60,7 +60,7 @@ def test_good_commit_verifies_in_any_time_zone(repo, tz):
     p = repo("verify-commit", sha, extra={"TZ": tz})
     assert p.returncode == 0, p.stderr.decode()
     out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": tz}).stdout.decode().strip()
-    assert out == f"G beam-{BEAM_ID}"
+    assert out == f"G beam-{BEAM_ID}@{CLUSTER}"
 
 
 def test_commit_outside_the_window_is_bad(repo):
