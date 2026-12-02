@@ -1,0 +1,25 @@
+# Optional: tsh phase apply -f phase.yaml, then set CR_BEAM_PHASE=oncall-tools.
+# Only shared tools belong in this image. Plans are shipped per run; Beams manages identity and tsh manages Kubernetes proxies.
+version: v1
+metadata:
+  name: oncall-tools
+commands:
+  - comment: Install tools used by investigation and executor beams
+    shell: |
+      set -eu
+      apt-get update
+      apt-get install -y --no-install-recommends ca-certificates curl
+      arch="$(dpkg --print-architecture)"
+      # Match scripts/kind-up.sh's Kubernetes minor version.
+      version=v1.31.14
+      case "$arch" in
+        amd64) checksum=8791ec7c8966b61420d55103a5fb948de9f0ca3d7306d789734975ad9704bdb0 ;;
+        arm64) checksum=3abb0c2d7121e1833831f56fd857a93de386e76d14b64baf86220d0afe495209 ;;
+        *) echo "Unsupported kubectl architecture: $arch" >&2; exit 1 ;;
+      esac
+      download="$(mktemp /usr/local/bin/kubectl.XXXXXX)"
+      trap 'rm -f "$download"' EXIT
+      curl -fsSL "https://dl.k8s.io/release/${version}/bin/linux/${arch}/kubectl" -o "$download"
+      printf '%s  %s\n' "$checksum" "$download" | sha256sum --check --status
+      chmod +x "$download"
+      mv "$download" /usr/local/bin/kubectl
