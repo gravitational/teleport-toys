@@ -333,8 +333,15 @@ def test_dashboard_resume_keeps_a_stop_pressed_while_the_robot_resumed(monkeypat
         beam_app.halt.update(at=beam_app.halt["at"] + 1)   # STOP pressed again while the robot resumed
         return beam_app.JSONResponse({"ok": True, "result": "resumed"})
     monkeypatch.setattr(beam_app, "robot_call", mcp_resume)
+    stops = []
+
+    async def estop():   # the robot may have taken that STOP before the Resume: it must be latched again
+        stops.append(1)
+        return True, "mcp", "stopped"
+    monkeypatch.setattr(beam_app, "robot_estop", estop)
     resp = asyncio.run(beam_app.resume(None))
     assert beam_app.halt["on"] is True and resp.status_code == 409, resp
+    assert stops == [1]
 
 
 # --------------------------------------------------------------------------- STOP never queues behind other robot calls

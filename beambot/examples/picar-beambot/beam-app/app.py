@@ -1174,6 +1174,7 @@ async def resume(request: Request):
     except Exception as e:  # noqa: BLE001  refused, or may still be resuming: asking again could clear a newer STOP
         return JSONResponse({"ok": False, "halted": True, "error": f"stream app: {why(e)}"}, status_code=502)
     if halt["at"] != at:   # STOP was pressed while the robot resumed: that STOP stands
+        await robot_estop()   # the robot may have taken that STOP before this Resume reached it: latch it again
         return JSONResponse({"ok": False, "halted": True, "error": "STOP was pressed again, resume once more"},
                             status_code=409)
     halt.update(on=False, at=None, cleared=time.time(), quiet_until=0)
