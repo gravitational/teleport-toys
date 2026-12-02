@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { execOnBeam, classifyTshError, tshErrorMessage } from './tsh';
+import { execOnBeam, classifyTshError, tshErrorMessage, shellSingleQuote } from './tsh';
 
 // VS Code surfaces a raw Error from a FileSystemProvider as-is, so a beam that has gone
 // away would show tsh's error text. Map it to Unavailable with a plain explanation.
@@ -30,10 +30,6 @@ interface CachedContent {
     expires: number;
 }
 
-function shellQuote(value: string): string {
-    return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 export class BeamFileSystemProvider implements vscode.FileSystemProvider {
     private _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
     readonly onDidChangeFile = this._onDidChangeFile.event;
@@ -53,7 +49,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
             if (cached !== undefined && cached !== mtime) {
                 events.push({
                     type: vscode.FileChangeType.Changed,
-                    uri: vscode.Uri.parse(`beam://${beamId}${remotePath}`),
+                    uri: vscode.Uri.from({ scheme: 'beam', authority: beamId, path: remotePath }),
                 });
                 // Changed on the beam outside of our own writes — drop any cached stat/content
                 // so the next read reflects reality instead of a stale prefetch.
@@ -76,7 +72,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
         }
 
         try {
-            const quoted = shellQuote(remotePath);
+            const quoted = shellSingleQuote(remotePath);
             // Single round trip: stat metadata plus (for small files) the content itself,
             // so a readFile() that immediately follows can be served from cache with no
             // additional network call — VS Code always stats a file right before opening it.
@@ -123,7 +119,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
         const { beamId, remotePath } = this.parseUri(uri);
         let output: string;
         try {
-            output = await execOnBeam(beamId, ['ls', '-1F', remotePath]);
+            output = await execOnBeam(beamId, ['ls', '-1F', shellSingleQuote(remotePath)]);
         } catch (err) {
             throw toFsError(err, uri);
         }
@@ -154,7 +150,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
         try {
             // execFile decodes stdout as UTF-8, which would mangle arbitrary binary bytes —
             // base64 on the remote side and decode locally, same as the stat() prefetch does.
-            const output = await execOnBeam(beamId, [`base64 ${shellQuote(remotePath)}`]);
+            const output = await execOnBeam(beamId, [`base64 ${shellSingleQuote(remotePath)}`]);
             const content = Buffer.from(output.trim(), 'base64');
             this.contentCache.set(key, { content, expires: Date.now() + CACHE_TTL_MS });
             return content;
@@ -168,7 +164,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
         const encoded = Buffer.from(content).toString('base64');
         try {
             await execOnBeam(beamId, [
-                `echo '${encoded}' | base64 -d > ${shellQuote(remotePath)}`
+                `echo '${encoded}' | base64 -d > ${shellSingleQuote(remotePath)}`
             ]);
         } catch (err) {
             throw toFsError(err, uri);
@@ -183,7 +179,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
 
     async delete(uri: vscode.Uri, options: { recursive: boolean }): Promise<void> {
         const { beamId, remotePath } = this.parseUri(uri);
-        const args = options.recursive ? ['rm', '-rf', remotePath] : ['rm', remotePath];
+        const args = options.recursive ? ['rm', '-rf', shellSingleQuote(remotePath)] : ['rm', shellSingleQuote(remotePath)];
         try {
             await execOnBeam(beamId, args);
         } catch (err) {
@@ -202,7 +198,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
             throw vscode.FileSystemError.NoPermissions('Cannot move between beams');
         }
         try {
-            await execOnBeam(old.beamId, ['mv', old.remotePath, neu.remotePath]);
+            await execOnBeam(old.beamId, ['mv', shellSingleQuote(old.remotePath), shellSingleQuote(neu.remotePath)]);
         } catch (err) {
             throw toFsError(err, oldUri);
         }
@@ -218,7 +214,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
     async createDirectory(uri: vscode.Uri): Promise<void> {
         const { beamId, remotePath } = this.parseUri(uri);
         try {
-            await execOnBeam(beamId, ['mkdir', '-p', remotePath]);
+            await execOnBeam(beamId, ['mkdir', '-p', shellSingleQuote(remotePath)]);
         } catch (err) {
             throw toFsError(err, uri);
         }

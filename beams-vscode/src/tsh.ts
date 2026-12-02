@@ -314,6 +314,14 @@ export function shellSingleQuote(value: string): string {
     return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+// For paths the user types: a leading `~` or `$HOME` must still expand on the beam, so only
+// the rest is quoted (`~''` would not expand, hence bare `~` stays bare).
+export function shellQuotePath(value: string): string {
+    const prefix = /^(~|\$HOME)(\/|$)/.exec(value)?.[0] ?? '';
+    const rest = value.slice(prefix.length);
+    return prefix.replace('$HOME', '"$HOME"') + (prefix && !rest ? '' : shellSingleQuote(rest));
+}
+
 export async function checkStatus(): Promise<TshStatus> {
     try {
         const output = await runTsh(['status']);

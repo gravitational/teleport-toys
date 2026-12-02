@@ -31,7 +31,7 @@ export class BeamGitDecorationProvider implements vscode.FileDecorationProvider,
             const absPath = filePath.startsWith('/')
                 ? filePath
                 : `${repoRoot}/${filePath}`;
-            const uri = vscode.Uri.parse(`beam://${_beamId}${absPath}`);
+            const uri = vscode.Uri.from({ scheme: 'beam', authority: _beamId, path: absPath });
 
             const code = y !== ' ' && y !== '?' ? y : x;
             const decoration = this.decorationForCode(code, x === '?' && y === '?');
@@ -52,7 +52,7 @@ export class BeamGitDecorationProvider implements vscode.FileDecorationProvider,
         const parts = absPath.split('/');
         for (let i = parts.length - 1; i > 1; i--) {
             const parentPath = parts.slice(0, i).join('/');
-            const parentUri = `beam://${beamId}${parentPath}`;
+            const parentUri = vscode.Uri.from({ scheme: 'beam', authority: beamId, path: parentPath }).toString();
             if (!this.decorationMap.has(parentUri)) {
                 this.decorationMap.set(parentUri, {
                     color: new vscode.ThemeColor('gitDecoration.modifiedResourceForeground'),

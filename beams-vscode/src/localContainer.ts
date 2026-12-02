@@ -23,6 +23,8 @@ export interface LocalContainerRecord {
     imageTag: string;
     createdAt: string;
     lastSyncSignature?: string;
+    // Per-file mtime (seconds) of the last sync write; a different local mtime means a local edit.
+    writtenLocalMtimes?: Record<string, number>;
 }
 
 function getLocalContainersRoot(): string {
@@ -98,6 +100,16 @@ export function updateLastSyncSignature(beamId: string, signature: string): void
         return;
     }
     record.lastSyncSignature = signature;
+    writeRecord(record);
+}
+
+// Sync bookkeeping too, kept on disk so local edits are still recognised after a window reload.
+export function updateWrittenLocalMtimes(beamId: string, mtimes: Record<string, number>): void {
+    const record = getLocalContainerRecord(beamId);
+    if (!record) {
+        return;
+    }
+    record.writtenLocalMtimes = mtimes;
     writeRecord(record);
 }
 

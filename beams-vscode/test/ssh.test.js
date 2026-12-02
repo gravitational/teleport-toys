@@ -123,3 +123,53 @@ test('hoists a Beam entry above the tsh wildcard so /dev/null known_hosts wins',
         fs.rmSync(testHome, { recursive: true, force: true });
     }
 });
+
+test('patches only the tsh section and keeps the first backup', async () => {
+    const originalHome = process.env.HOME;
+    const originalUserProfile = process.env.USERPROFILE;
+    const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'beam-vs-code-'));
+    const configPath = path.join(testHome, '.ssh', 'config');
+
+    try {
+        process.env.HOME = testHome;
+        process.env.USERPROFILE = testHome;
+        // Each form of the entry that follows the tsh section must end that section.
+        for (const entry of ['Host db.example.beams.sh', 'Match host *.corp.example.com', 'host gitlab.example.com', '  Host indented.example.com', 'Host=box.example.com', 'Match=host box.example.com']) {
+            const userEntry = `${entry}\n    Port 2222\n    ProxyCommand ssh -W %h:%p bastion.example.com\n`;
+            const originalConfig = [
+                '# Begin generated Teleport configuration for example.beams.sh by tsh',
+                'Host *.example.beams.sh !example.beams.sh',
+                '    Port 3022',
+                '    ProxyCommand "/usr/local/bin/tsh" proxy ssh --cluster=example.beams.sh --proxy=example.beams.sh:443 %r@%h:%p',
+                '# End generated Teleport configuration',
+                '',
+                userEntry,
+            ].join('\n');
+            fs.rmSync(path.dirname(configPath), { recursive: true, force: true });
+            fs.mkdirSync(path.dirname(configPath));
+            fs.writeFileSync(configPath, originalConfig);
+
+            await ensureBeamSshConfig('beam-1', 'example.beams.sh');
+            const config = fs.readFileSync(configPath, 'utf8');
+            assert.ok(config.endsWith(userEntry), `${entry}:\n${config}`);
+            assert.doesNotMatch(config, /Port 3022/);
+            assert.match(config, /alias=/);
+
+            await ensureBeamSshConfig('beam-2', 'example.beams.sh');
+            assert.match(fs.readFileSync(configPath, 'utf8'), /Host vscode--beam-2\.example\.beams\.sh/);
+            assert.equal(fs.readFileSync(`${configPath}.teleport-beams.bak`, 'utf8'), originalConfig);
+        }
+    } finally {
+        if (originalHome === undefined) {
+            delete process.env.HOME;
+        } else {
+            process.env.HOME = originalHome;
+        }
+        if (originalUserProfile === undefined) {
+            delete process.env.USERPROFILE;
+        } else {
+            process.env.USERPROFILE = originalUserProfile;
+        }
+        fs.rmSync(testHome, { recursive: true, force: true });
+    }
+});
