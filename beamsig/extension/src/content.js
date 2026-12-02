@@ -387,8 +387,13 @@
     const remaining = settings.listBudget - listSpend.count;
     if (remaining <= 0) return;
 
-    const seen = new Map();
-    const rows = new Set();
+    // A row's own commit, by row. A title can link a commit it mentions
+    // (GitHub autolinks shas), and nothing here says which link is the row's
+    // own, so a row linking more than one commit (null) gets no badge rather
+    // than possibly another commit's.
+    // shortcut: a signed commit whose title mentions another commit gets no
+    // badge; upgrade if GitHub's row markup ever names the row's own sha.
+    const byRow = new Map();
     for (const a of document.querySelectorAll('a[href*="/commit"]')) {
       const parsed = github.parseCommitUrl(a.href);
       if (!parsed) continue;
@@ -396,20 +401,22 @@
       const rowNode =
         a.closest('[data-testid="commit-row-item"], li, .js-commits-list-item') || a;
       if (rowNode.hasAttribute(DONE)) continue;
-      // A row's first commit link is its own commit. Later ones are commits it
-      // mentions (in a title, say), whose badge would land in the wrong row.
-      if (rowNode !== a) {
-        if (rows.has(rowNode)) continue;
-        rows.add(rowNode);
-      }
+      const prev = byRow.get(rowNode);
+      if (prev === undefined) byRow.set(rowNode, { sha: parsed.sha, rowNode, a });
+      else if (prev && !samePrefix(prev.sha, parsed.sha)) byRow.set(rowNode, null);
+    }
+
+    const seen = new Map();
+    for (const t of byRow.values()) {
+      if (!t) continue;
       // Also skip by sha: GitHub re-renders rows, which drops the DONE marker
       // and would otherwise re-spend the budget on a commit already handled.
-      if (alreadySpent(parsed.sha)) continue;
+      if (alreadySpent(t.sha)) continue;
       // Don't double-badge if a previous pass already annotated this link.
-      if (a.nextElementSibling?.classList?.contains("beamsig-badge")) continue;
+      if (t.a.nextElementSibling?.classList?.contains("beamsig-badge")) continue;
       let dup = false;
-      for (const s of seen.keys()) if (samePrefix(s, parsed.sha)) dup = true;
-      if (!dup) seen.set(parsed.sha, { sha: parsed.sha, rowNode, a });
+      for (const s of seen.keys()) if (samePrefix(s, t.sha)) dup = true;
+      if (!dup) seen.set(t.sha, t);
     }
 
     const targets = [...seen.values()].slice(0, remaining);

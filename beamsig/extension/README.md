@@ -190,7 +190,9 @@ can exhaust the quota. Add a read-only token in the options page to raise it to
 5,000/hour; it is also required for private repositories.
 
 Commit-list annotation costs one call per row (GitHub's list endpoint carries no
-signature data), so it is budgeted — 10 rows per page view by default.
+signature data), so it is budgeted — 10 rows per page view by default. A row
+whose title links another commit (GitHub links a sha mentioned in a title) gets
+no badge, since it cannot tell which link is the row's own commit.
 
 ## Tests
 

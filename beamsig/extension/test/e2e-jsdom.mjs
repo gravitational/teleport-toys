@@ -252,6 +252,12 @@ console.log("\na commit mentioned in another row");
   const lis = p.d.querySelectorAll("li");
   ok("the badge lands in the signed commit's own row", lis[0].querySelectorAll(".beamsig-badge").length === 0 && lis[1].querySelectorAll(".beamsig-badge-ok").length === 1,
     [...lis].map((l) => l.innerHTML).join(" | "));
+  // The title starts with the mention, so the row's first link is not its own.
+  p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS.good}">aaaaaaa</a><a href="/o/r/commit/${SHAS.unsigned}"> broke CI</a></li>` +
+    `<li><a href="/o/r/commit/${SHAS.good}">a beam did this</a></li></ul>`);
+  const lis2 = p.d.querySelectorAll("li");
+  ok("...also when the title starts with the mentioned sha", lis2[0].querySelectorAll(".beamsig-badge").length === 0 && lis2[1].querySelectorAll(".beamsig-badge-ok").length === 1,
+    [...lis2].map((l) => l.innerHTML).join(" | "));
 }
 
 console.log("\nstale result after navigation");
