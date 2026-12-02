@@ -14,8 +14,9 @@ and prints whatever `verify` writes as the body of `git log --show-signature`.
 Git reads `%GS` from the first line of the `verify` output, not from
 `find-principals`. So:
 
-  * find-principals -> passed straight through, so git feeds a genuine cert
-                       principal back to us as -I
+  * find-principals -> passed through (retried in the hour DST ends, see
+                       fold_retries), so git feeds a genuine cert principal
+                       back to us as -I
   * verify          -> hand the real work to ssh-keygen, THEN additionally run
                        beamsig's beam checks, and print a first line naming
                        `beam-<uuid>@<cluster>` followed by a beam-aware report.
@@ -135,9 +136,15 @@ def c(code, s):
     return f"\033[{code}m{s}\033[0m" if _TTY else s
 
 
-def run_real(argv, stdin_data=None):
-    p = subprocess.run([REAL] + argv, input=stdin_data,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
+    def run(args):
+        return subprocess.run([REAL] + args, input=stdin_data,
+                              stdout=subprocess.PIPE, stderr=stderr)
+    p = run(argv)
+    for alt in fold_retries(argv) if p.returncode else []:
+        q = run(alt)
+        if q.returncode == 0:
+            return q.returncode, q.stdout
     return p.returncode, p.stdout
 
 
@@ -161,11 +168,12 @@ def opt_value(argv, flag):
         return None
 
 
-def verify_time(argv):
+def verify_time(argv, fold=0):
     """The -Overify-time git passes, as a unix time.
 
     git formats it in the LOCAL time zone with no zone suffix, as ssh-keygen
-    expects; only a trailing Z means UTC.
+    expects; only a trailing Z means UTC. fold=1 takes the later of the two
+    instants a local time names in the hour repeated when DST ends.
     """
     for a in argv:
         if a.startswith("-Overify-time="):
@@ -179,8 +187,27 @@ def verify_time(argv):
                     continue
                 if utc:
                     t = t.replace(tzinfo=datetime.timezone.utc)
-                return int(t.timestamp())     # naive => local time
+                return int(t.replace(fold=fold).timestamp())  # naive => local
     return None
+
+
+def fold_retries(argv):
+    """argv with -Overify-time given in UTC, once for each instant git's local
+    time names, when it names two. In the hour repeated when DST ends
+    ssh-keygen picks one of them, and a short certificate fits only the other,
+    so a good signature fails. Empty for any other time."""
+    # shortcut: relies on ssh-keygen reading a trailing Z as UTC (OpenSSH 9.6
+    # does); one that does not fails the retry and the first result stands.
+    # Upgrade by running the retry under TZ=UTC if such a version turns up.
+    times = sorted({verify_time(argv), verify_time(argv, fold=1)} - {None})
+    if len(times) < 2:
+        return []
+    out = []
+    for t in times:
+        utc = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
+        out.append([utc.strftime("-Overify-time=%Y%m%d%H%M%SZ")
+                    if a.startswith("-Overify-time=") else a for a in argv])
+    return out
 
 
 def claimed_time(payload, argv):
@@ -535,7 +562,12 @@ def main():
             return do_check_novalidate(argv)
         if mode == "verify":
             return do_verify(argv)
-    # everything else, find-principals included: pass straight through
+        if mode == "find-principals":
+            # stderr stays apart: git reads the principal from stdout alone
+            rc, out = run_real(argv, stderr=None)
+            sys.stdout.buffer.write(out)
+            return rc
+    # everything else: pass straight through
     os.execv(REAL, [REAL] + argv)
 
 

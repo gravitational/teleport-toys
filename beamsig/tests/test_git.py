@@ -35,7 +35,9 @@ def repo(tmp_path, mint, monkeypatch):
                               env={**env, **(extra or {})})
     git("config", "gpg.format", "ssh")
     git("config", "gpg.ssh.program", os.path.join(ROOT, "bin", "git-beamsig-keygen"))
-    git("config", "gpg.ssh.allowedSignersFile", fixture_path("allowed_signers"))
+    # A copy: when find-principals fails, the wrapper may regenerate this file.
+    shutil.copy(fixture_path("allowed_signers"), tmp_path / "allowed_signers")
+    git("config", "gpg.ssh.allowedSignersFile", str(tmp_path / "allowed_signers"))
     tree = git("write-tree").stdout.decode().strip()
 
     def commit_at(when, tz="+0000"):
@@ -61,6 +63,18 @@ def test_good_commit_verifies_in_any_time_zone(repo, tz):
     assert p.returncode == 0, p.stderr.decode()
     out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": tz}).stdout.decode().strip()
     assert out == f"G beam-{BEAM_ID}@{CLUSTER}"
+
+
+@pytest.mark.parametrize("when, tz", [(1793511000, "-0400"),   # 01:30 EDT, 05:30Z
+                                      (1793514600, "-0500")])  # 01:30 EST, 06:30Z
+def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
+    """git sends -Overify-time as New York local time, 01:30, which happens twice
+    on 2026-11-01. A 20-minute certificate fits only one of the two readings."""
+    monkeypatch.setattr(mint, "VALID_AFTER", when - 600)
+    monkeypatch.setattr(mint, "VALID_BEFORE", when + 600)
+    sha = repo.commit_at(when, tz)
+    out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": "America/New_York"})
+    assert out.stdout.decode().strip() == f"G beam-{BEAM_ID}@{CLUSTER}"
 
 
 def test_commit_outside_the_window_is_bad(repo):
