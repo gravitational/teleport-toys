@@ -146,13 +146,14 @@ So discovery is fenced:
 
 - **Hands-free for Beams, off for everything else.** The options page has a
   *discovery allowlist* (globs, the analogue of `--discover-allow`). It defaults to
-  `*.beams.run`, so any Beams tenant just works with no setup. Empty it to turn
-  discovery off; add patterns to cover other domains. Saving a different list
-  replaces the default entirely.
+  `*.beams.run` and `*.beams.sh`, so any Beams tenant just works with no setup.
+  Empty it to turn discovery off; add patterns to cover other domains. The page
+  shows the list in force, and Save stores exactly what is in the box.
 - **Allowlisted hostnames only.** Only a cluster matching a pattern is ever
   contacted, over HTTPS by a background worker (the endpoint sends no CORS
   headers, so a page script cannot), with no cookies and no redirects. Hosts
-  outside `*.beams.run` need a permission Chrome asks for when you click Save.
+  outside `*.beams.run` and `*.beams.sh` need a permission Chrome asks for when
+  you click Save.
 - **Trust on first use.** The first CA fetched for a cluster is stored and pinned.
   A pin that later fails to verify a cert is **never overwritten**; the panel says
   the CA may have been rotated, and you clear it deliberately with *Forget

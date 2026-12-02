@@ -408,7 +408,7 @@ console.log("\ndiscover: which clusters may be asked for a CA");
 {
   const { discover } = globalThis.Beamsig;
   const D = discover.DEFAULT_ALLOW;
-  ok("default allowlist is every Beams tenant", D.join() === "*.beams.run", D.join());
+  ok("default allowlist is every Beams tenant", D.join() === "*.beams.run,*.beams.sh", D.join());
   const yes = (h, d = D) => ok(`allowed: ${h}`, discover.allowed(h, d) === true);
   const no = (h, d = D) => ok(`refused: ${JSON.stringify(h)}`, discover.allowed(h, d) === false);
   yes("brisk-otter.beams.run");
@@ -436,7 +436,7 @@ console.log("\ndiscover: which clusters may be asked for a CA");
   no("brisk-otter.beams.run", [""]);
   no("brisk-otter.beams.run", ["example.com"]);
   no("brisk-otter.beams.run", ["*.corp.example"]);
-  // Staging tenants come along with the default, and only with it.
+  // Staging tenants are in the default, and only there.
   const E = discover.effectiveAllow;
   yes("brisk-otter.beams.sh", E(null));
   yes("brisk-otter.beams.sh", E(undefined));
@@ -445,7 +445,6 @@ console.log("\ndiscover: which clusters may be asked for a CA");
   no("brisk-otter.beams.sh", E(["*.corp.example"]));
   no("brisk-otter.beams.sh", E([]));
   no("evilbeams.sh", E(null));
-  ok("the default list does not show staging", discover.DEFAULT_ALLOW.join() === "*.beams.run");
 
   const line = text("teleport-user-ca.txt").trim();
   const ents = discover.parseExport(line + "\n", "example.beams.run");

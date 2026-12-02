@@ -1,6 +1,6 @@
 // Lazy pinning of a Teleport user CA for an unseen tenant (hands-free for
-// *.beams.run). JS twin of beamsig/discover.py; read the docstring there, which
-// carries the full argument.
+// *.beams.run and *.beams.sh). JS twin of beamsig/discover.py; read the
+// docstring there, which carries the full argument.
 //
 // The short version. When a certificate names a cluster we have no CA for, we
 // fetch `https://<cluster>/webapi/auth/export?type=user`. That is verified
@@ -20,8 +20,9 @@
 // The real hazard is a reader seeing a tick and ignoring *which* cluster, which
 // is a presentation problem. So discovery is:
 //
-//   * ON for `*.beams.run` by default so it is hands-free for Beams users, and
-//     switched off by emptying the allowlist in the options page;
+//   * ON for `*.beams.run` and `*.beams.sh` by default so it is hands-free
+//     for Beams users, and switched off by emptying the allowlist in the
+//     options page;
 //   * restricted to that hostname allowlist (globs), never "any host" --
 //     which matters because discovery also writes to local state;
 //   * trust-on-first-use: the fetched CA is stored and pinned from then on, so a
@@ -36,17 +37,14 @@
 
   const ns = (root.Beamsig = root.Beamsig || {});
 
-  // Every Beams tenant. Anything else must be added by the user.
-  const DEFAULT_ALLOW = ["*.beams.run"];
-  // Staging tenants, allowed along with the default. Kept out of
-  // DEFAULT_ALLOW so the options page does not advertise them; a custom
-  // allowlist replaces both. Mirrors STAGING_ALLOW in discover.py.
-  const STAGING_ALLOW = ["*.beams.sh"];
+  // Every Beams tenant, production and staging. Anything else must be added
+  // by the user. Mirrors DEFAULT_ALLOW in discover.py.
+  const DEFAULT_ALLOW = ["*.beams.run", "*.beams.sh"];
 
   // The allowlist in force. `stored` is the user's list from the options page,
   // or null/undefined if they never set one.
   function effectiveAllow(stored) {
-    return stored == null ? [...DEFAULT_ALLOW, ...STAGING_ALLOW] : stored;
+    return stored == null ? DEFAULT_ALLOW : stored;
   }
   const PIN_PREFIX = "pin:";
   const MAX_EXPORT_BYTES = 20000;

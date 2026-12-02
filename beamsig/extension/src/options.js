@@ -50,7 +50,7 @@
     $("githubToken").value = s.githubToken || "";
     $("annotateLists").checked = !!s.annotateLists;
     $("listBudget").value = Number.isFinite(s.listBudget) ? s.listBudget : 10;
-    $("discoverAllow").value = (s.discoverAllow ?? globalThis.Beamsig.discover.DEFAULT_ALLOW).join("\n");
+    $("discoverAllow").value = globalThis.Beamsig.discover.effectiveAllow(s.discoverAllow).join("\n");
     $("extraCAs").value = (s.extraCAs || []).map((c) => c.line).join("\n");
     await renderDiscovered();
   }
@@ -90,8 +90,8 @@
       status(`not a hostname pattern: ${badGlob}`);
       return;
     }
-    // Hosts beyond *.beams.run need permission to fetch from. Chrome only grants
-    // it in response to a click, which this is.
+    // Hosts beyond *.beams.run and *.beams.sh need permission to fetch from.
+    // Chrome only grants it in response to a click, which this is.
     const origins = discoverAllow
       .filter((d) => !d.endsWith(".beams.run") && !d.endsWith(".beams.sh"))
       .map((d) => `https://${d}/*`);
@@ -113,15 +113,8 @@
       annotateLists: $("annotateLists").checked,
       listBudget: budget,
       extraCAs,
+      discoverAllow,
     });
-    // Saving the default unchanged keeps the default (staging tenants
-    // included); anything else replaces it.
-    const DEFAULT_ALLOW = globalThis.Beamsig.discover.DEFAULT_ALLOW;
-    const isDefault =
-      discoverAllow.length === DEFAULT_ALLOW.length &&
-      discoverAllow.every((d, i) => d === DEFAULT_ALLOW[i]);
-    if (isDefault) await chrome.storage.local.remove("discoverAllow");
-    else await chrome.storage.local.set({ discoverAllow });
     $("listBudget").value = budget;
     status("Saved. Reload any open GitHub tab.");
   }
