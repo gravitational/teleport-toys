@@ -102,6 +102,7 @@ def test_installer_round_trip_gives_back_the_users_settings(home, mint):
 
     install()
     assert cfg("user.name") == f"beam-{BEAM_ID}"
+    assert os.path.exists(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], ".beamsig-config"))
     install("--no-autosign")
     assert cfg("commit.gpgsign") == "false"
     install("--uninstall")
