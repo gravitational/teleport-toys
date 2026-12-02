@@ -355,6 +355,37 @@ func TestThreadStateCompatibility(t *testing.T) {
 	require.Equal(t, threadState{beam: "mine", agent: agentClaude, session: testSessionID}, readThreadState(path))
 }
 
+// A thread saved before threads had their own conversation ID must not resume
+// whatever conversation is newest in the beam.
+func TestBotOldThreadStartsFresh(t *testing.T) {
+	tshPath, logPath := writeFakeTSH(t)
+	runner := BeamsCommandRunner{
+		Config: BeamsConfig{
+			TSHPath:            tshPath,
+			ProfilesDir:        t.TempDir(),
+			BotName:            "teleport-beams-bot",
+			Users:              map[string]string{"UALICE": "alice@example.com"},
+			ClaudeSkipApproval: true,
+		},
+		MintIdentity: fakeMint,
+	}
+	ctx := t.Context()
+	_, err := runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
+	require.NoError(t, err)
+	thread := "C1-1700000000.016000"
+	threads := filepath.Join(runner.Config.ProfilesDir, "T1", "UALICE", "threads")
+	require.NoError(t, os.MkdirAll(threads, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(threads, thread), []byte("mine claude"), 0o600))
+
+	_, err = runner.Ask(ctx, "T1", "UALICE", thread, "make the title bigger")
+	require.NoError(t, err)
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(calls), "beams exec mine ")
+	require.Regexp(t, `'--session-id' '[0-9a-f-]{36}'`, string(calls))
+	require.NotContains(t, string(calls), "'--resume'")
+}
+
 func TestBotAgentPerThread(t *testing.T) {
 	tshPath, logPath := writeFakeTSH(t)
 	runner := BeamsCommandRunner{
