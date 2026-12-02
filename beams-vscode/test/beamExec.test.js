@@ -156,7 +156,11 @@ test('container sync keeps local edits across a restart and a delete on the beam
         await restarted.syncNow('b1', repo);
         assert.equal(fs.readFileSync(local, 'utf8'), 'local edit');
         assert.ok(!fs.existsSync(path.join(lc.getWorkspaceDir('b1'), 'b.txt')));
-        assert.deepEqual(lc.getLocalContainerRecord('b1').writtenLocalMtimes, {});
+        assert.deepEqual(Object.keys(lc.getLocalContainerRecord('b1').writtenLocalMtimes), ['a.txt']);
+
+        execSync('git checkout -q HEAD -- a.txt', { cwd: repo });
+        await restarted.syncNow('b1', repo);
+        assert.equal(fs.readFileSync(local, 'utf8'), 'local edit');
     } finally {
         process.env.HOME = originalHome;
         fs.rmSync(dir, { recursive: true, force: true });

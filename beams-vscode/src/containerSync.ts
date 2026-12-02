@@ -127,7 +127,8 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
             if (deletedCount > 0) {
                 this.log(beamId, `removed ${deletedCount} file(s) no longer present on beam`);
             }
-            const gone = [...st.writtenLocalMtimes.keys()].filter(p => !pathSet.has(p));
+            // Keep the entry for a kept local edit, so it still counts as edited if the beam brings the file back.
+            const gone = [...st.writtenLocalMtimes.keys()].filter(p => !pathSet.has(p) && !fs.existsSync(path.join(workspaceDir, p)));
             if (gone.length > 0) {
                 gone.forEach(p => st.writtenLocalMtimes.delete(p));
                 updateWrittenLocalMtimes(beamId, Object.fromEntries(st.writtenLocalMtimes));
