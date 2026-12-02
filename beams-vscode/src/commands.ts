@@ -527,7 +527,7 @@ export function registerCommands(
             if (!entry) {
                 return;
             }
-            const uri = vscode.Uri.parse(`beam://${entry.beamId}${entry.path}`);
+            const uri = vscode.Uri.from({ scheme: 'beam', authority: entry.beamId, path: entry.path });
             try {
                 await vscode.commands.executeCommand('vscode.open', uri);
             } catch (err: unknown) {
@@ -561,7 +561,7 @@ export function registerCommands(
             if (!item?.entry) {
                 return;
             }
-            const beamUri = vscode.Uri.parse(`beam://${item.entry.beamId}${item.entry.path}`);
+            const beamUri = vscode.Uri.from({ scheme: 'beam', authority: item.entry.beamId, path: item.entry.path });
             const homeDir = process.env.HOME || process.env.USERPROFILE || '';
 
             if (item.entry.isDirectory) {

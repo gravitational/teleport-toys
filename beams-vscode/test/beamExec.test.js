@@ -19,9 +19,11 @@ class FileSystemError extends Error {
 }
 class Uri {
     constructor(scheme, authority, p) { this.scheme = scheme; this.authority = authority; this.path = p; this.fsPath = p; }
-    static parse(s) { const m = s.match(/^([a-z-]+):\/\/([^/]*)(.*)$/); return new Uri(m[1], m[2], m[3]); }
+    // Like VS Code's parser: `?` and `#` end the path and %XX escapes are decoded.
+    static parse(s) { const m = s.match(/^([a-z-]+):\/\/([^/?#]*)([^?#]*)/); return new Uri(m[1], m[2], decodeURIComponent(m[3])); }
+    static from(c) { return new Uri(c.scheme, c.authority, c.path); }
     static file(p) { return new Uri('file', '', p); }
-    toString() { return `${this.scheme}://${this.authority}${this.path}`; }
+    toString() { return `${this.scheme}://${this.authority}${encodeURI(this.path).replace(/[?#]/g, encodeURIComponent)}`; }
 }
 const vscode = {
     EventEmitter: class { constructor() { this.event = () => ({ dispose() {} }); } fire() {} },
@@ -128,6 +130,22 @@ test('upload over an existing beam folder asks first and Cancel keeps it', async
     await explorer.uploadLocalFiles(path.join(dir, 'beam'), [Uri.file(path.join(dir, 'laptop', 'app'))]);
     assert.deepEqual(fs.readdirSync(path.join(dir, 'beam', 'app')), ['from-laptop.txt']);
     ui.answer = undefined;
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('upload of "notes#1.txt" next to a "notes" folder keeps the folder', async () => {
+    const dir = tmp();
+    mk(path.join(dir, 'beam', 'notes'), 'important.md');
+    mk(path.join(dir, 'laptop'), 'notes#1.txt');
+    const explorer = new BeamFileExplorer();
+    explorer.setBeam({ id: 'b1' });
+    ui.warnings.length = 0;
+    ui.answer = 'Replace';
+    await explorer.uploadLocalFiles(path.join(dir, 'beam'), [Uri.file(path.join(dir, 'laptop', 'notes#1.txt'))]);
+    ui.answer = undefined;
+    assert.deepEqual(ui.warnings, []);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'beam')).sort(), ['notes', 'notes#1.txt']);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'beam', 'notes')), ['important.md']);
     fs.rmSync(dir, { recursive: true, force: true });
 });
 

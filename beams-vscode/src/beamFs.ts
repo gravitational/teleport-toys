@@ -49,7 +49,7 @@ export class BeamFileSystemProvider implements vscode.FileSystemProvider {
             if (cached !== undefined && cached !== mtime) {
                 events.push({
                     type: vscode.FileChangeType.Changed,
-                    uri: vscode.Uri.parse(`beam://${beamId}${remotePath}`),
+                    uri: vscode.Uri.from({ scheme: 'beam', authority: beamId, path: remotePath }),
                 });
                 // Changed on the beam outside of our own writes — drop any cached stat/content
                 // so the next read reflects reality instead of a stale prefetch.

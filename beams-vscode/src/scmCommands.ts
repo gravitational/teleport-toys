@@ -18,8 +18,8 @@ export function registerScmCommands(
             const name = item?.name ?? item?.entry?.name;
             if (!beamId || !path || !poller?.hasGitRepo()) return;
 
-            const originalUri = vscode.Uri.parse(`beam-git://${beamId}${path}`);
-            const workingUri = vscode.Uri.parse(`beam://${beamId}${path}`);
+            const originalUri = vscode.Uri.from({ scheme: 'beam-git', authority: beamId, path });
+            const workingUri = vscode.Uri.from({ scheme: 'beam', authority: beamId, path });
             const title = `${name ?? path.split('/').pop()} (Working Tree)`;
             await vscode.commands.executeCommand('vscode.diff', originalUri, workingUri, title);
         }),

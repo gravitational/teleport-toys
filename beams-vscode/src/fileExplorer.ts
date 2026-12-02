@@ -51,7 +51,7 @@ export class FileItem extends vscode.TreeItem {
             ? 'beamFolder'
             : (changed ? 'beamFileChanged' : 'beamFile');
 
-        this.resourceUri = vscode.Uri.parse(`beam://${entry.beamId}${entry.path}`);
+        this.resourceUri = vscode.Uri.from({ scheme: 'beam', authority: entry.beamId, path: entry.path });
 
         if (!entry.isDirectory) {
             this.command = {
@@ -231,7 +231,7 @@ export class BeamFileExplorer implements vscode.TreeDataProvider<FileTreeItem>, 
                 for (const uri of localUris) {
                     const name = path.basename(uri.fsPath);
                     progress.report({ message: name });
-                    const destUri = vscode.Uri.parse(`beam://${beamId}${dir}${name}`);
+                    const destUri = vscode.Uri.from({ scheme: 'beam', authority: beamId, path: `${dir}${name}` });
                     try {
                         if (await copyAskingToReplace(uri, destUri, `${dir}${name}`)) {
                             uploaded++;
