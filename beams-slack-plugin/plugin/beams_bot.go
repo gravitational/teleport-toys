@@ -537,9 +537,8 @@ func removeTargets(text string, beams []map[string]any, threadBeam string) (name
 			allWord = true
 		case lower == "the" || lower == "my" || lower == "of" || lower == "and" || lower == "both" || lower == "please" || lower == "":
 		default:
-			if len(names) == 0 {
-				return nil, false
-			}
+			// Any other word, even after a beam name ("delete curious-shield cache"), means the request is about something else.
+			return nil, false
 		}
 	}
 	// "delete all my beams" deletes every beam the user owns.

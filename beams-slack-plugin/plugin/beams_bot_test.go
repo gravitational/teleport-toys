@@ -450,6 +450,7 @@ func TestRemoveTargets(t *testing.T) {
 		{text: "delete the beam logs", thread: "mint-arc"},
 		{text: "remove the beam header", thread: "mint-arc"},
 		{text: "delete beam cache", thread: "mint-arc"},
+		{text: "delete curious-shield cache"},
 		{text: "delete my beam", thread: "mint-arc", names: []string{"mint-arc"}, ok: true},
 		{text: "get rid of it", thread: "mint-arc", names: []string{"mint-arc"}, ok: true},
 		{text: "delete my beams", ok: true},
