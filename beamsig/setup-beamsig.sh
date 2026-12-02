@@ -179,6 +179,8 @@ else
     # from an older copy cannot survive and be picked up.
     remove_dir "$DIR" is_install || exit 1
     mkdir -p "$DIR"
+    # Ours from here on, so the next run can replace a failed or wrong unpack.
+    touch "$DIR/.beamsig-install"
     tar -xzf "$TARBALL" -C "$DIR"
     STAGED_TARBALL="$TARBALL"
 fi
