@@ -204,6 +204,21 @@ def test_a_cached_ca_is_used_with_ca(capsys, tmp_path, mint):
     assert json.loads(out)["cluster_trust"] == "discovered"
 
 
+def test_a_cached_ca_still_refuses_a_false_claim_with_ca(capsys, tmp_path, mint):
+    """--ca skips the cache, but a cert claiming a cached cluster must be signed by its CA."""
+    from beamsig import discover
+    import base64, os
+    os.makedirs(discover.cache_dir())
+    for path, label in ((os.path.join(discover.cache_dir(), f"{CLUSTER}.ca"), "cached CA"),
+                        (tmp_path / "other.ca", "other CA")):
+        with open(path, "w") as f:
+            f.write("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+                mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+    rc, _, err = run(capsys, *verify_args(ca=str(tmp_path / "other.ca")))
+    assert rc == 2
+    assert "not signed by the cached CA" in err
+
+
 def test_a_store_pin_wins_over_ca(capsys, tmp_path, monkeypatch, mint):
     """--ca replaces the anchors, but a cluster pinned in the store is never discovered."""
     from beamsig import discover

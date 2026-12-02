@@ -509,7 +509,7 @@ def _explain_unknown_tenant(sig, payload, argv):
         new = disc_mod.discover(
             e.cluster_claimed,
             patterns=disc_mod.allow_patterns(),
-            offline=disc_mod.is_offline(),
+            offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
             known=trust_anchors() + store_pins())   # a pin wins under BEAMSIG_CA too
     except disc_mod.PinConflict as why:
         print(c("31", "FALSE CLUSTER CLAIM: the signature is intact, but the "

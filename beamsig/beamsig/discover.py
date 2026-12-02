@@ -148,8 +148,16 @@ def fetch_ca(cluster: str, timeout: float = 10.0) -> bytes:
                                f"{getattr(e, 'reason', e)}")
 
 
+def _conflict(cluster, a):
+    return PinConflict(
+        f"the certificate claims cluster {cluster!r}, but it is not "
+        f"signed by the {'cached' if a.discovered else 'pinned'} CA for "
+        f"that cluster ({a.fingerprint}). If the cluster rotated its CA, "
+        "confirm the new one out of band and re-pin it")
+
+
 def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
-             offline: bool = False, cache=None, known=()) -> list:
+             offline: bool = False, cache=None, known=(), ca_fp="") -> list:
     """Fetch, cache and return the trust anchors for `cluster`.
 
     `known` is the anchors already in use. If any of them is labelled with
@@ -157,17 +165,14 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
     for the cluster is returned as it is, never replaced.
 
     Raises DiscoveryRefused with a usable explanation on any refusal, and
-    PinConflict when `known` holds a CA for the cluster.
+    PinConflict when `known` holds a CA for the cluster, or when `ca_fp` (the
+    CA that signed the certificate) is not among the CAs found for it.
     """
     c = (cluster or "").strip().lower()
     cache = cache or cache_dir()
     for a in known:
         if a.cluster and a.cluster.lower() == c:
-            raise PinConflict(
-                f"the certificate claims cluster {cluster!r}, but it is not "
-                f"signed by the {'cached' if a.discovered else 'pinned'} CA for "
-                f"that cluster ({a.fingerprint}). If the cluster rotated its CA, "
-                "confirm the new one out of band and re-pin it")
+            raise _conflict(cluster, a)
     if not valid_cluster(cluster):
         raise DiscoveryRefused(
             f"the certificate names {cluster!r} as its cluster, which is not a "
@@ -177,7 +182,10 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
         # The caller did not load the cache (--ca). Use what is there; the
         # retry then passes or fails on its own.
         with open(cached) as f:
-            return parse_anchors(f.read(), cached, c, discovered=True)
+            anchors = parse_anchors(f.read(), cached, c, discovered=True)
+        if anchors and ca_fp and ca_fp not in {a.fingerprint for a in anchors}:
+            raise _conflict(cluster, anchors[0])
+        return anchors
     if offline:
         raise DiscoveryRefused(
             f"offline: cluster {cluster!r} is not pinned locally. Pin it with "
@@ -216,6 +224,8 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
     except Exception:
         pass        # never fail a verification because a convenience file did
 
+    if ca_fp and ca_fp not in {a.fingerprint for a in anchors}:
+        raise _conflict(cluster, anchors[0])
     return anchors
 
 

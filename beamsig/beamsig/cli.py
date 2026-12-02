@@ -121,7 +121,7 @@ def _verify_with_discovery(a, fn):
         # store pins included when --ca replaced them as anchors.
         try:
             new = disc_mod.discover(e.cluster_claimed, patterns=patterns,
-                                    offline=offline,
+                                    offline=offline, ca_fp=e.ca_fp,
                                     known=anchors + _store_pins(a))
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)

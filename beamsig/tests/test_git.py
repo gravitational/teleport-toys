@@ -40,13 +40,13 @@ def repo(tmp_path, mint, monkeypatch):
     git("config", "gpg.ssh.allowedSignersFile", str(tmp_path / "allowed_signers"))
     tree = git("write-tree").stdout.decode().strip()
 
-    def commit_at(when, tz="+0000"):
+    def commit_at(when, tz="+0000", ca="user CA"):
         payload = (f"tree {tree}\n"
                    f"author beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
                    f"committer beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
                    "\na beam did this\n").encode()
         key = mint.seeded_key("beam key")
-        cert = mint.beam_certificate(mint.seeded_key("user CA"), key)
+        cert = mint.beam_certificate(mint.seeded_key(ca), key)
         sig = mint.sshsig_over(key, cert, payload, "git")
         head, body = payload.split(b"\n\n", 1)
         obj = head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
@@ -75,6 +75,21 @@ def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
     sha = repo.commit_at(when, tz)
     out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": "America/New_York"})
     assert out.stdout.decode().strip() == f"G beam-{BEAM_ID}@{CLUSTER}"
+
+
+@pytest.mark.parametrize("where", ["discovered"])
+def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
+    """BEAMSIG_CA names another tenant's CA; ours for CLUSTER is in `where`,
+    and a rogue CA signs a cert claiming CLUSTER."""
+    import base64
+    (tmp_path / "config" / where).mkdir(parents=True)
+    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / where / f"{CLUSTER}.ca")
+    other = tmp_path / "other.beams.run.ca"
+    other.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+        mint.pubkey_blob(mint.seeded_key("other CA"))).decode() + "\n")
+    sha = repo.commit_at(INSIDE, ca="rogue CA")
+    out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": str(other)})
+    assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
 
 
 def test_commit_outside_the_window_is_bad(repo):
