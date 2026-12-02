@@ -269,7 +269,7 @@ def _finish_attestation(a, att, stmt):
                                 f"expected {want}, got {got}")
     if problems:
         for p_ in problems:
-            print(f"BEAMSIG VERIFY FAILED: {p_}", file=sys.stderr)
+            print(f"BEAMSIG VERIFY FAILED: {vmod.printable(p_)}", file=sys.stderr)
         return 2
 
     _emit(att, a.json)
@@ -278,14 +278,14 @@ def _finish_attestation(a, att, stmt):
         print("  -- subjects (digests verified against disk: "
               f"{'yes' if a.subject_dir else 'NO, --subject-dir not given'}) --")
         for subj in stmt.get("subject", []):
-            print(f"  {subj['digest']['sha256']}  {subj['name']}")
+            print("  " + vmod.printable(f"{subj['digest']['sha256']}  {subj['name']}"))
         sr = (stmt.get("predicate") or {}).get("selfReported") or {}
         print()
         print("  -- self-reported, NOT PROVEN by the certificate --")
         print(f"  beam alias           : {sr.get('beamAlias')!r}  <-- unverifiable")
         print(f"  signedAt             : {sr.get('signedAt')!r}  <-- unverifiable")
         if sr.get("beamId") and sr["beamId"] != att.beam_id:
-            print(f"  ! selfReported beamId {sr['beamId']} != "
+            print(f"  ! selfReported beamId {vmod.printable(str(sr['beamId']))} != "
                   f"certificate beam id {att.beam_id}")
     return 0
 
@@ -294,9 +294,9 @@ def cmd_inspect(a):
     sig = open(a.signature, "rb").read()
     s = sshsig.parse(sig)
     print(f"version        : {s.version}")
-    print(f"namespace      : {s.namespace}")
-    print(f"hash algorithm : {s.hash_algorithm}")
-    print(f"publickey type : {s.publickey_type}")
+    print(f"namespace      : {vmod.printable(s.namespace)}")
+    print(f"hash algorithm : {vmod.printable(s.hash_algorithm)}")
+    print(f"publickey type : {vmod.printable(s.publickey_type)}")
     print(f"is certificate : {s.is_certificate}")
     if s.is_certificate:
         from . import sshcert

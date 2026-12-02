@@ -267,6 +267,18 @@ def test_certificate_strings_are_made_printable(mint):
     assert "\x1b" not in verify.render(att) and "\n" not in att.owner
 
 
+def test_role_names_are_made_printable(mint):
+    """JSON decoding turns `\\u001b` into a real ESC after the cert-level escape."""
+    key, ca = mint.seeded_key("evil beam key"), mint.seeded_key("evil CA")
+    exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
+            "teleport-roles": '{"roles":["a\\nGood \\"git\\"","\\u001b[8m",1]}'}
+    cert = mint.certificate(ca, key, "x", exts, INSIDE - 60, INSIDE + 60, b"r")
+    att = verify.verify_sshsig(mint.sshsig_over(key, cert, MSG, "git"), MSG,
+                               [verify.TrustAnchor(blob=mint.pubkey_blob(ca), cluster="c.example")],
+                               claimed_time=INSIDE)
+    assert att.roles == ['a\\x0aGood "git"', "\\x1b[8m", "1"]
+
+
 def test_cluster_policy_needs_a_labelled_anchor(anchors):
     with pytest.raises(verify.VerifyError, match="no cluster label"):
         check([anchors[0].blob], expect_cluster=CLUSTER)

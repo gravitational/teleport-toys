@@ -369,7 +369,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             f"namespace mismatch: signature is for {s.namespace!r}, "
             f"expected {namespace!r}")
     if s.hash_algorithm not in sshsig.HASHES:
-        raise VerifyError(f"unsupported hash algorithm {s.hash_algorithm}")
+        raise VerifyError(f"unsupported hash algorithm {s.hash_algorithm!r}")
 
     # ---- 2. the signature MUST carry a certificate, else there is no identity
     if not s.is_certificate:
@@ -510,7 +510,8 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
     if roles_raw:
         import json
         try:
-            att.roles = json.loads(roles_raw).get("roles", [])
+            # Decoding JSON can turn `\u001b` back into a real ESC, so escape again.
+            att.roles = [printable(str(r)) for r in json.loads(roles_raw).get("roles", [])]
         except Exception:
             att.warnings.append(f"could not parse teleport-roles: {roles_raw!r}")
 
