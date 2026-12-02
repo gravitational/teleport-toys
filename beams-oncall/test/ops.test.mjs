@@ -107,11 +107,28 @@ test("a reviewer can list and review requests without permission to list beams",
 
 test("an unavailable beam listing never reports a cached executor as gone", async (t) => {
   fixture(t, { humanRequests: [], beamListDenied: true });
-  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid });
   const [request] = await listCRs();
   assert.equal(request.visibility, "snapshot");
   assert.equal(request.state, "EXECUTOR_UNAVAILABLE");
   await assert.rejects(teardown(id, () => {}), /access denied/);
+});
+
+test("an owner whose request is visible gets an error, not a partial list, when beams cannot be listed", async (t) => {
+  fixture(t, { beamListDenied: true });
+  await assert.rejects(listCRs(), /access denied/, "hiding the owner's request would let s file it twice");
+});
+
+test("an owner with a cached plan gets an error, not a partial list, when beams cannot be listed", async (t) => {
+  fixture(t, { humanRequests: [], beamListDenied: true });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  await assert.rejects(listCRs(), /access denied/);
+});
+
+test("a reviewer sharing the submitter's laptop cache still lists requests without beam access", async (t) => {
+  fixture(t, { user: "reviewer@example.com", beamListDenied: true });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  assert.equal((await listCRs()).find(request => request.id === id)?.visibility, "reviewable");
 });
 
 test("nested executors bind to the human SSH owner even after the parent investigator is removed", async (t) => {

@@ -320,11 +320,12 @@ function cachedRuns(): CRRun[] {
 export type ListedRequest = AccessRequest & { visibility: "owned" | "reviewable" | "snapshot"; planUnavailable?: boolean };
 
 export async function listCRs(): Promise<ListedRequest[]> {
-  const [all, visibleBeams, owner] = await Promise.all([
+  const [all, beamList, owner] = await Promise.all([
     listRequests({ proxy: getProxy(), env: isolatedEnv() }),
-    listBeams().catch(() => undefined),
+    listBeams().catch((error: Error) => error),
     currentUser(),
   ]);
+  const visibleBeams = beamList instanceof Error ? undefined : beamList;
   const beams = visibleBeams ?? [];
   if (!owner) throw new Error("No active Teleport user");
   const candidates = new Set<string>();
@@ -332,6 +333,9 @@ export async function listCRs(): Promise<ListedRequest[]> {
     try { const binding = parseCR(req.reason).executor; if (binding?.owner === owner) candidates.add(binding.uuid); } catch { /* unrelated request */ }
   }
   const cache = cachedRuns();
+  const ownsCachedRun = cache.some((run) => { try { return !run.closedAt && parseCR(run.plan ?? "").executor?.owner === owner; } catch { return false; } });
+  // A reviewer may be unable to list Beams; someone with their own executors to look up must not get a partial list.
+  if (beamList instanceof Error && (candidates.size || ownsCachedRun)) throw beamList;
   for (const run of cache) if (run.beamUuid && !run.closedAt) candidates.add(run.beamUuid);
   const inspected = new Map<string, string>();
   const owned = await Promise.all(beams.filter((beam) => candidates.has(beam.uuid)).map(async (beam) => {
