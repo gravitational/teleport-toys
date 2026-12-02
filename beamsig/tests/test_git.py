@@ -1,4 +1,5 @@
 """git driving bin/git-beamsig-keygen as gpg.ssh.program, end to end."""
+import base64
 import os
 import shutil
 import subprocess
@@ -11,6 +12,13 @@ from conftest import BEAM_ID, CLUSTER, INSIDE, ROOT, fixture_path
 pytestmark = pytest.mark.skipif(
     not (shutil.which("git") and shutil.which("ssh-keygen")),
     reason="needs git and ssh-keygen")
+
+
+def write_ca(path, mint, label):
+    """A CA line with no cluster label in it."""
+    path.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+        mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+    return path
 
 
 @pytest.fixture
@@ -81,15 +89,19 @@ def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
 def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
     """BEAMSIG_CA names another tenant's CA; ours for CLUSTER is in `where`,
     and a rogue CA signs a cert claiming CLUSTER."""
-    import base64
     (tmp_path / "config" / where).mkdir(parents=True)
     shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / where / f"{CLUSTER}.ca")
-    other = tmp_path / "other.beams.run.ca"
-    other.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-        mint.pubkey_blob(mint.seeded_key("other CA"))).decode() + "\n")
+    other = write_ca(tmp_path / "other.beams.run.ca", mint, "other CA")
     sha = repo.commit_at(INSIDE, ca="rogue CA")
     out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": str(other)})
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
+
+
+def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):
+    """With no label on the CA, the only cluster name is the certificate's claim."""
+    ca = write_ca(tmp_path / "ca.pub", mint, "user CA")
+    out = repo("log", "-1", "--format=%G? %GS", repo.commit_at(INSIDE), extra={"BEAMSIG_CA": str(ca)})
+    assert out.stdout.decode().strip() == f"G beam-{BEAM_ID}@?"
 
 
 def test_commit_outside_the_window_is_bad(repo):

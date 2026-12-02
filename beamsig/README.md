@@ -77,7 +77,8 @@ G beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34@example.beams.run
 The lines under `Good` are the delegation chain, as `tsh status` shows it:
 the cluster that issued the certificate, the person the Beam acts for, and
 the Beam itself, which is the signer. `%GS` names the cluster whose CA
-verified the signature, because a beam UUID is unique only inside its tenant.
+verified the signature, because a beam UUID is unique only inside its tenant,
+or `?` when that CA carries no cluster label.
 
 Every repository on the Beam now signs as the Beam. Remove it with
 `./main.sh my-beam --uninstall`. Other options: `--no-autosign` (don't sign by

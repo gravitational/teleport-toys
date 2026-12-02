@@ -297,11 +297,12 @@ def do_verify(argv):
     # so putting the beam name there is what makes %GS report the beam and
     # %G? report G. The cluster whose CA verified it goes there too: a beam
     # UUID is only unique within its tenant, so another tenant can mint one
-    # with ours. Anything after the first line is free-form and is shown
-    # verbatim by `git log --show-signature`.
+    # with ours. `?` when that CA has no cluster label, as the certificate's
+    # own claim proves nothing. Anything after the first line is free-form
+    # and is shown verbatim by `git log --show-signature`.
     keytype = "ECDSA-CERT" if att.sig_algorithm.startswith("ecdsa") else "CERT"
     print(f'Good "git" signature for beam-{att.beam_id}@'
-          f'{vmod.printable(att.cluster) or "?"} '
+          f'{vmod.printable(att.cluster) if att.cluster_pinned else "?"} '
           f'with {keytype} key {att.signing_key_fp}')
     # The delegation chain first, root first, so the cluster is as prominent
     # as the "Good" line: a beam of another tenant verifies just as well.
