@@ -98,15 +98,10 @@
           existing = (await chrome.storage.local.get(key))[key];
         } catch (e) { /* no storage: nothing is pinned */ }
         if (existing) {
-          // Already pinned and it did not verify this certificate, so the
-          // cluster's CA changed (rotation) or something is wrong. Never
-          // silently overwrite a pin.
-          throw new DiscoveryRefused(
-            `a pin for ${cluster} already exists but did not verify this ` +
-              "certificate. The cluster's user CA may have been rotated; confirm " +
-              "the new fingerprint out of band, then forget the discovered CA in " +
-              "the extension options"
-          );
+          // Pinned by another tab after this one loaded its CAs. Use that pin
+          // (never fetch over it), and reload the known set to include it.
+          casPromise = null;
+          return verify.loadPinnedCAs(ns.discover.parseExport(existing.text, cluster));
         }
         const text = await askBackground(cluster);
         const entries = ns.discover.parseExport(text, cluster);

@@ -212,6 +212,20 @@ console.log("\na forgery claiming a cluster whose CA we already hold");
   const row = `<ul><li><a href="/o/r/commit/${SHAS.forged}">forged</a></li></ul>`;
   p = await page(`https://github.com/o/r/commits/main`, row, { pinNone: true, store: { ...pin } });
   ok("...and gets a fail badge in commit lists", p.d.querySelectorAll(".beamsig-badge-bad").length === 1);
+
+  // Two tabs share storage: this tab loaded its CAs, then another tab pinned.
+  const shared = {};
+  p = await page(`https://github.com/o/r/commit/${SHAS.bare}`, HEADER, { pinNone: true, exportFor: () => FIXTURE_CA, store: shared });
+  Object.assign(shared, pin);
+  const go = async (sha) => {
+    p.w.history.pushState({}, "", `/o/r/commit/${sha}`);
+    p.d.body.insertAdjacentHTML("beforeend", HEADER);
+    await sleep(700);
+  };
+  await go(SHAS.forged);
+  ok("pinned by another tab after this one loaded: still a red failure", T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p));
+  await go(SHAS.good);
+  ok("...and the real commit verifies against that pin", T(p).includes("Signed by beam") && T(p).includes("discovered from"), T(p).slice(0, 120));
 }
 
 console.log("\nuser-added CAs from the options page");
