@@ -59,5 +59,8 @@ def admin_reset(confirm, _caller="unknown"):
     from .registry import ToolError
     if not confirm:
         raise ToolError("confirm must be true")
-    safety.reset(by=_caller)
+    err = safety.reset(by=_caller)
+    if err:
+        raise ToolError(f"E-stop reset on this node, but the saved latch could not be removed, so a restart will latch "
+                        f"it again: {err}")
     return {"estopped": False}

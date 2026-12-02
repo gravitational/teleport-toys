@@ -72,9 +72,9 @@ def _run_stop_hooks():
 
 
 def _save():
-    """Make the saved latch match the one in memory. If that fails the latch in memory still holds."""
+    """Make the saved latch match the one in memory. Returns an error text, or "" (the latch in memory holds anyway)."""
     if not ESTOP_FILE:
-        return
+        return ""
     with _file_lock:
         s = state()
         try:
@@ -88,6 +88,8 @@ def _save():
         except OSError as e:
             log.error("could not update the e-stop file %s (latched=%s), a restart reads the old one: %s",
                       ESTOP_FILE, s["estopped"], e)
+            return str(e)
+    return ""
 
 
 def trip(reason, source="local", broadcast=True):
@@ -105,10 +107,12 @@ def trip(reason, source="local", broadcast=True):
 
 
 def reset(by):
+    """Returns an error text if the saved latch could not be removed (a restart would latch again), or ""."""
     with _lock:
         _state.update(estopped=False, reason=None, since=None, source=None)
-    _save()
+    err = _save()
     log.warning("E-STOP reset by %s", by)
+    return err
 
 
 def state():

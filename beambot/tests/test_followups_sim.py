@@ -545,3 +545,18 @@ def test_a_bad_estop_file_never_lets_the_node_move(node, tmp_path):
     assert not call(n.port, "safety_stop", {"reason": "test"})["isError"]
     res = call(n.port, "act_turn", TURN)
     assert res["isError"] and "E-STOP is latched" in text(res), res
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only folder")
+def test_a_reset_that_cannot_remove_the_saved_latch_says_so(node, tmp_path):
+    """The reset used to answer OK and only log the failed delete; the next restart latched the node again."""
+    state = tmp_path / "state"
+    state.mkdir()
+    n = ready(node(STATE_DIRECTORY=state))
+    assert not call(n.port, "safety_stop", {"reason": "test"})["isError"]
+    state.chmod(0o555)                                  # read-only: the saved latch can't be removed
+    try:
+        res = call(n.port, "admin_reset_estop", {"confirm": True})
+    finally:
+        state.chmod(0o755)
+    assert res["isError"] and "restart will latch" in text(res), res
