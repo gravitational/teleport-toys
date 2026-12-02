@@ -497,7 +497,7 @@ export function registerCommands(
                 if (config.inspect<boolean>('enableRemoteCommand') && !config.get<boolean>('enableRemoteCommand')) {
                     await config.update('enableRemoteCommand', true, vscode.ConfigurationTarget.Global);
                 }
-                const remoteUri = vscode.Uri.parse(`vscode-remote://ssh-remote+${host}${folder}`);
+                const remoteUri = vscode.Uri.from({ scheme: 'vscode-remote', authority: `ssh-remote+${host}`, path: folder });
                 await vscode.commands.executeCommand('vscode.openFolder', remoteUri, { forceNewWindow: true });
             } catch (err: unknown) {
                 reportTshError(err, { beamId: item.beam.id, action: 'connect', refresh: () => provider.refresh() });
