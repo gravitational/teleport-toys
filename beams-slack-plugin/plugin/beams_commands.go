@@ -478,13 +478,16 @@ func (s beamsSession) codexForBot(ctx context.Context, name, session, prompt str
 	// Not through target: it truncates, and the answer is the last event.
 	out, err := s.userTSH(ctx, "beams", "exec", name, shellQuoteJoin(append(command, prompt))+" < /dev/null")
 	if err != nil {
-		return "", "", trace.Wrap(err)
+		// A failed run's JSON events are in the error.
+		out = trace.UserMessage(err)
 	}
-	var reply string
+	var reply, failure string
 	for _, line := range strings.Split(out, "\n") {
 		var event struct {
-			Type     string `json:"type"`
-			ThreadID string `json:"thread_id"`
+			Type     string                   `json:"type"`
+			ThreadID string                   `json:"thread_id"`
+			Message  string                   `json:"message"`
+			Error    struct{ Message string } `json:"error"`
 			Item     struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
@@ -498,7 +501,17 @@ func (s beamsSession) codexForBot(ctx context.Context, name, session, prompt str
 			session = event.ThreadID
 		case event.Type == "item.completed" && event.Item.Type == "agent_message":
 			reply = event.Item.Text
+		case event.Type == "error":
+			failure = event.Message
+		case event.Type == "turn.failed":
+			failure = event.Error.Message
 		}
+	}
+	if err != nil {
+		if failure != "" {
+			err = trace.Errorf("Codex failed: %s", failure)
+		}
+		return "", "", trace.Wrap(err)
 	}
 	return reply, session, nil
 }

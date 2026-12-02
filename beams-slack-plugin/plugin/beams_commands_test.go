@@ -329,4 +329,14 @@ exit 1
 	require.Contains(t, trace.UserMessage(err), "Process exited with status 1")
 
 	require.Equal(t, "…"+strings.Repeat("b", maxFailureOutput-1)+"c", outputTail(strings.Repeat("a", 50)+strings.Repeat("b", maxFailureOutput-1)+"c\n"))
+
+	// A failed Codex run reports Codex's last error, not its JSON events.
+	script = `#!/bin/sh
+printf '%s\n' '{"type":"thread.started","thread_id":"t1"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"turn.failed","error":{"message":"stream disconnected"}}'
+exit 1
+`
+	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	s.delegation, s.runner.MintIdentity = testSessionID, fakeMint
+	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
+	require.Equal(t, "Codex failed: stream disconnected", trace.UserMessage(err))
 }
