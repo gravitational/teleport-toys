@@ -45,7 +45,7 @@ One click in the web app (`app.py`):
 ## Requirements
 
 - Python 3 and Flask
-- For real runs: `tsh` **18.11.10 or newer**, and a Teleport cluster with Beams and Phases enabled. Claude runs inside each Beam using Beams' built-in inference, so no API key is needed.
+- For real runs: `tsh` **18.11.10 or newer**, and a Teleport cluster with Beams and Phases enabled. Claude runs inside each Beam using Beams' built-in inference, so no API key is needed. The Beam's Claude Code must support `--restricted` (check with `claude --help` inside a Beam; 2.1.325 does). An older one makes every run stop with "Claude failed inside the beam (exit 1)".
 
   Check with `tsh version`. If your cluster automatically switches you to an older version (the output says "Re-executed from version"), put `TELEPORT_TOOLS_VERSION=18.11.10` in front of each `tsh` and app command below. If you see `unknown long flag '--roles'` or `'--phase'`, your `tsh` is too old.
 

@@ -111,7 +111,7 @@ Context an experienced HR business partner would add before recommending action:
 - **Pay compression (C3):** frame it as a fairness question for tenured staff, and recommend reviewing offer guidelines before correcting individual pay.
 - **Rating skew (P1):** a high skew can be real (a strong team) or inflation. Recommend calibration, not a forced distribution.
 
-The agent writes results as a structured file. A fixed template renders it as the dashboard, so the agent never writes free text straight onto the page.
+The agent returns its results as JSON. A fixed template renders it as the dashboard, so the agent never writes free text straight onto the page.
 
 ---
 
