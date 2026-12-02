@@ -5,7 +5,6 @@ from beamsig import discover
 
 @pytest.mark.parametrize("host", [
     "brisk-otter.beams.run", "example.beams.run", "a.b.beams.run",
-    # staging tenants are allowed whenever discovery is on
     "brisk-otter.beams.sh",
 ])
 def test_allowed_by_default(host):
@@ -25,7 +24,6 @@ def test_refused_by_default(host):
 def test_explicit_patterns_replace_the_default():
     assert discover.allowed("ci.corp.example", ["*.corp.example"])
     assert not discover.allowed("brisk-otter.beams.run", ["*.corp.example"])
-    # ...staging tenants included
     assert not discover.allowed("brisk-otter.beams.sh", ["*.corp.example"])
     assert not discover.allowed("brisk-otter.beams.sh", discover.allow_patterns(["*.beams.run"]))
     assert discover.allowed("brisk-otter.beams.sh", discover.allow_patterns(["*.beams.sh"]))
@@ -43,8 +41,8 @@ def test_env_patterns(monkeypatch):
         "a.example", "*.corp.example", "x.example"]
 
 
-def test_default_patterns_do_not_advertise_staging():
-    assert discover.allow_patterns() == ["*.beams.run"]
+def test_default_patterns_show_every_trusted_domain():
+    assert discover.allow_patterns() == ["*.beams.run", "*.beams.sh"]
 
 
 def test_offline_refuses_before_any_fetch(monkeypatch):

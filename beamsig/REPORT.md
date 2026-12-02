@@ -807,7 +807,7 @@ Prototype implemented and exercised in this report; `bin/beamsig` with `sign`, `
  └─────────────────────────────────────────────────────────────┘
 ```
 
-A **store of cluster-labelled pins**, not a single anchor: teams do not all share one Beams tenant. Pin **by value** and publish alongside the artifacts; `--ca <url>` is a convenience for live use only and should refuse to run in strict mode. The authoritative cluster is the one bound to the pin that verified the certificate, never the one the certificate claims (Experiment 8). `beamsig trust <cluster>` adds a tenant; discovery fetches an unseen tenant's CA over verified HTTPS, bounded to `*.beams.run` by default and widened with `--discover-allow <glob>` (Experiment 9).
+A **store of cluster-labelled pins**, not a single anchor: teams do not all share one Beams tenant. Pin **by value** and publish alongside the artifacts; `--ca <url>` is a convenience for live use only and should refuse to run in strict mode. The authoritative cluster is the one bound to the pin that verified the certificate, never the one the certificate claims (Experiment 8). `beamsig trust <cluster>` adds a tenant; discovery fetches an unseen tenant's CA over verified HTTPS, bounded to `*.beams.run` and `*.beams.sh` by default and widened with `--discover-allow <glob>` (Experiment 9).
 
 Three outcomes, not two:
 

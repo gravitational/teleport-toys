@@ -281,10 +281,10 @@ The JSON carries the same distinction: `cluster` is authoritative,
 name, so beamsig falls back to the claim and warns.
 
 **CA discovery is automatic for Beams tenants.** When a certificate names a
-cluster matching `*.beams.run` that you have no CA for, beamsig fetches
-`https://<cluster>/webapi/auth/export?type=user` over verified HTTPS, so WebPKI
-authenticates the hostname. It caches the result under `discovered/` and
-reports it as discovered. A pin always wins: when a CA is already pinned or
+cluster matching `*.beams.run` or `*.beams.sh` that you have no CA for,
+beamsig fetches `https://<cluster>/webapi/auth/export?type=user` over verified
+HTTPS, so WebPKI authenticates the hostname. It caches the result under
+`discovered/` and reports it as discovered. A pin always wins: when a CA is already pinned or
 cached for the cluster a certificate claims and did not sign it, nothing is
 fetched, and the signature fails as a false cluster claim (exit `2`).
 Discovery also regenerates `allowed_signers`, so `git log` (which goes through
@@ -293,7 +293,7 @@ stock `ssh-keygen`) agrees with `beamsig verify-commit`.
 | Option | Effect |
 |---|---|
 | `--cluster <name>` | require this exact cluster; fail otherwise |
-| `--discover-allow '<glob>'` | replace the `*.beams.run` allowlist (repeatable; `'*'` for any) |
+| `--discover-allow '<glob>'` | replace the `*.beams.run`, `*.beams.sh` allowlist (repeatable; `'*'` for any) |
 | `--offline` / `BEAMSIG_OFFLINE=1` | never fetch; local pins and cache only |
 | `--ca <file\|dir\|https-url\|cluster=file>` | verify against these anchors instead of the store |
 | `beamsig trust <cluster>` | pin a CA deliberately, ahead of time |
@@ -312,7 +312,7 @@ UNTRUSTED TENANT: the signature is intact, but we have no CA for the cluster it 
   claims cluster  other.example.com  (from the certificate; not checked)
   claims beam     5d41402a-bc4b-2a76-b971-9d911017c592  (not checked)
   issuing CA      SHA256:48TyCfGeffUJFJ8EF60O5RtCnnoFQ8oanLMqS3xy/rU
-  cluster 'other.example.com' is outside the discovery allowlist ['*.beams.run']; pin it explicitly with `beamsig trust other.example.com` if you mean to accept it
+  cluster 'other.example.com' is outside the discovery allowlist ['*.beams.run', '*.beams.sh']; pin it explicitly with `beamsig trust other.example.com` if you mean to accept it
 ```
 
 `beamsig verify*` exits `3` for this case.

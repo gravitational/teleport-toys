@@ -4,11 +4,11 @@ Teams do not share one Beams tenant, so a repository routinely holds commits
 from several. Requiring every tenant to be pinned in advance makes the common
 case fail, and makes the failure look like a bad signature.
 
-So discovery is on by default, bounded to `*.beams.run` -- every Beams tenant --
-and refused elsewhere unless the caller widens it with `--discover-allow`. That
-bound matters more than it looks: discovery also rewrites `allowed_signers`, so
-it decides which hosts can cause a local file to change. The browser extension
-uses the same default.
+So discovery is on by default, bounded to `*.beams.run` and `*.beams.sh` --
+every Beams tenant, production and staging -- and refused elsewhere unless the
+caller widens it with `--discover-allow`. That bound matters more than it
+looks: discovery also rewrites `allowed_signers`, so it decides which hosts can
+cause a local file to change. The browser extension uses the same default.
 
 When a certificate names an allowed cluster we have no CA for, we fetch it:
 
@@ -55,19 +55,10 @@ import urllib.request
 
 from .verify import load_trust_anchors, parse_anchors
 
-# Every Beams tenant. Discovery is hands-free inside this, and refused outside
-# it unless the caller widens it. Mirrors DEFAULT_ALLOW in the browser
-# extension's discover.js so the two implementations agree.
-DEFAULT_ALLOW = ("*.beams.run",)
-
-# Staging tenants, allowed along with the default. Kept out of DEFAULT_ALLOW
-# so they are not advertised in help text or error messages; an explicit
-# allowlist replaces both. Mirrors STAGING_ALLOW in discover.js.
-STAGING_ALLOW = ("*.beams.sh",)
-
-
-class _Default(list):
-    """The allowlist used when none was configured (it carries STAGING_ALLOW)."""
+# Every Beams tenant, production and staging. Discovery is hands-free inside
+# this, and refused outside it unless the caller widens it. Mirrors
+# DEFAULT_ALLOW in the browser extension's discover.js so the two agree.
+DEFAULT_ALLOW = ("*.beams.run", "*.beams.sh")
 
 # A bare, lowercase DNS hostname: no scheme, port, path, userinfo, and no IP
 # literal (the final label must start with a letter). Matches the extension's
@@ -103,13 +94,11 @@ def allowed(cluster: str, patterns) -> bool:
     There is deliberately no "empty means everything" case: `allow_patterns()`
     supplies DEFAULT_ALLOW when nothing is configured, and `--discover-allow
     '*'` is how you ask for everything. `--offline` is how you turn discovery
-    off. Staging tenants come along only with the default list.
+    off.
     """
     if not valid_cluster(cluster):
         return False
     pats = [p for p in (patterns or ()) if p.strip()]
-    if isinstance(patterns, _Default):
-        pats += list(STAGING_ALLOW)
     c = cluster.strip().lower()
     return any(fnmatch.fnmatch(c, p.strip().lower()) for p in pats)
 
@@ -231,12 +220,12 @@ def allow_patterns(explicit=None):
     """Patterns from flags and/or $BEAMSIG_DISCOVER_ALLOW, else DEFAULT_ALLOW.
 
     Use `*` to permit any cluster; `--offline` to permit none. Anything given
-    explicitly replaces the default entirely, staging tenants included.
+    explicitly replaces the default entirely.
     """
     pats = list(explicit or [])
     env = os.environ.get("BEAMSIG_DISCOVER_ALLOW", "")
     pats += [p.strip() for p in env.split(",") if p.strip()]
-    return pats or _Default(DEFAULT_ALLOW)
+    return pats or list(DEFAULT_ALLOW)
 
 
 def is_offline(explicit=False) -> bool:
