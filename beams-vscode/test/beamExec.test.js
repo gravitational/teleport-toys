@@ -193,6 +193,28 @@ test('container sync removes a file the beam deleted while VS Code was closed, k
     }
 });
 
+test('container sync fills the workspace again after delete and replicate in one window', async () => {
+    const dir = tmp();
+    const originalHome = process.env.HOME;
+    process.env.HOME = path.join(dir, 'home');
+    try {
+        beamCwd = dir;
+        const repo = path.join(dir, 'repo');
+        mk(repo, 'a.txt');
+        execSync('git init -q', { cwd: repo });
+        lc.createLocalContainerRecord('b1', repo, 'manual');
+        const engine = new ContainerSyncEngine();
+        await engine.syncNow('b1', repo);
+        lc.deleteLocalContainerRecord('b1');
+        lc.createLocalContainerRecord('b1', repo, 'manual');
+        await engine.syncNow('b1', repo);
+        assert.deepEqual(fs.readdirSync(lc.getWorkspaceDir('b1')), ['a.txt']);
+    } finally {
+        process.env.HOME = originalHome;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('container sync keeps local edits across a restart and a delete on the beam', async () => {
     const dir = tmp();
     const originalHome = process.env.HOME;

@@ -16,6 +16,7 @@ const exec = promisify(execFile);
 const MAX_INLINE_ARCHIVE_BYTES = 30 * 1024 * 1024;
 
 interface BeamSyncState {
+    createdAt?: string;
     remoteMtimes: Map<string, number>;
     writtenLocalMtimes: Map<string, number>;
     busy: boolean;
@@ -77,10 +78,12 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
     }
 
     private getState(beamId: string): BeamSyncState {
+        const record = getLocalContainerRecord(beamId);
         let st = this.state.get(beamId);
-        if (!st) {
-            const written = getLocalContainerRecord(beamId)?.writtenLocalMtimes ?? {};
-            st = { remoteMtimes: new Map(), writtenLocalMtimes: new Map(Object.entries(written)), busy: false, lastRunAt: 0 };
+        // A container deleted and replicated again is a new record with an empty workspace: start over.
+        if (!st || st.createdAt !== record?.createdAt) {
+            const written = record?.writtenLocalMtimes ?? {};
+            st = { createdAt: record?.createdAt, remoteMtimes: new Map(), writtenLocalMtimes: new Map(Object.entries(written)), busy: false, lastRunAt: 0 };
             this.state.set(beamId, st);
         }
         return st;
