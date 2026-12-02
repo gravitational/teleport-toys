@@ -15,6 +15,10 @@ const exec = promisify(execFile);
 // (~33%) — fall back to the scp-based transport instead.
 const MAX_INLINE_ARCHIVE_BYTES = 30 * 1024 * 1024;
 
+// The beam gets each command as one `bash -c` argument, and Linux caps one argument at 128 KiB.
+// shortcut: one round trip per ~100 KB of paths (a 100k-file first sync is ~100 calls), pass the list on stdin if execOnBeam gains it.
+const MAX_COMMAND_PATH_BYTES = 100 * 1024;
+
 interface BeamSyncState {
     createdAt?: string;
     remoteMtimes: Map<string, number>;
@@ -29,6 +33,26 @@ function hashString(s: string): number {
         h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
     }
     return h;
+}
+
+// Shell-quoted paths, joined into groups that each fit in one beam command.
+function quotedPathChunks(paths: string[]): string[] {
+    const chunks: string[] = [];
+    let chunk: string[] = [];
+    let bytes = 0;
+    for (const p of paths) {
+        const quoted = shellSingleQuote(p);
+        const size = Buffer.byteLength(quoted) + 1;
+        if (chunk.length > 0 && bytes + size > MAX_COMMAND_PATH_BYTES) {
+            chunks.push(chunk.join(' '));
+            chunk = [];
+            bytes = 0;
+        }
+        chunk.push(quoted);
+        bytes += size;
+    }
+    if (chunk.length > 0) chunks.push(chunk.join(' '));
+    return chunks;
 }
 
 // The developer edited a synced file inside the container if its mtime moved since our last write.
@@ -144,10 +168,13 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
                 return;
             }
 
-            // 2. Stat-diff (one round trip, batched — mirrors polling.ts's pollFileStats idiom).
-            const statOutput = await execOnBeam(beamId, [
-                `cd ${shellSingleQuote(repoRoot)} && stat --printf='%n %Y\\0' ${paths.map(shellSingleQuote).join(' ')} 2>/dev/null || true`,
-            ], 20000);
+            // 2. Stat-diff (batched like polling.ts's pollFileStats, one round trip per command-sized chunk).
+            let statOutput = '';
+            for (const chunk of quotedPathChunks(paths)) {
+                statOutput += await execOnBeam(beamId, [
+                    `cd ${shellSingleQuote(repoRoot)} && stat --printf='%n %Y\\0' ${chunk} 2>/dev/null || true`,
+                ], 20000);
+            }
 
             const changed: string[] = [];
             for (const line of statOutput.split('\0')) {
@@ -188,14 +215,15 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
         force: boolean,
     ): Promise<void> {
         const tmpArchive = path.join(os.tmpdir(), `beam-local-sync-${beamId}-${Date.now()}.tar.gz`);
-        const remoteArchive = `/tmp/beam-local-sync-${Date.now()}.tar.gz`;
+        const remoteTar = `/tmp/beam-local-sync-${Date.now()}.tar`;
+        const remoteArchive = `${remoteTar}.gz`;
         try {
-            // 3. Fetch content for changed files only (one round trip).
-            await execOnBeam(beamId, [
-                `cd ${shellSingleQuote(repoRoot)} && tar -czf ${remoteArchive} ${changed.map(shellSingleQuote).join(' ')}`,
-            ], 60000);
+            // 3. Fetch content for changed files only, appended to one archive a command-sized chunk at a time.
+            for (const chunk of quotedPathChunks(changed)) {
+                await execOnBeam(beamId, [`cd ${shellSingleQuote(repoRoot)} && tar -rf ${remoteTar} ${chunk}`], 60000);
+            }
 
-            const sizeOutput = await execOnBeam(beamId, [`stat --format='%s' ${remoteArchive}`], 10000);
+            const sizeOutput = await execOnBeam(beamId, [`gzip -f ${remoteTar} && stat --format='%s' ${remoteArchive}`], 60000);
             const remoteSize = parseInt(sizeOutput.trim(), 10) || 0;
 
             if (remoteSize > MAX_INLINE_ARCHIVE_BYTES) {

@@ -215,6 +215,26 @@ test('container sync fills the workspace again after delete and replicate in one
     }
 });
 
+test('container sync handles more paths than fit in one command', async () => {
+    const dir = tmp();
+    const originalHome = process.env.HOME;
+    process.env.HOME = path.join(dir, 'home');
+    try {
+        beamCwd = dir;
+        const repo = path.join(dir, 'repo');
+        // ~220 KB of quoted paths, past the 128 KiB a single command argument may hold.
+        const names = Array.from({ length: 4000 }, (_, i) => `file-${String(i).padStart(4, '0')}-${'x'.repeat(40)}.txt`);
+        mk(repo, ...names);
+        execSync('git init -q', { cwd: repo });
+        lc.createLocalContainerRecord('b1', repo, 'manual');
+        await new ContainerSyncEngine().syncNow('b1', repo);
+        assert.equal(fs.readdirSync(lc.getWorkspaceDir('b1')).length, names.length);
+    } finally {
+        process.env.HOME = originalHome;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('container sync keeps local edits across a restart and a delete on the beam', async () => {
     const dir = tmp();
     const originalHome = process.env.HOME;
