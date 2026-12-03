@@ -200,6 +200,15 @@ that run Claude Code.
   on the stream app. That one is a constant in `app.py`, not an environment variable.
 - **Resume waits.** A drive sent just before STOP can still be on its way. Resume answers 409 until robot calls started
   before STOP have finished, and for `RESUME_SETTLE_S` (5 s) after a STOP that found calls in flight. Press it again.
+  It also waits (up to `MCP_STOP_TIMEOUT_S`) for the slower of the last STOP's two routes to reach the robot, and a
+  second press while one Resume is on its way is turned away (409).
+- **A Resume names the STOP it clears.** Just before it sends Resume, the dashboard reads the robot's `halt_gen` and
+  `mono` (its clock) from telemetry and sends them along. The robot refuses the Resume if any STOP reached it after that
+  reading, or if it arrives more than 2 s later (the dashboard gives up at 3 s; 5 s over MCP). So a Resume held up in a
+  tunnel can't clear a later STOP or lift the latch after the page said it failed. If Resume fails, the dashboard also
+  sends STOP again; when that STOP fails too, the page says the robot may have resumed. `POST /resume` without `gen`,
+  or the `resume` tool called without one, clears whatever is latched when it arrives. Update the robot before the
+  dashboard: a dashboard reading a robot without `halt_gen` can't resume it.
 - **A refused drive is an error.** The robot's latch refuses `drive` as a tool error, so the dashboard answers 423 and
   logs it as failed.
 - **STOP also blocks chat and auto-map** while the robot reports `halted`, even when another client pressed the stop.

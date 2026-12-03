@@ -463,7 +463,7 @@ async function resume() {
   let r, j = {};
   try { r = await post('/api/resume'); j = await readJson(r); } catch (e) { j = {error: e.message}; }
   if (r && r.ok) { setHalted(false); add('bot', 'Resumed. BeamBot can move again.'); }
-  else add('bot', `Could not resume: ${j.error || j.detail || (r ? r.status : 'no answer')}. The robot stays stopped.`);
+  else add('bot', `Could not resume: ${j.error || j.detail || (r ? r.status : 'no answer')}.${j.halted ? ' The robot stays stopped.' : ''}`);
 }
 function setHalted(on) { $('resumeBtn').hidden = !on; }
 async function resetMap() { await post('/api/reset', {what:'map'}); }

@@ -8,7 +8,9 @@ One process, two ports on 127.0.0.1, so Teleport can grant them separately:
          /snapshot.jpg  One JPEG frame
          /telemetry    JSON: pose, ultrasonic, grayscale  (for the DATA + OFFICE MAP panels)
          /stop         POST: emergency stop. Stops the motors AND latches: `drive` is refused until /resume
-         /resume       POST: clear the latch (a deliberate act: give this app only to the dashboard's beam)
+         /resume       POST: clear the latch (a deliberate act: give this app only to the dashboard's beam).
+                       {"gen": N, "until": T} names the latch to clear (telemetry's halt_gen): a STOP since then
+                       stays. Past T on the robot's clock (telemetry's mono) it is refused: it was held up on the way
          /release      POST: plain stop that does not latch (drive-pad release, end of an auto-map run)
                        published as the plain HTTP app `picar-stream`. There is deliberately no /mcp here:
                        `mcp.tools` in a Teleport role only filters MCP apps, so anything on this port is
@@ -32,6 +34,7 @@ Run without hardware:  SIMULATE=1 python3 robot_mcp.py
 import asyncio
 import atexit
 import io
+import json
 import math
 import os
 import re
@@ -153,7 +156,9 @@ class Robot:
         self.distance_ok_at = 0.0   # when the ultrasonic last gave a valid (> 0) reading
         self.need_stop = False      # a stop was requested but the hardware call failed: retry every pass
         self.halted = self._load_halt()   # emergency-stop latch: drive is refused until resume()
-        self.halt_gen = 0                 # bumped by every stop and resume, so a late file write can tell it is stale
+        # bumped by every stop and resume, so a late file write or Resume can tell it is stale. Random start: a Resume
+        # that names a count from before a restart never matches after it.
+        self.halt_gen = int.from_bytes(os.urandom(4), "big")
         self.halt_io = threading.Lock()   # serializes the latch FILE only: never taken while holding the robot lock
         # True once the latch file is known to be on disk, so a second STOP doesn't write it again.
         self.halt_saved = bool(self.halted and HALT_FILE and os.path.exists(HALT_FILE))
@@ -471,9 +476,10 @@ class Robot:
             self._stop("released")
         return "stopped"
 
-    def resume(self, gen=None):
-        """gen: the STOP count when the Resume arrived. A STOP pressed after that (while this waited for a thread or
-        for the file) is newer than this Resume and stays."""
+    def resume(self, gen=None, until=None):
+        """gen: the STOP count this Resume clears (the halt_gen the dashboard read, or the count when the Resume
+        arrived). A STOP after that (while the Resume was on its way, or waited for a thread or for the file) stays.
+        until: time.monotonic() after which this Resume is too late (its sender has given up on it)."""
         if gen is None:
             with self.lock:
                 gen = self.halt_gen
@@ -481,6 +487,10 @@ class Robot:
             with self.lock:
                 if self.halt_gen != gen:   # STOP was pressed again while we waited: keep its saved latch
                     raise RuntimeError("still latched: STOP was pressed again, resume once more")
+                # shortcut: checked before the file is cleared, so one that runs out during a stalled unlink still
+                # lands (a STOP sent meanwhile is caught below); check after it too if unlinks prove slow on the Pi.
+                if until is not None and time.monotonic() > until:
+                    raise RuntimeError("still latched: this Resume arrived too late, resume once more")
             failed = self._save_halt(False)
             if not failed:
                 self.halt_saved = False
@@ -534,6 +544,8 @@ class Robot:
                 "camera": {"pan": self.pan, "tilt": self.tilt},
                 "moving": self.speed != 0,
                 "halted": self.halted,
+                "halt_gen": self.halt_gen,        # a Resume names it, so a STOP that reached the robot first stays
+                "mono": time.monotonic(),         # the robot's clock for a Resume's deadline
                 "latch_saved": self.halt_saved,   # the latch is on disk, so it survives a restart
                 "latch_error": self.save_err if self.halted and not self.halt_saved else "",   # why the last save failed
                 "speed": self.speed,
@@ -584,10 +596,12 @@ async def stop() -> str:
 
 
 @mcp.tool()
-async def resume() -> str:
-    """Clear the emergency-stop latch so `drive` works again. Not part of the default `picar-driver` role."""
+async def resume(gen: int | None = None, until: float | None = None) -> str:
+    """Clear the emergency-stop latch so `drive` works again. Not part of the default `picar-driver` role.
+    gen: the `halt_gen` from get_telemetry. If given, a STOP that reached the robot after that reading stays.
+    until: a `mono` value from get_telemetry. If given, the latch stays when this arrives later than that."""
     # may wait on the disk: never on the server's only thread. The STOP count is read now, not once a thread is free.
-    return await asyncio.to_thread(robot.resume, robot.halt_gen)
+    return await asyncio.to_thread(robot.resume, robot.halt_gen if gen is None else gen, until)
 
 
 @mcp.tool()
@@ -658,8 +672,19 @@ async def resume_route(request: Request):
             or "application/json" not in request.headers.get("content-type", "")):
         return JSONResponse({"error": "resume must be a JSON POST from the dashboard, not a browser page"},
                             status_code=403)
+    # The dashboard sends the halt_gen and mono it read just before, so a Resume held up on the way can't clear a later
+    # STOP or land after the dashboard gave up. Without them (a POST by hand) it clears whatever is latched on arrival.
     try:
-        return JSONResponse({"result": await asyncio.to_thread(robot.resume, robot.halt_gen), "halted": False})
+        body = json.loads(await request.body() or b"{}")
+        gen, until = body.get("gen", robot.halt_gen), body.get("until")
+    except (ValueError, AttributeError):
+        gen = until = None
+    # a bad value must not count as none: that would clear whatever is latched, whenever it lands
+    if type(gen) is not int or not (until is None or type(until) in (int, float) and math.isfinite(until)):
+        return JSONResponse({"error": "gen and until must be the halt_gen and mono numbers from /telemetry"},
+                            status_code=400)
+    try:
+        return JSONResponse({"result": await asyncio.to_thread(robot.resume, gen, until), "halted": False})
     except RuntimeError as e:
         return JSONResponse({"ok": False, "halted": True, "error": str(e)}, status_code=500)
 

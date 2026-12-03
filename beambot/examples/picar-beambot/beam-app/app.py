@@ -1141,11 +1141,29 @@ async def stop():
     return JSONResponse({"ok": False, "halted": True, "error": text}, status_code=502)
 
 
+STOP_AGAIN = {"ok": False, "halted": True, "error": "STOP was pressed again, resume once more"}
+
+
+async def resume_failed(errors, status=502):
+    """A Resume that failed may still reach the robot later (held up in a tunnel): STOP again, so the robot refuses it.
+    Its deadline refuses it too. Only if this STOP fails and the robot took the Resume in time is it unknown."""
+    ok, _, text = await robot_estop()
+    if not ok:
+        errors.append(f"the STOP sent after it failed too ({text}), so the robot may have resumed")
+    return JSONResponse({"ok": False, "halted": True if ok else None, "error": "; ".join(errors)},
+                        status_code=status)
+
+
+_resume_lock = asyncio.Lock()
+
+
 @app.post("/api/resume")
 async def resume(request: Request):
     """Clear the latch on the robot (stream app, or the MCP `resume` tool if nothing listens at ROBOT_STREAM_URL), then
-    in this app. If the robot can't be reached or refuses, the latch stays: the page keeps showing Resume. Refused while
-    a robot call sent before STOP could still land, and for a JSON POST only from this page (a form or text/plain
+    in this app. The Resume names the STOP it clears (the robot's halt_gen, read just before it is sent) and a deadline on
+    the robot's clock, so the robot refuses it if a STOP reached it first or it was held up on the way. If the robot
+    can't be reached or refuses, the robot is stopped again and the page keeps showing Resume. One at a time; refused
+    while a robot call sent before STOP could still land, and for a JSON POST only from this page (a form or text/plain
     request from another site is refused)."""
     if not from_page(request):
         return JSONResponse({"ok": False, "error": "Resume must be pressed on the dashboard page."}, status_code=403)
@@ -1155,33 +1173,62 @@ async def resume(request: Request):
         return JSONResponse({"ok": False, "halted": True, "retry_after": secs,
                              "error": f"Not yet: a robot call sent before STOP may still be on its way. Try again in {secs} s."},
                             status_code=409, headers={"Retry-After": str(secs)})
+    if _resume_lock.locked():   # a second press would be refused by the robot and STOP it again
+        return JSONResponse({"ok": False, "error": "Resume is already on its way: wait for its answer"},
+                            status_code=409)
+    async with _resume_lock:
+        return await _resume_robot()
+
+
+async def _resume_robot():
     errors, at = [], halt["at"]
+    if _bg:   # the last STOP's slower route is still on its way: once it lands it would count as a newer STOP
+        await asyncio.wait(set(_bg))   # each has its own timeout
     try:
         async with httpx.AsyncClient(timeout=3) as http:
-            r = await http.post(f"{ROBOT_STREAM_URL}/resume", json={})
+            # shortcut: a robot older than this app sends no halt_gen, so Resume fails (safely) until it is updated
+            t = (await http.get(f"{ROBOT_STREAM_URL}/telemetry")).raise_for_status().json()
+            if halt["at"] != at:   # STOP was pressed while we asked: halt_gen may already count it
+                return JSONResponse(STOP_AGAIN, status_code=409)
+            # the robot refuses it after 2 s on its own clock, before this gives up at 3 s
+            r = await http.post(f"{ROBOT_STREAM_URL}/resume", json={"gen": t["halt_gen"], "until": t["mono"] + 2})
         r.raise_for_status()
         via = "stream"
     # Only when nothing listens at ROBOT_STREAM_URL (no stream tunnel). A running `tsh proxy app` accepts the connection
     # even when the robot's stream server is down: that error is handled below, and the robot stays latched.
     except (httpx.ConnectError, httpx.ConnectTimeout) as e:
         errors.append(f"stream app: {why(e)}")
-        body = json.loads((await robot_call("resume", {})).body)
+        tele = {}
+        try:   # each MCP call may take as long as an MCP stop (session setup), and no longer
+            tele = json.loads((await asyncio.wait_for(robot_call("get_telemetry", {}), MCP_STOP_TIMEOUT_S)).body)
+            t = json.loads(tele["result"])
+            gen, until = t["halt_gen"], t["mono"] + MCP_STOP_TIMEOUT_S
+        except (KeyError, TypeError, ValueError, asyncio.TimeoutError) as e2:
+            errors.append(f"MCP get_telemetry: {tele.get('error') or why(e2)}")
+            return JSONResponse({"ok": False, "halted": True, "error": "; ".join(errors)}, status_code=502)
+        if halt["at"] != at:
+            return JSONResponse(STOP_AGAIN, status_code=409)
+        try:
+            body = json.loads((await asyncio.wait_for(robot_call("resume", {"gen": gen, "until": until}),
+                                                      MCP_STOP_TIMEOUT_S)).body)
+        except asyncio.TimeoutError:
+            body = {"error": f"no answer in {MCP_STOP_TIMEOUT_S:g} s"}
         if not body.get("ok"):
             errors.append(f"MCP resume: {body.get('error') or body.get('result')}"
                           " (resuming needs the picar-stream role, or a role that grants the `resume` tool)")
-            return JSONResponse({"ok": False, "halted": True, "error": "; ".join(errors)}, status_code=502)
+            return await resume_failed(errors)
         via = "mcp"
-    except Exception as e:  # noqa: BLE001  refused, or may still be resuming: asking again could clear a newer STOP
-        return JSONResponse({"ok": False, "halted": True, "error": f"stream app: {why(e)}"}, status_code=502)
+    except Exception as e:  # noqa: BLE001  refused, or may still be on its way: asking again could clear a newer STOP
+        return await resume_failed([f"stream app: {why(e)}"])
     if halt["at"] != at:   # STOP was pressed while the robot resumed: that STOP stands
-        await robot_estop()   # the robot may have taken that STOP before this Resume reached it: latch it again
-        return JSONResponse({"ok": False, "halted": True, "error": "STOP was pressed again, resume once more"},
-                            status_code=409)
+        # the robot may have taken that STOP before this Resume reached it: latch it again
+        return await resume_failed([STOP_AGAIN["error"]], status=409)
     halt.update(on=False, at=None, cleared=time.time(), quiet_until=0)
     return {"ok": True, "halted": False, "via": via}
 
 
-EXEMPT_WHEN_HALTED = ("stop", "resume")   # the only robot calls an emergency stop does not block
+# The robot calls an emergency stop does not block. get_telemetry only reads: Resume reads halt_gen with it.
+EXEMPT_WHEN_HALTED = ("stop", "resume", "get_telemetry")
 
 
 async def robot_call(tool, args):
