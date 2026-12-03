@@ -156,7 +156,7 @@ def _conflict(cluster, a):
         "confirm the new one out of band and re-pin it")
 
 
-def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
+def discover(cluster: str, patterns=None, timeout: float = 10.0,
              offline: bool = False, cache=None, known=(), ca_fp="") -> list:
     """Fetch, cache and return the trust anchors for `cluster`.
 

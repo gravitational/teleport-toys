@@ -33,7 +33,6 @@ DELEGATION_EXT = "delegation-session-id@goteleport.com"   # earlier Beams
 BEAM_ID_EXT = "beam-id@goteleport.com"
 DELEGATION_CHAIN_EXT = "delegation@goteleport.com"
 ROLES_EXT = "teleport-roles"
-TRAITS_EXT = "teleport-traits"
 ROUTE_EXT = "teleport-route-to-cluster"
 LOGIN_IP_EXT = "login-ip"
 
@@ -337,11 +336,6 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
     if not anchors and not allow_empty:
         raise VerifyError(f"no SSH CA public keys found in {sources}")
     return anchors
-
-
-def load_ca_blobs(source) -> list:
-    """Backwards-compatible shim: just the key material, no cluster binding."""
-    return [a.blob for a in load_trust_anchors(source)]
 
 
 def fp(blob: bytes) -> str:

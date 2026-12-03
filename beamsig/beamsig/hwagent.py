@@ -21,9 +21,7 @@ from teleport.hardwarekeyagent.v1 import hardwarekeyagent_service_pb2_grpc as pb
 
 from .identity import DEFAULT_AGENT_DIR  # noqa: E402
 
-HASH_NONE = pb.HASH_NONE
 HASH_SHA256 = pb.HASH_SHA256
-HASH_SHA512 = pb.HASH_SHA512
 
 
 class HardwareKeyAgent:
@@ -39,12 +37,8 @@ class HardwareKeyAgent:
             options=[("grpc.ssl_target_name_override", "localhost")])
         self.stub = pbg.HardwareKeyAgentServiceStub(self.channel)
 
-    def ping(self, timeout=10) -> int:
-        return self.stub.Ping(pb.PingRequest(), timeout=timeout).pid
-
     def sign(self, key_ref, digest: bytes, hash_alg=HASH_SHA256,
-             command="beamsig", proxy_host="", username="", cluster_name="",
-             timeout=30) -> bytes:
+             command="beamsig", timeout=30) -> bytes:
         """Return a DER-encoded ECDSA signature over `digest`."""
         req = pb.SignRequest(
             digest=digest,
@@ -58,9 +52,8 @@ class HardwareKeyAgent:
             key_info=pb.KeyInfo(
                 touch_required=key_ref.touch_required,
                 pin_required=key_ref.pin_required,
-                proxy_host=proxy_host or os.environ.get("TELEPORT_CLUSTER", ""),
-                username=username,
-                cluster_name=cluster_name or os.environ.get("TELEPORT_CLUSTER", ""),
+                proxy_host=os.environ.get("TELEPORT_CLUSTER", ""),
+                cluster_name=os.environ.get("TELEPORT_CLUSTER", ""),
             ),
             command=command,
         )

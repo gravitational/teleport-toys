@@ -5,8 +5,6 @@ from dataclasses import dataclass, field
 
 from .wire import Reader, Writer
 
-CERT_TYPE = {1: "user", 2: "host"}
-
 
 @dataclass
 class SSHCert:

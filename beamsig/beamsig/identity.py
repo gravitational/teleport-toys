@@ -23,7 +23,7 @@ import base64
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 DEFAULT_IDENTITY = os.environ.get("TELEPORT_IDENTITY_FILE",
                                   "/var/run/tbot/identity/identity")
@@ -41,7 +41,6 @@ class HardwareKeyRef:
     public_key_der: bytes
     touch_required: bool = False
     pin_required: bool = False
-    pin_cache_ttl: int = 0
 
     @property
     def slot_enum(self) -> int:
@@ -52,14 +51,7 @@ class HardwareKeyRef:
 class Identity:
     path: str
     ssh_cert_line: bytes = b""          # "ecdsa-...-cert-v01@openssh.com AAAA..."
-    known_hosts_ca: list = field(default_factory=list)
     hw_key: HardwareKeyRef = None
-    raw_private_key_pem: bytes = b""    # only set if a real key is present
-
-    @property
-    def ssh_cert_blob(self) -> bytes:
-        parts = self.ssh_cert_line.split()
-        return base64.b64decode(parts[1])
 
 
 def tsh_home() -> str:
@@ -125,25 +117,18 @@ def _parse(text: str, path: str) -> Identity:
     for line in text.splitlines():
         if re.match(r"^(ssh-|ecdsa-|rsa-)\S*-cert-v01@openssh\.com\s+\S+", line):
             ident.ssh_cert_line = line.strip().encode()
-        elif line.startswith("@cert-authority "):
-            ident.known_hosts_ca.append(line.strip())
 
     # -- Private key block
     m = re.search(r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----(.*?)-----END \1-----",
                   text, re.S)
-    if m:
-        label, body = m.group(1), m.group(2)
-        if "PIV" in label:
-            ref = json.loads(base64.b64decode("".join(body.split())))
-            pol = ref.get("policy") or {}
-            ident.hw_key = HardwareKeyRef(
-                serial_number=ref["serial_number"],
-                slot_key=ref["slot_key"],
-                public_key_der=base64.b64decode(ref["public_key"]),
-                touch_required=bool(pol.get("TouchRequired")),
-                pin_required=bool(pol.get("PINRequired")),
-                pin_cache_ttl=int(ref.get("pin_cache_ttl") or 0),
-            )
-        else:
-            ident.raw_private_key_pem = m.group(0).encode()
+    if m and "PIV" in m.group(1):
+        ref = json.loads(base64.b64decode("".join(m.group(2).split())))
+        pol = ref.get("policy") or {}
+        ident.hw_key = HardwareKeyRef(
+            serial_number=ref["serial_number"],
+            slot_key=ref["slot_key"],
+            public_key_der=base64.b64decode(ref["public_key"]),
+            touch_required=bool(pol.get("TouchRequired")),
+            pin_required=bool(pol.get("PINRequired")),
+        )
     return ident
