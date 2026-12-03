@@ -260,15 +260,18 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
   ok("ours discovered, theirs added in options: theirs, with the claim not authoritative",
     p.d.querySelector(".beamsig-head-title")?.textContent === "other.beams.run" && T(p).includes("NOT authoritative"), T(p).slice(0, 120));
 
-  // sig-forged.sig with the claim spelled EXAMPLE.beams.run (make-fixtures.py with that CLUSTER).
-  COMMITS.upper = { signature: readFileSync(join(here, "sig-forged-upper.sig"), "utf8"), payload: MSG, verified: false, reason: "unknown_signature_type" };
-  SHAS.upper = "8".repeat(40);
-  bySha[SHAS.upper] = "upper";
-  for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
-    p = await page(`https://github.com/o/r/commit/${SHAS.upper}`, HEADER, { ...opts, store: { ...opts.store } });
-    ok(`claim in upper case, ours ${name}: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 160));
-    p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS.upper}">upper</a></li></ul>`, { ...opts, store: { ...opts.store } });
-    ok(`claim in upper case, ours ${name}: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
+  // sig-forged.sig with the claim spelled EXAMPLE.beams.run, or example.beams.run.
+  // (make-fixtures.py with that CLUSTER).
+  for (const [spelling, file, sha] of [["in upper case", "sig-forged-upper.sig", "8"], ["with a trailing dot", "sig-forged-dot.sig", "7"]]) {
+    COMMITS[file] = { signature: readFileSync(join(here, file), "utf8"), payload: MSG, verified: false, reason: "unknown_signature_type" };
+    SHAS[file] = sha.repeat(40);
+    bySha[SHAS[file]] = file;
+    for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
+      p = await page(`https://github.com/o/r/commit/${SHAS[file]}`, HEADER, { ...opts, store: { ...opts.store, ...rogue } });
+      ok(`claim ${spelling}, ours ${name}, theirs discovered: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 160));
+      p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS[file]}">forged</a></li></ul>`, { ...opts, store: { ...opts.store, ...rogue } });
+      ok(`claim ${spelling}, ours ${name}, theirs discovered: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
+    }
   }
 }
 

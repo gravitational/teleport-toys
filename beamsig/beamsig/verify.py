@@ -250,6 +250,14 @@ class TrustAnchor:
         return fp(self.blob)
 
 
+def norm_cluster(name: str) -> str:
+    """A cluster name as compared with another: DNS names are case-insensitive,
+    and `example.beams.run.` is `example.beams.run`. Mirrors normCluster in
+    the extension's verify.js."""
+    c = (name or "").strip().lower()
+    return c[:-1] if c.endswith(".") else c
+
+
 def _cluster_from_name(name: str) -> str:
     """Treat a trust-store filename like `example.teleport.sh.ca` as a label."""
     stem = re.sub(r"\.(ca|txt|pub|pem)$", "", os.path.basename(name))
@@ -388,7 +396,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
     for anchor in anchors:
         # A CA fetched for one cluster vouches only for certificates naming
         # that cluster; only an operator pin may vouch across clusters.
-        if anchor.discovered and anchor.cluster.lower() != claimed.lower():
+        if anchor.discovered and norm_cluster(anchor.cluster) != norm_cluster(claimed):
             continue
         try:
             sshcrypto.verify(anchor.blob, cert.signature, cert.signed_bytes)

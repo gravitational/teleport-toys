@@ -100,8 +100,10 @@ def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
 
 
-def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, mint):
+@pytest.mark.parametrize("claim", [CLUSTER, CLUSTER + "."])
+def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, monkeypatch, mint, claim):
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
+    monkeypatch.setattr(mint, "CLUSTER", claim)
     (tmp_path / "config" / "trusted").mkdir(parents=True)
     (tmp_path / "config" / "discovered").mkdir()
     shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / "trusted" / f"{CLUSTER}.ca")

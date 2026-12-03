@@ -53,7 +53,7 @@ import ssl
 import urllib.error
 import urllib.request
 
-from .verify import load_trust_anchors, parse_anchors
+from .verify import load_trust_anchors, norm_cluster, parse_anchors
 
 # Every Beams tenant, production and staging. Discovery is hands-free inside
 # this, and refused outside it unless the caller widens it. Mirrors
@@ -168,12 +168,12 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
     PinConflict when `known` holds a CA for the cluster, or when `ca_fp` (the
     CA that signed the certificate) is not among the CAs found for it.
     """
-    c = (cluster or "").strip().lower()
+    c = norm_cluster(cluster)
     cache = cache or cache_dir()
     for a in known:
-        if a.cluster and a.cluster.lower() == c:
+        if a.cluster and norm_cluster(a.cluster) == c:
             raise _conflict(cluster, a)
-    if not valid_cluster(cluster):
+    if not valid_cluster(c):
         raise DiscoveryRefused(
             f"the certificate names {cluster!r} as its cluster, which is not a "
             "valid hostname, so there is nothing to fetch")
@@ -190,7 +190,7 @@ def discover(cluster: str, store=None, patterns=None, timeout: float = 10.0,
         raise DiscoveryRefused(
             f"offline: cluster {cluster!r} is not pinned locally. Pin it with "
             f"`beamsig trust {cluster}` on a machine with network access")
-    if not allowed(cluster, patterns):
+    if not allowed(c, patterns):
         raise DiscoveryRefused(
             f"cluster {cluster!r} is outside the discovery allowlist "
             f"{list(patterns)}; pin it explicitly with `beamsig trust "

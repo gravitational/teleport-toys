@@ -124,6 +124,10 @@
     });
   }
 
+  // A cluster name as compared with another: DNS names are case-insensitive,
+  // and `example.beams.run.` is `example.beams.run` (as norm_cluster in verify.py).
+  const normCluster = (name) => String(name || "").trim().toLowerCase().replace(/\.$/, "");
+
   const NOT_BEAM_CODES = new Set(["bare-key", "untrusted-ca", "no-bot-name", "not-beam-name"]);
 
   function iso(v) {
@@ -262,7 +266,7 @@
     for (const ca of cas) {
       // A CA fetched for one cluster vouches only for certificates naming
       // that cluster; only a pinned CA may vouch across clusters (as verify.py).
-      if (ca.discovered && (ca.cluster || "").toLowerCase() !== claimed.toLowerCase()) continue;
+      if (ca.discovered && normCluster(ca.cluster) !== normCluster(claimed)) continue;
       try {
         await sshcrypto.verify(ca.blob, cert.signature, cert.signedBytes);
         matched = ca;
@@ -484,6 +488,7 @@
   ns.verify = {
     VerifyError,
     NOT_BEAM_CODES,
+    normCluster,
     loadPinnedCAs,
     verifySSHSig,
     fingerprint,
