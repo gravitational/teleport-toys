@@ -45,7 +45,8 @@ def test_defaults_use_the_beams_own_identity_and_sqlite(teleport, stubbed, tmp_p
     assert kinds(proxies) == [("app", "picar-stream"), ("mcp", "picar-mcp")]
     assert "DATABASE_URL" not in env and "using SQLite" in r.stdout
     assert env["ROBOT_MCP_URL"] == "http://127.0.0.1:8888" and teleport.calls("tctl") == []
-    assert "-m uvicorn app:app" in stubbed.read_text()
+    # Loopback only: /api/resume lifts a STOP, so it must not be reachable on the beam's own address.
+    assert "-m uvicorn app:app --host 127.0.0.1 --port 8080" in stubbed.read_text()
 
 
 def test_postgres_is_used_when_teleport_shows_it(teleport, stubbed, tmp_path):

@@ -159,10 +159,11 @@ def require_armed():
         )
     if not heartbeat_ok():
         last = _heartbeat["last"]
-        quiet = "none heard yet" if last is None else f"silent for {time.monotonic() - last:.1f} s"
+        quiet = ("none heard since this node started or was reset" if last is None
+                 else f"silent for {time.monotonic() - last:.1f} s")
         raise ToolError(
             f"No heartbeat from the safety node on udp/{ESTOP_PORT} ({quiet}; limit {HEARTBEAT_TIMEOUT_MS} ms). "
-            "It may be down or cut off, and then its e-stop button can't reach this node. "
+            "It may be latched (reset it too), or down or cut off so its e-stop button can't reach this node. "
             "Actuation refused until it is heard again."
         )
 
