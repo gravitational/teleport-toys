@@ -33,3 +33,4 @@ repos/
 
 # npm dev dependencies for the extension test suite (jsdom).
 node_modules/
+package-lock.json
