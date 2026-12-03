@@ -28,7 +28,7 @@ This project lives in [`gravitational/teleport-toys`](https://github.com/gravita
 
 - A Beams account — sign up at [beams.run](https://www.beams.run/)
 - [Teleport](https://goteleport.com/docs/installation/) (`tsh` CLI) installed and in your PATH
-- Logged in to your Teleport cluster: `tsh login --proxy=<cluster>.beams.sh`
+- Logged in to your Teleport cluster: `tsh login --proxy=<cluster>.beams.run`
 - Docker (only required if you use Local Debug Containers)
 - VS Code 1.85+
 
