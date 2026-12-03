@@ -166,7 +166,8 @@
     } catch (e) {
       // Only an unknown CA can be helped by discovery, and the cluster named
       // by the certificate is merely where to ask: the unauthenticated claim.
-      const cluster = e.code === "untrusted-ca" ? e.clusterHint : "";
+      // Hostnames are case-insensitive: EXAMPLE.beams.run is example.beams.run.
+      const cluster = e.code === "untrusted-ca" ? e.clusterHint.trim().toLowerCase() : "";
       if (!cluster) return classify(e);
       // A CA we already hold for the cluster it claims did not sign it. That
       // is a false claim (or a rotation to confirm by hand), not "somebody
@@ -180,7 +181,7 @@
           "fingerprint out of band, then forget the discovered CA in the extension options",
         record,
       });
-      const known = cas.find((c) => c.cluster === cluster);
+      const known = cas.find((c) => (c.cluster || "").toLowerCase() === cluster);
       if (known) return falseClaim(known);
 
       let found;

@@ -248,6 +248,17 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
   p = await page(forgedUrl, HEADER, { pinNone: true, store: { ...ours, extraCAs: [{ cluster: "other.beams.run", line: ROGUE_CA }] } });
   ok("ours discovered, theirs added in options: theirs, with the claim not authoritative",
     p.d.querySelector(".beamsig-head-title")?.textContent === "other.beams.run" && T(p).includes("NOT authoritative"), T(p).slice(0, 120));
+
+  // sig-forged.sig with the claim spelled EXAMPLE.beams.run (make-fixtures.py with that CLUSTER).
+  COMMITS.upper = { signature: readFileSync(join(here, "sig-forged-upper.sig"), "utf8"), payload: MSG, verified: false, reason: "unknown_signature_type" };
+  SHAS.upper = "8".repeat(40);
+  bySha[SHAS.upper] = "upper";
+  for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
+    p = await page(`https://github.com/o/r/commit/${SHAS.upper}`, HEADER, { ...opts, store: { ...opts.store } });
+    ok(`claim in upper case, ours ${name}: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 160));
+    p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS.upper}">upper</a></li></ul>`, { ...opts, store: { ...opts.store } });
+    ok(`claim in upper case, ours ${name}: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
+  }
 }
 
 console.log("\nuser-added CAs from the options page");
