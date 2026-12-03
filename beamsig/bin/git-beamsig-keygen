@@ -42,8 +42,6 @@ Configure per-repo with:
 or beam-wide with `bin/install-global.sh`.
 
 Environment:
-    BEAMSIG_TRUST_STORE directory of <cluster>.ca pins
-                        (default ~/.config/beamsig/trusted)
     BEAMSIG_CA          single-file CA override
     BEAMSIG_SSH_KEYGEN  real ssh-keygen (default: ssh-keygen on PATH)
     BEAMSIG_FORCE_SIGN  set to 1 to sign as the beam whatever user.signingkey is
@@ -90,38 +88,20 @@ if not os.environ.get("_BEAMSIG_REEXEC"):
 REAL = (os.environ.get("BEAMSIG_SSH_KEYGEN") or shutil.which("ssh-keygen")
         or "/usr/bin/ssh-keygen")
 
-# Trust is per tenant. Prefer a directory of cluster-labelled pins so that
-# commits from beams in other tenants verify once their CA is dropped in;
-# BEAMSIG_CA remains as a single-file override.
-_CFG = os.environ.get("BEAMSIG_CONFIG_DIR",
-                      os.path.expanduser("~/.config/beamsig"))
-TRUST_STORE = os.environ.get("BEAMSIG_TRUST_STORE",
-                             os.path.join(_CFG, "trusted"))
+# Trust is per tenant: the pins in the trust store, so commits from beams in
+# other tenants verify once their CA is dropped in. BEAMSIG_CA remains as a
+# single-file override.
 CA_FILE = os.environ.get("BEAMSIG_CA", "")
 
 
 def store_pins():
-    from beamsig import verify as vmod
-    return (vmod.load_trust_anchors([TRUST_STORE], allow_empty=True)
-            if os.path.isdir(TRUST_STORE) else [])
+    from beamsig import discover
+    return discover.store_pins()
 
 
 def trust_anchors():
-    """Operator pins first, then the discovery cache.
-
-    Anchors from the cache are flagged, so a discovered CA keeps reporting
-    itself as discovered in `git log` instead of looking operator-pinned.
-    """
-    from beamsig import verify as vmod
-    if CA_FILE:
-        return vmod.load_trust_anchors([CA_FILE], allow_empty=True)
-    out = store_pins()
-    cache = os.path.join(_CFG, "discovered")
-    if os.path.isdir(cache):
-        for a in vmod.load_trust_anchors([cache], allow_empty=True):
-            a.discovered = True
-            out.append(a)
-    return out
+    from beamsig import discover
+    return discover.trust_anchors([CA_FILE] if CA_FILE else None)
 
 _TTY = sys.stdout.isatty() and not os.environ.get("BEAMSIG_PLAIN")
 
@@ -379,8 +359,8 @@ def _is_beam_signingkey(path):
     # exists (a certificate file that rotated out from under git).
     if not os.path.exists(path):
         return True
-    cfg = os.path.realpath(os.environ.get(
-        "BEAMSIG_CONFIG_DIR", os.path.expanduser("~/.config/beamsig")))
+    from beamsig import discover
+    cfg = os.path.realpath(discover.config_dir())
     try:
         if os.path.realpath(path).startswith(cfg + os.sep):
             return True
@@ -437,8 +417,8 @@ def _refresh_cert_cache():
     shim) will read that file, and a certificate more than ~20 minutes old is
     useless. Cheap to keep honest, so do it opportunistically.
     """
-    cfg = os.environ.get("BEAMSIG_CONFIG_DIR",
-                         os.path.expanduser("~/.config/beamsig"))
+    from beamsig import discover
+    cfg = discover.config_dir()
     dest = os.path.join(cfg, "beam-cert.pub")
     if not os.path.isdir(cfg):
         return

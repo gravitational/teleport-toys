@@ -28,10 +28,9 @@ from .verify import load_trust_anchors
 # refuse to clobber a file somebody maintains by hand.
 MARKER = "teleport-user-ca"
 
-def default_path(config_dir=None) -> str:
-    cfg = config_dir or os.environ.get(
-        "BEAMSIG_CONFIG_DIR", os.path.expanduser("~/.config/beamsig"))
-    return os.path.join(cfg, "allowed_signers")
+def default_path() -> str:
+    from .discover import config_dir
+    return os.path.join(config_dir(), "allowed_signers")
 
 
 def generate(sources) -> str:

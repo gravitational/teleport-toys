@@ -223,7 +223,6 @@ def test_avatar_command_draws_the_same_robot_as_git_log(repo, tmp_path, mint, mo
     in_git_log = set(seeds.read_text().split())
     seeds.unlink()
     monkeypatch.setenv("BEAMSIG_AVATAR_MODULE", str(stub))
-    monkeypatch.setattr(cli, "DEFAULT_TRUST_STORE", str(store))
     cli.main(["avatar", sha, "-C", str(tmp_path / "repo")])
     assert set(seeds.read_text().split()) == in_git_log == {f"{cluster}/{BEAM_ID}"}
 

@@ -53,6 +53,16 @@ def test_verify_uses_the_trust_store(capsys, tmp_path):
     assert json.loads(out)["cluster_trust"] == "pinned"
 
 
+def test_default_trust_store_is_inside_the_config_dir(capsys, tmp_path):
+    """Read at run time, so BEAMSIG_CONFIG_DIR (set by conftest) is honoured."""
+    store = tmp_path / "config" / "trusted"
+    store.mkdir(parents=True)
+    shutil.copy(CA, store / f"{CLUSTER}.ca")
+    rc, out, _ = run(capsys, *verify_args(ca=None))
+    assert rc == 0
+    assert json.loads(out)["cluster_trust"] == "pinned"
+
+
 def test_verify_cluster_policy(capsys):
     rc, _, err = run(capsys, *verify_args("--cluster", "other.beams.run"))
     assert rc == 2

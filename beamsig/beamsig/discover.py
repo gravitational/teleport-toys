@@ -103,21 +103,50 @@ def allowed(cluster: str, patterns) -> bool:
     return any(fnmatch.fnmatch(c, p.strip().lower()) for p in pats)
 
 
-def default_store(config_dir=None) -> str:
-    cfg = config_dir or os.environ.get(
-        "BEAMSIG_CONFIG_DIR", os.path.expanduser("~/.config/beamsig"))
-    return os.path.join(cfg, "trusted")
+def config_dir() -> str:
+    # Read on every call, not at import, so BEAMSIG_CONFIG_DIR set later wins.
+    return os.environ.get("BEAMSIG_CONFIG_DIR",
+                          os.path.expanduser("~/.config/beamsig"))
 
 
-def cache_dir(config_dir=None) -> str:
+def default_store() -> str:
+    """The operator's pins: a directory of cluster-labelled <cluster>.ca files."""
+    return os.path.join(config_dir(), "trusted")
+
+
+def cache_dir() -> str:
     """Discovered CAs are cached separately from operator-placed pins.
 
     Keeping them apart means the distinction survives: a pin stays a pin, and
     anything that arrived by discovery can always be reported as such.
     """
-    cfg = config_dir or os.environ.get(
-        "BEAMSIG_CONFIG_DIR", os.path.expanduser("~/.config/beamsig"))
-    return os.path.join(cfg, "discovered")
+    return os.path.join(config_dir(), "discovered")
+
+
+def store_pins(store=None) -> list:
+    store = store or default_store()
+    return (load_trust_anchors([store], allow_empty=True)
+            if os.path.isdir(store) else [])
+
+
+def trust_anchors(ca=None, store=None) -> list:
+    """Explicit `ca` sources win; else the operator pins in the store, then
+    anything discovered earlier.
+
+    Both may be absent on a fresh machine, which is fine: starting with no
+    anchors raises UnknownTenant at verification, which is what triggers
+    discovery. Cached anchors are flagged, so a discovered CA keeps reporting
+    itself as discovered rather than looking like an operator's choice.
+    """
+    if ca:
+        return load_trust_anchors(ca, allow_empty=True)
+    anchors = store_pins(store)
+    cache = cache_dir()
+    if os.path.isdir(cache):
+        for anchor in load_trust_anchors([cache], allow_empty=True):
+            anchor.discovered = True
+            anchors.append(anchor)
+    return anchors
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

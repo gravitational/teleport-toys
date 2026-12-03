@@ -12,13 +12,6 @@ from . import allowedsigners as as_mod, attest as attest_mod, \
     discover as disc_mod, gitobj, identity as ident_mod, sshsig, \
     termavatar as av_mod, verify as vmod
 
-# Trust is per tenant and must not be hardwired to one. The default store is a
-# directory of cluster-labelled pins.
-_CONFIG_DIR = os.environ.get("BEAMSIG_CONFIG_DIR",
-                             os.path.expanduser("~/.config/beamsig"))
-DEFAULT_TRUST_STORE = os.environ.get("BEAMSIG_TRUST_STORE",
-                                     os.path.join(_CONFIG_DIR, "trusted"))
-
 
 # ---------------------------------------------------------------- signing
 
@@ -67,35 +60,6 @@ def cmd_sign(a):
 
 # ---------------------------------------------------------------- verifying
 
-def _store_pins(a):
-    store = a.trust_store or DEFAULT_TRUST_STORE
-    return (vmod.load_trust_anchors([store], allow_empty=True)
-            if os.path.isdir(store) else [])
-
-
-def _trust(a):
-    """Resolve the trust anchors: explicit --ca wins, else the operator pins
-    in the trust store plus anything discovered earlier."""
-    sources = list(a.ca or [])
-    if not sources:
-        # Operator pins first, then anything previously discovered. Both may be
-        # absent on a fresh machine, which is fine: discovery fills them in.
-        anchors = _store_pins(a)
-        cache = disc_mod.cache_dir()
-        if os.path.isdir(cache):
-            # Mark these, so a previously discovered CA keeps reporting itself
-            # as discovered rather than quietly becoming indistinguishable
-            # from something an operator chose.
-            for anchor in vmod.load_trust_anchors([cache], allow_empty=True):
-                anchor.discovered = True
-                anchors.append(anchor)
-        return anchors
-    # Tolerate an empty store: when discovery is enabled, starting with no
-    # anchors is legitimate and verification will raise UnknownTenant, which
-    # is what triggers the fetch.
-    return vmod.load_trust_anchors(sources, allow_empty=True)
-
-
 def _verify_with_discovery(a, fn):
     """Run `fn(anchors)`; on an unknown tenant, optionally pin and retry once.
 
@@ -105,7 +69,7 @@ def _verify_with_discovery(a, fn):
     apart.
     """
     try:
-        anchors = _trust(a)
+        anchors = disc_mod.trust_anchors(a.ca, a.trust_store)
     except vmod.VerifyError as e:
         print(f"BEAMSIG VERIFY FAILED: {e}", file=sys.stderr)
         return 2
@@ -122,7 +86,7 @@ def _verify_with_discovery(a, fn):
         try:
             new = disc_mod.discover(e.cluster_claimed, patterns=patterns,
                                     offline=offline, ca_fp=e.ca_fp,
-                                    known=anchors + _store_pins(a))
+                                    known=anchors + disc_mod.store_pins(a.trust_store))
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
@@ -353,7 +317,7 @@ def cmd_avatar(a):
 
 
 def cmd_trust(a):
-    store = a.store or DEFAULT_TRUST_STORE
+    store = a.store or disc_mod.default_store()
     if a.list or not a.cluster:
         for label, d in (("pinned", store), ("discovered", disc_mod.cache_dir())):
             print(f"{label}: {d}")
@@ -426,11 +390,11 @@ def main(argv=None):
                        help="trust anchor: a file, a directory of "
                             "<cluster>.ca pins, an export URL, or "
                             "cluster=path. Repeatable; defaults to "
-                            f"{DEFAULT_TRUST_STORE}")
+                            f"{disc_mod.default_store()}")
         q.add_argument("--cluster", help="require this exact Teleport cluster")
         q.add_argument("--trust-store",
                        help="directory of operator pins (default "
-                            f"{DEFAULT_TRUST_STORE}); with --ca, used only "
+                            f"{disc_mod.default_store()}); with --ca, used only "
                             "to refuse discovery for a pinned cluster")
         q.add_argument("--discover-allow", action="append", metavar="GLOB",
                        help="restrict CA discovery to clusters matching GLOB, "
@@ -499,7 +463,7 @@ def main(argv=None):
     s = sub.add_parser("trust", help="pin another tenant's CA, or list pins")
     s.add_argument("cluster", nargs="?",
                    help="cluster to fetch and pin, e.g. other.teleport.sh")
-    s.add_argument("--store", help=f"trust store dir (default {DEFAULT_TRUST_STORE})")
+    s.add_argument("--store", help=f"trust store dir (default {disc_mod.default_store()})")
     s.add_argument("--list", action="store_true")
     s.set_defaults(fn=cmd_trust)
 
