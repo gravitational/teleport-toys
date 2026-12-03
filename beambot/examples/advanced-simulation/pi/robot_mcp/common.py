@@ -48,8 +48,11 @@ def node_status():
       "on the LAN. Always allowed. Use it whenever anything looks wrong.",
       {"reason": {"type": "string", "description": "why you are stopping"}})
 def safety_stop(reason="agent requested stop", _caller="unknown"):
-    safety.trip(f"{reason} (by {_caller})", source=f"mcp:{_caller}")
-    return {"estopped": True, "broadcast": True, "state": safety.state()}
+    err = safety.trip(f"{reason} (by {_caller})", source=f"mcp:{_caller}")
+    out = {"estopped": True, "broadcast": True, "state": safety.state()}
+    if err:  # the STOP holds anyway, so not an error; the human must know a restart may lose it
+        out["warning"] = f"The STOP could not be saved, so a restart of this node may come back unlatched: {err}"
+    return out
 
 
 @tool("admin_reset_estop",

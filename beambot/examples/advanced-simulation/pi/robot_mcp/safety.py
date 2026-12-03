@@ -36,7 +36,8 @@ ESTOP_FILE = os.environ.get("ESTOP_FILE", _state_dir and os.path.join(_state_dir
 
 
 def _load():
-    """The latch saved before a restart. A file that is there but can't be read or parsed counts as latched."""
+    """The latch saved before a restart. A file that is there but can't be read or parsed counts as latched, and so
+    does no file in a folder we can't write (an SD card remounted read-only): a STOP couldn't have been saved there."""
     clear = {"estopped": False, "reason": None, "since": None, "source": None}
     if not ESTOP_FILE:
         return clear
@@ -45,7 +46,11 @@ def _load():
             saved = json.load(f)
         return {"estopped": True, "reason": saved["reason"], "since": saved["since"], "source": saved["source"]}
     except FileNotFoundError:
-        return clear
+        # shortcut: a STOP that failed to save is lost if the folder is writable again at the next start (a reboot
+        # remounts it rw), save a second copy if one node must hold it alone (a latched safety node holds the rest).
+        if os.access(os.path.dirname(ESTOP_FILE) or ".", os.W_OK):
+            return clear
+        return {"estopped": True, "reason": "e-stop file can't be written", "since": time.time(), "source": ESTOP_FILE}
     except Exception as e:  # noqa: BLE001  unreadable or corrupt: we can't tell, so stay latched
         return {"estopped": True, "reason": f"unreadable e-stop file ({e})", "since": time.time(), "source": ESTOP_FILE}
 
@@ -93,6 +98,7 @@ def _save():
 
 
 def trip(reason, source="local", broadcast=True):
+    """Returns an error text if the latch could not be saved (it holds in memory, a restart may lose it), or ""."""
     with _lock:
         first = not _state["estopped"]
         _state.update(estopped=True, reason=reason, since=time.time(), source=source)
@@ -103,7 +109,8 @@ def trip(reason, source="local", broadcast=True):
         if broadcast:
             send_broadcast(reason)
     finally:
-        _save()  # motors first (this node's, then the others'), then the disk
+        err = _save()  # motors first (this node's, then the others'), then the disk
+    return err
 
 
 def reset(by):

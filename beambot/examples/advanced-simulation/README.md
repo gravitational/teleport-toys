@@ -111,8 +111,9 @@ the safety node is alive; it doesn't decide who may move the robot (Teleport doe
 
 A latched STOP survives a restart of the node: a crash, an OOM kill, or a redeploy (`setup_pi.sh` restarts the
 service). Each node saves it to `/var/lib/beambot-sim/estop` (`StateDirectory=beambot-sim`), and only
-`admin_reset_estop` removes it. A file the node can't read counts as latched. Run outside systemd, a node keeps the
-latch in memory unless you set `ESTOP_FILE`.
+`admin_reset_estop` removes it. A file the node can't read counts as latched, and so does no file in a folder it
+can't write (an SD card remounted read-only). A `safety_stop` that can't save the latch says so in a `warning`.
+Run outside systemd, a node keeps the latch in memory unless you set `ESTOP_FILE`.
 
 ## Put an agent in a beam
 

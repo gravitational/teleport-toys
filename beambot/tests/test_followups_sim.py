@@ -580,3 +580,23 @@ def test_a_reset_that_cannot_remove_the_saved_latch_says_so(node, tmp_path):
     finally:
         state.chmod(0o755)
     assert res["isError"] and "restart will latch" in text(res), res
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only folder")
+def test_a_stop_that_cannot_be_saved_says_so_and_a_restart_stays_latched(node, tmp_path):
+    """The state folder went read-only (an SD card remounted ro). safety_stop answered a plain OK, and after a
+    restart the node found no saved latch and drove."""
+    state = tmp_path / "state"
+    state.mkdir()
+    n = ready(node(STATE_DIRECTORY=state))
+    state.chmod(0o555)
+    try:
+        res = call(n.port, "safety_stop", {"reason": "person in the way"})
+        assert not res["isError"] and "could not be saved" in text(res), res
+        n.proc.kill()
+        n.proc.wait(10)
+        n = ready(node(STATE_DIRECTORY=state))
+        res = call(n.port, "act_drive", DRIVE)
+    finally:
+        state.chmod(0o755)
+    assert res["isError"] and "e-stop file can't be written" in text(res), res
