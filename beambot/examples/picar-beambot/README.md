@@ -83,7 +83,7 @@ tar xzf beambot.tgz 2>/dev/null && cd picar-beambot
 python3 -m pip install --user --break-system-packages -q "mcp>=1.11,<2" uvicorn pillow fastapi httpx anthropic
 (cd robot && SIMULATE=1 SAY_CMD=true nohup python3 robot_mcp.py >/tmp/robot.log 2>&1 &)
 cd beam-app && ROBOT_MCP_URL=http://127.0.0.1:8765/mcp ROBOT_STREAM_URL=http://127.0.0.1:8766 \
-  nohup python3 -m uvicorn app:app --host 0.0.0.0 --port 8080 >/tmp/app.log 2>&1 &
+  nohup python3 -m uvicorn app:app --host 127.0.0.1 --port 8080 >/tmp/app.log 2>&1 &
 ```
 ```bash
 # laptop again
@@ -189,8 +189,8 @@ that run Claude Code.
   `StateDirectory=picar-beambot`), so a server that crashed after STOP and was restarted by systemd is still latched.
   The simulator keeps it in memory unless you set `HALT_FILE`; the Kubernetes example saves it on an `emptyDir`, which
   survives a container restart but not a replaced pod. `HALT_FILE=` (empty) turns it off (`latch_saved` then stays
-  false). A slow SD card never delays a STOP: the motors stop and the robot answers within `HALT_SAVE_WAIT_S` (0.3 s) even if the file isn't written yet,
-  saying "the latch is still being saved to disk" (until then a restart would clear it). Telemetry shows
+  false). A slow SD card never delays a STOP: the motors stop at once and the robot answers after waiting at most `HALT_SAVE_WAIT_S` (0.3 s) for the file,
+  saying "the latch is still being saved to disk" if it isn't written yet (until then a restart would clear it). Telemetry shows
   `latch_saved` once it is on disk, and `latch_error` if saving it failed; the next STOP's answer repeats that error.
   Video and telemetry keep flowing during the write.
 - **STOP always answers.** The dashboard sends both stops at once and gives up on the stream app after

@@ -10,7 +10,7 @@ tsh beams add --roles beam-user,picar-driver   # roles must be eligible for dele
 tsh beams ssh <beam>
 git clone https://github.com/gravitational/teleport-toys && cd teleport-toys/beambot
 python3 -m pip install --user --break-system-packages -r tests/requirements.txt   # beams have no python3-venv
-PY=python3 make test-live
+BEAMS_LIVE=1 python3 -m pytest tests/live -v
 ```
 
 | Env | Default | Meaning |
@@ -22,7 +22,9 @@ PY=python3 make test-live
 | `LIVE_REDIS` | `beambot-redis` | Teleport Redis (skips if not visible) |
 | `LIVE_DRIVE` | unset | `1` also asserts the robot can move (needs a driver role; the robot will move!) |
 
-Tests skip, rather than fail, for resources your roles can't see: that is RBAC working.
+The Postgres and Redis tests skip when your roles can't see the database: that is RBAC working. The MCP, stream and
+`start.sh` tests need the robot's apps and fail without them (`app "picar-mcp" not found`), so a missing robot never
+passes on silence. `picar-driver` doesn't grant `picar-stream`: set `LIVE_STREAM_APP=` to skip the stream test.
 
 ## Is the tool filter really on the only way in?
 
