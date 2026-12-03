@@ -269,6 +269,23 @@ def iso(t):
         t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def false_claim(e):
+    """For an unknown-tenant error: the pin conflict, when the cluster the
+    certificate claims is pinned (or cached) to a CA that did not sign it."""
+    try:
+        from beamsig import discover as disc_mod
+    except Exception:
+        return None
+    try:
+        disc_mod.discover(e.cluster_claimed, offline=True, ca_fp=e.ca_fp,
+                          known=trust_anchors() + store_pins())
+    except disc_mod.PinConflict as why:
+        return f"FALSE CLUSTER CLAIM: {why}"
+    except Exception:
+        pass
+    return None
+
+
 def do_verify(argv):
     payload = sys.stdin.buffer.read()
     sig = read_sig(opt_value(argv, "-s"))
@@ -289,7 +306,7 @@ def do_verify(argv):
             claimed_time=claimed_time(payload, argv),
             claimed_time_source="git commit date", require_beam=True)
     except Exception as e:
-        print(c("31", f"BAD beam signature: {e}"))
+        print(c("31", f"BAD beam signature: {false_claim(e) or e}"))
         return 1
 
     # The FIRST line must match the shape git's parse_ssh_output() expects:

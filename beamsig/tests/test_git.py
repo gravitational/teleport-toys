@@ -100,6 +100,20 @@ def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
 
 
+def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, mint):
+    """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
+    (tmp_path / "config" / "trusted").mkdir(parents=True)
+    (tmp_path / "config" / "discovered").mkdir()
+    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / "trusted" / f"{CLUSTER}.ca")
+    evil = write_ca(tmp_path / "config" / "discovered" / "evil.beams.run.ca", mint, "rogue CA")
+    with open(tmp_path / "allowed_signers", "a") as f:
+        f.write("* " + evil.read_text())
+    sha = repo.commit_at(INSIDE, ca="rogue CA")
+    out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": ""}).stdout.decode()
+    assert "not signed by the pinned CA" in out and "beamsig trust" not in out, out
+    assert repo("log", "-1", "--format=%G?", sha, extra={"BEAMSIG_CA": ""}).stdout.decode().strip() == "B"
+
+
 def test_another_tenant_reusing_our_beam_id_gets_another_signer(repo, tmp_path, mint):
     """Tenant B's CA signs a cert with our beam id that claims our cluster."""
     store = tmp_path / "config" / "trusted"
