@@ -84,10 +84,12 @@ def _save():
         s = state()
         try:
             if s["estopped"]:
-                with open(ESTOP_FILE, "w") as f:
+                # Write aside and rename: a kill mid-write must not leave an empty latch file.
+                with open(ESTOP_FILE + ".tmp", "w") as f:
                     json.dump(s, f)
                     f.flush()
                     os.fsync(f.fileno())
+                os.replace(ESTOP_FILE + ".tmp", ESTOP_FILE)
             elif os.path.lexists(ESTOP_FILE):
                 os.unlink(ESTOP_FILE)
         except OSError as e:
