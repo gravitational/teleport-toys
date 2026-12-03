@@ -98,5 +98,4 @@ Primary references:
 - [Managed services](https://goteleport.com/docs/beams/long-running-agents/)
 - [Delegated identity and architecture](https://www.beams.run/how-it-works/)
 
-Live checks should use the deployed tenant and client, since local source
-snapshots can differ.
+Check behaviour against the deployed tenant and client.
