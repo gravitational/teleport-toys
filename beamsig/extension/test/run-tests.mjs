@@ -478,6 +478,12 @@ console.log("\ndiscovered CA, and which cluster is authoritative");
   ok("a disagreeing claim is not authoritative", att2.cluster === "other.beams.run" && att2.clusterClaimed === "example.beams.run");
   ok("...and is surfaced as a warning, not a failure", att2.ok && att2.warnings.some((w) => w.includes("treating")));
   ok("an operator-pinned CA is not flagged as discovered", att2.caDiscovered === false);
+  try {
+    await verify.verifySSHSig(text("sig-from-cert.sig"), bytes("msg.txt"), other.map((c) => ({ ...c, discovered: true })), {});
+    ok("a CA discovered for another cluster does not vouch for this one", false, "it verified");
+  } catch (e) {
+    ok("a CA discovered for another cluster does not vouch for this one", e.code === "untrusted-ca", e.message);
+  }
   // An untrusted-CA failure carries the (unauthenticated) cluster hint.
   try {
     await verify.verifySSHSig(text("sig-from-cert.sig"), bytes("msg.txt"), [{ ...cas[0], blob: new Uint8Array(cas[0].blob).reverse() }], {});

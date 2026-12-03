@@ -35,6 +35,8 @@ const bySha = Object.fromEntries(Object.entries(SHAS).map(([k, v]) => [v, k]));
 
 const OTHER_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBIkK4nb+naLyVCXVigbNvs727vk63PRkkMwknE6R3xJTjRJzDg+cWgF09Ah5ivkrIkRfz7bY4xR4jA4ouI/vPK4= clustername=other.beams.run&type=user";
 const FIXTURE_CA = fx("teleport-user-ca.txt").trim();
+// The CA that signed sig-forged.sig (seeded_key("rogue CA") in make-fixtures.py).
+const ROGUE_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM5jcU426mkKpI07+WYdU8e3cBLrWxZewGOrixnPAFwdmxfQIoIrHOtquHg+fFfmfCnvMGSyxEHmddBI70rQc0E= clustername=other.beams.run&type=user";
 
 // The extension ships no CA. Each page pins the synthetic fixture CA as if it
 // were shipped, or with `pinOther` an unrelated CA, so only an on-demand fetch
@@ -226,6 +228,26 @@ console.log("\na forgery claiming a cluster whose CA we already hold");
   ok("pinned by another tab after this one loaded: still a red failure, with the pin's fingerprint and hint", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p));
   await go(SHAS.good);
   ok("...and the real commit verifies against that pin", T(p).includes("Signed by beam") && T(p).includes("discovered from"), T(p).slice(0, 120));
+}
+
+console.log("\na forgery claiming our cluster, signed by another tenant's CA");
+{
+  // sig-forged.sig claims example.beams.run; ROGUE_CA, known as other.beams.run, signed it.
+  // As verify.py: a discovered CA vouches only for its own cluster, a pinned one for any.
+  const rogue = { "pin:other.beams.run": { text: ROGUE_CA + "\n", fetchedAt: 1 } };
+  const ours = { "pin:example.beams.run": { text: FIXTURE_CA + "\n", fetchedAt: 1 } };
+  const forgedUrl = `https://github.com/o/r/commit/${SHAS.forged}`;
+  const row = `<ul><li><a href="/o/r/commit/${SHAS.forged}">forged</a></li></ul>`;
+  for (const [name, opts] of [["ours shipped, theirs discovered", { store: { ...rogue } }],
+    ["ours discovered, theirs discovered", { pinNone: true, store: { ...ours, ...rogue } }]]) {
+    p = await page(forgedUrl, HEADER, { ...opts, store: { ...opts.store } });
+    ok(`${name}: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 120));
+    p = await page(`https://github.com/o/r/commits/main`, row, { ...opts, store: { ...opts.store } });
+    ok(`${name}: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
+  }
+  p = await page(forgedUrl, HEADER, { pinNone: true, store: { ...ours, extraCAs: [{ cluster: "other.beams.run", line: ROGUE_CA }] } });
+  ok("ours discovered, theirs added in options: theirs, with the claim not authoritative",
+    p.d.querySelector(".beamsig-head-title")?.textContent === "other.beams.run" && T(p).includes("NOT authoritative"), T(p).slice(0, 120));
 }
 
 console.log("\nuser-added CAs from the options page");

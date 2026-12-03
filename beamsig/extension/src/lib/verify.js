@@ -255,9 +255,14 @@
     }
 
     // ---- 3. the certificate must chain to a pinned Teleport user CA
+    const routeRaw = cert.extensions.get(ROUTE_EXT);
+    const claimed = routeRaw && routeRaw.length ? TD.decode(routeRaw) : "";
     let matched = null;
     const chainErrors = [];
     for (const ca of cas) {
+      // A CA fetched for one cluster vouches only for certificates naming
+      // that cluster; only a pinned CA may vouch across clusters (as verify.py).
+      if (ca.discovered && (ca.cluster || "").toLowerCase() !== claimed.toLowerCase()) continue;
       try {
         await sshcrypto.verify(ca.blob, cert.signature, cert.signedBytes);
         matched = ca;
@@ -278,8 +283,7 @@
       // UNAUTHENTICATED: the cluster the cert claims, read before its chain is
       // checked. It may only be used to decide where to fetch a CA from (and
       // only from a trusted domain); never displayed as fact.
-      const hint = cert.extensions.get(ROUTE_EXT);
-      err.clusterHint = hint && hint.length ? TD.decode(hint) : "";
+      err.clusterHint = claimed;
       throw err;
     }
     att.caFp = matched.fingerprint;

@@ -169,11 +169,14 @@ So discovery is fenced:
   neutral colours. Failures keep their red ✕.
 - **A pin wins.** A certificate that claims a cluster whose CA is already
   pinned, but is signed by another CA, is **did NOT verify**, and nothing is
-  fetched.
+  fetched, unless that other CA was shipped with the extension or added in the
+  options (next point). A CA discovered for one cluster never vouches for a
+  certificate that claims another.
 - **The cluster comes from the CA, not the cert.** As in `verify.py`, the
-  authoritative cluster is the one bound to the CA that verified the cert. A cert
-  claiming a *different* cluster (legitimate in a root/leaf setup) shows the pinned
-  cluster, lists the claim as "NOT authoritative", and warns.
+  authoritative cluster is the one bound to the CA that verified the cert. Only a
+  CA shipped with the extension or added in the options can verify a cert
+  claiming a *different* cluster (legitimate in a root/leaf setup); the panel shows
+  that CA's cluster, lists the claim as "NOT authoritative", and warns.
 
 Shipped pins and your own extra CAs are always tried first.
 
