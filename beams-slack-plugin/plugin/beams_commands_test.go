@@ -339,4 +339,13 @@ exit 1
 	s.delegation, s.runner.MintIdentity = testSessionID, fakeMint
 	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
 	require.Equal(t, "Codex failed: stream disconnected", trace.UserMessage(err))
+
+	// An API error is JSON inside the message (codex-cli 0.170.0 in a real Beam); show only its text.
+	script = `#!/bin/sh
+printf '%s\n' '{"type":"turn.failed","error":{"message":"{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"requested model \\\"x\\\" is not supported\"}}"}}'
+exit 1
+`
+	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
+	require.Equal(t, `Codex failed: requested model "x" is not supported`, trace.UserMessage(err))
 }

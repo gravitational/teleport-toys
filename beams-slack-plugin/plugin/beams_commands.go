@@ -508,6 +508,11 @@ func (s beamsSession) codexForBot(ctx context.Context, name, session, prompt str
 		}
 	}
 	if err != nil {
+		// An API error arrives as its own JSON document inside the message.
+		var api struct{ Error struct{ Message string } }
+		if json.Unmarshal([]byte(failure), &api) == nil && api.Error.Message != "" {
+			failure = api.Error.Message
+		}
 		if failure != "" {
 			err = trace.Errorf("Codex failed: %s", failure)
 		}
