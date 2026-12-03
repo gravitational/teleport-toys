@@ -11,9 +11,7 @@
 # guaranteed to have credentials for one. Use ./main.sh <beam> from a machine
 # that has the checkout; it copies this script plus a tarball of the tree.
 #
-# Source is taken from, in order:
-#   1. the directory containing this script, if it looks like a beamsig tree
-#   2. beamsig.tar.gz (or $BEAMSIG_TARBALL) sitting next to this script
+# Source is beamsig.tar.gz (or $BEAMSIG_TARBALL) sitting next to this script.
 #
 # Usage:
 #   setup-beamsig.sh                 install
@@ -38,7 +36,7 @@ AUTOSIGN=true SHOWSIG=false
 
 # $BEAMSIG_DIR and $BEAMSIG_CONFIG_DIR come from the environment, so never
 # delete either unless it is plainly ours.
-is_install() { [[ -f $1/.beamsig-install || ( -f $1/bin/setup.sh && -f $1/beamsig/cli.py && -f $1/setup-beamsig.sh ) ]]; }
+is_install() { [[ -f $1/.beamsig-install ]]; }  # written before unpacking
 is_config() { [[ -f $1/.beamsig-config ]]; }  # bin/install-global.sh writes it
 remove_dir() { # remove_dir <dir> <is_install|is_config>
     local d=$1 check=$2 real
@@ -152,46 +150,27 @@ python3 -I -c 'import ensurepip' >/dev/null 2>&1 || {
 }
 
 # --- source ---------------------------------------------------------------
-STAGED_TARBALL=""
-
-if [[ -f "$HERE/bin/setup.sh" && -f "$HERE/beamsig/cli.py" ]]; then
-    # Already unpacked, and this script lives inside the tree.
-    if [[ "$HERE" != "$DIR" ]]; then
-        printf 'Installing from %s into %s\n' "$HERE" "$DIR"
-        remove_dir "$DIR" is_install || exit 1
-        mkdir -p "$DIR"
-        tar -C "$HERE" -cf - \
-            --exclude=./venv --exclude=./.git --exclude=./run \
-            --exclude='*.pyc' --exclude=__pycache__ . | tar -C "$DIR" -xf -
-    else
-        printf 'Using beamsig tree in place at %s\n' "$DIR"
-    fi
-else
-    TARBALL="${BEAMSIG_TARBALL:-$HERE/beamsig.tar.gz}"
-    test -f "$TARBALL" || {
-        echo "error: no beamsig source found." >&2
-        echo "       Looked for a tree at $HERE and a tarball at $TARBALL." >&2
-        echo "       Run ./main.sh <beam> from a machine holding the checkout;" >&2
-        echo "       it copies this script and a tarball of the tree across." >&2
-        exit 1
-    }
-    printf 'Unpacking %s into %s\n' "$TARBALL" "$DIR"
-    # Replace any previous install rather than merging into it, so a stale file
-    # from an older copy cannot survive and be picked up.
-    remove_dir "$DIR" is_install || exit 1
-    mkdir -p "$DIR"
-    # Ours from here on, so the next run can replace a failed or wrong unpack.
-    touch "$DIR/.beamsig-install"
-    tar -xzf "$TARBALL" -C "$DIR"
-    STAGED_TARBALL="$TARBALL"
-fi
+TARBALL="${BEAMSIG_TARBALL:-$HERE/beamsig.tar.gz}"
+test -f "$TARBALL" || {
+    echo "error: no beamsig tarball at $TARBALL." >&2
+    echo "       Run ./main.sh <beam> from a machine holding the checkout;" >&2
+    echo "       it copies this script and a tarball of the tree across." >&2
+    exit 1
+}
+printf 'Unpacking %s into %s\n' "$TARBALL" "$DIR"
+# Replace any previous install rather than merging into it, so a stale file
+# from an older copy cannot survive and be picked up.
+remove_dir "$DIR" is_install || exit 1
+mkdir -p "$DIR"
+# Ours from here on, so the next run can replace a failed or wrong unpack.
+touch "$DIR/.beamsig-install"
+tar -xzf "$TARBALL" -C "$DIR"
 
 test -f "$DIR/bin/setup.sh" || {
     echo "error: $DIR does not look like a beamsig tree (no bin/setup.sh)" >&2
     exit 1
 }
 chmod +x "$DIR"/bin/* "$DIR"/setup-beamsig.sh 2>/dev/null || true
-touch "$DIR/.beamsig-install"
 echo
 
 # --- build + configure ----------------------------------------------------
@@ -234,9 +213,7 @@ fi
 printf 'Signed and verified as beam-%s\n' "$BEAM_ID"
 
 # Transfer artifacts have served their purpose; don't leave them lying around.
-if [[ -n "$STAGED_TARBALL" ]]; then
-    rm -f "$STAGED_TARBALL"
-fi
+rm -f "$TARBALL"
 
 cat <<EOF
 

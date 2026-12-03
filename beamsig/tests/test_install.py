@@ -144,17 +144,23 @@ def test_nothing_is_imported_from_the_current_folder(home, install):
     assert [p.returncode for p in runs] == [0, 0], [p.stderr for p in runs]
 
 
-def test_uninstall_refuses_to_delete_a_directory_that_is_not_ours(home):
+@pytest.mark.parametrize("files", [
+    ["work/keep.txt"],
+    ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout
+])
+def test_uninstall_refuses_to_delete_a_directory_that_is_not_ours(home, files):
+    """Only a directory marked as an install is ours, however much it looks like one."""
     projects = home / "projects"
-    (projects / "work").mkdir(parents=True)
-    (projects / "work" / "keep.txt").write_text("mine")
+    for f in files:
+        (projects / f).parent.mkdir(parents=True, exist_ok=True)
+        (projects / f).write_text("mine")
     p = subprocess.run(["bash", os.path.join(ROOT, "setup-beamsig.sh"), "--uninstall"],
                        env={**os.environ, "BEAMSIG_DIR": str(projects),
                             "BEAMSIG_CONFIG_DIR": str(home / "cfg")},
                        capture_output=True, text=True)
     assert p.returncode != 0
     assert "refusing to delete" in p.stderr
-    assert (projects / "work" / "keep.txt").exists()
+    assert all((projects / f).exists() for f in files)
 
 
 def test_uninstall_refuses_a_config_dir_it_did_not_make(home):
