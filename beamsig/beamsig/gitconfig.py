@@ -1,12 +1,13 @@
 """Apply beamsig's ~/.gitconfig settings, and undo them, keeping what was there.
 
     python3 -m beamsig.gitconfig apply <record> key=value ...
-    python3 -m beamsig.gitconfig restore <record>
+    python3 -m beamsig.gitconfig restore <record> [key ...]
 
 `apply` remembers every key's previous value(s) in <record> (JSON) before
 changing it. `restore` puts those back, but only for keys that still hold the
 value beamsig set: anything the user changed since is theirs, and is left
-alone. Standard library only, so it runs without the virtualenv.
+alone. Given keys, it restores only those and keeps the rest of the record.
+Standard library only, so it runs without the virtualenv.
 """
 import json
 import os
@@ -74,15 +75,23 @@ def apply(path: str, settings: dict) -> dict:
     return record
 
 
-def restore(path: str):
+def restore(path: str, keys=None):
     """Returns (restored, removed, kept) key lists."""
+    record = load(path)
     restored, removed, kept = [], [], []
-    for key, entry in sorted(load(path).items()):
+    for key, entry in sorted(record.items()):
+        if keys is not None and key not in keys:
+            continue
         if get_all(key) != [entry["ours"]]:
             kept.append(key)
             continue
         _set_all(key, entry.get("prev") or [])
         (restored if entry.get("prev") else removed).append(key)
+    if keys is not None:
+        done = restored + removed + kept
+        if done:
+            _save(path, {k: v for k, v in record.items() if k not in done})
+        return restored, removed, kept
     try:
         os.remove(path)
     except FileNotFoundError:
@@ -95,8 +104,8 @@ def main(argv):
         settings = dict(a.split("=", 1) for a in argv[2:])
         apply(argv[1], settings)
         return 0
-    if len(argv) == 2 and argv[0] == "restore":
-        restored, removed, kept = restore(argv[1])
+    if len(argv) >= 2 and argv[0] == "restore":
+        restored, removed, kept = restore(argv[1], argv[2:] or None)
         for title, keys in (("Restored to their previous values:", restored),
                             ("Removed (they were not set before beamsig):", removed),
                             ("Left alone (changed since beamsig set them):", kept)):
