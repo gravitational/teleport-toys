@@ -139,6 +139,12 @@ console.log("\na hex-looking branch name in a commit URL");
   ok("verified while the branch points at the signed commit", T(p).includes("Signed by beam"), T(p).slice(0, 80));
   p = await page("https://github.com/o/r/commit/cafe1234", HEADER, { store, refs: { cafe1234: SHAS.unsigned } });
   ok("...and after it moves to an unsigned one, no cached panel", p.calls.length === 1 && !p.d.getElementById("beamsig-panel"), T(p).slice(0, 80));
+  // aaaaaaa is both a prefix of the signed commit's sha and a branch name.
+  const store2 = {};
+  p = await page("https://github.com/o/r/commit/aaaaaaa", HEADER, { store: store2, refs: { aaaaaaa: SHAS.good } });
+  ok("a short sha that prefixes the signed commit verifies", T(p).includes("Signed by beam"), T(p).slice(0, 80));
+  p = await page("https://github.com/o/r/commit/aaaaaaa", HEADER, { store: store2, refs: { aaaaaaa: SHAS.unsigned } });
+  ok("...and is not cached, so a branch of that name on an unsigned commit shows no panel", p.calls.length === 1 && !p.d.getElementById("beamsig-panel"), T(p).slice(0, 80));
 }
 
 console.log("\nanchoring fallback");

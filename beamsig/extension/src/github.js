@@ -163,8 +163,9 @@
       htmlUrl: json.html_url || null,
       fetchedAt: Date.now(),
     };
-    // A hex-looking branch name passes SHA_RE and moves; only a sha is immutable.
-    if (String(json.sha || "").startsWith(sha.toLowerCase())) await cachePut(key, record);
+    // A hex-looking branch name passes SHA_RE and moves, even one that is a
+    // prefix of the commit's sha; only a full sha is immutable.
+    if (json.sha === sha.toLowerCase()) await cachePut(key, record);
     return record;
   }
 
