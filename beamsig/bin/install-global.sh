@@ -24,7 +24,8 @@ KEYS=(
 # What install changed, and what each key held before (beamsig/gitconfig.py).
 # Uninstall puts the old values back, for keys that still hold beamsig's.
 RECORD="$CFG/gitconfig-installed"
-gitconfig() { PYTHONPATH="$LAB" python3 -m beamsig.gitconfig "$@"; }
+# -P keeps the current folder off the import path (-I would also drop PYTHONPATH).
+gitconfig() { PYTHONPATH="$LAB" python3 -P -m beamsig.gitconfig "$@"; }
 
 if [ "${1:-}" = "--uninstall" ]; then
   removed=(); kept=()
@@ -133,14 +134,14 @@ done
 # Build it from the store rather than from the clusters we just pinned, so that
 # anything already discovered survives. Writing only the pinned set clobbered
 # previously discovered CAs, which left cross-tenant commits stuck at %G?=U.
-BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -c '
+BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I -c '
 import sys, os
 sys.path.insert(0, os.environ["BEAMSIG_HOME"])
 from beamsig import allowedsigners
 n = allowedsigners.sync()
 print(f"   {allowedsigners.default_path()}  ({n} CAs, pins + discovered)")
 ' || "$LAB/bin/make-allowed-signers.sh" 'beams' "${CLUSTERS[@]}" > "$CFG/allowed_signers"
-CA_FP=$("$LAB/venv/bin/python" - "$CFG/pinned-user-ca.txt" <<'PY'
+CA_FP=$("$LAB/venv/bin/python" -I - "$CFG/pinned-user-ca.txt" <<'PY'
 import sys, base64, hashlib
 for tok in open(sys.argv[1]).read().split():
     if tok.startswith("AAAA"):
@@ -155,7 +156,7 @@ echo "   $CFG/pinned-user-ca.txt  ($CA_FP)"
 # refreshes this file itself on every signature, so it never goes stale; it is
 # here so that manual `ssh-keygen -Y sign` and other tools have something real.
 # Works with either credential layout (tbot identity file or tsh profile).
-OWNER_EMAIL="$(BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" - "$CFG/beam-cert.pub" <<'PY'
+OWNER_EMAIL="$(BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I - "$CFG/beam-cert.pub" <<'PY'
 import os, sys
 sys.path.insert(0, os.environ["BEAMSIG_HOME"])
 from beamsig import identity, sshcert, verify

@@ -75,13 +75,11 @@ def test_old_record_format_is_read(home):
     assert cfg("user.name") == ""
 
 
-def test_installer_round_trip_gives_back_the_users_settings(home, mint):
-    cfg("user.name", "Real Person")
-    cfg("user.email", "me@example.com")
-    cfg("user.signingkey", "~/.ssh/id_ed25519.pub")
-    cfg("commit.gpgsign", "true")
-    # A beamsig tree whose venv is this interpreter, and a curl that serves the
-    # fixture CA (install-global.sh calls it as curl -fsS URL -o FILE).
+@pytest.fixture
+def install(home, mint):
+    """Run bin/install-global.sh in a beamsig tree whose venv is this
+    interpreter, with a curl that serves the fixture CA (install-global.sh
+    calls it as curl -fsS URL -o FILE)."""
     lab, stub = home / "lab", home / "stub"
     (lab / "venv" / "bin").mkdir(parents=True)
     stub.mkdir()
@@ -96,10 +94,18 @@ def test_installer_round_trip_gives_back_the_users_settings(home, mint):
            "TELEPORT_CLUSTER": CLUSTER, "TELEPORT_IDENTITY_FILE": str(home / "identity"),
            "PATH": f"{stub}:{os.environ['PATH']}"}
 
-    def install(*a):
-        subprocess.run(["bash", os.path.join(ROOT, "bin", "install-global.sh"), *a],
-                       env=env, check=True, capture_output=True)
+    def run(*a, check=True, cwd=None):
+        return subprocess.run(["bash", os.path.join(ROOT, "bin", "install-global.sh"), *a],
+                              env=env, check=check, capture_output=True, text=True, cwd=cwd)
+    run.env = env
+    return run
 
+
+def test_installer_round_trip_gives_back_the_users_settings(home, install):
+    cfg("user.name", "Real Person")
+    cfg("user.email", "me@example.com")
+    cfg("user.signingkey", "~/.ssh/id_ed25519.pub")
+    cfg("commit.gpgsign", "true")
     install()
     assert cfg("user.name") == f"beam-{BEAM_ID}"
     assert os.path.exists(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], ".beamsig-config"))
@@ -111,6 +117,20 @@ def test_installer_round_trip_gives_back_the_users_settings(home, mint):
     assert cfg("user.signingkey") == "~/.ssh/id_ed25519.pub"
     assert cfg("commit.gpgsign") == "true"
     assert cfg("tag.gpgsign") == ""
+
+
+def test_nothing_is_imported_from_the_current_folder(home, install):
+    """Python started from a repo full of planted stdlib names runs none of them:
+    not when verifying that repo, nor when installing or uninstalling there."""
+    repo, ran = home / "repo", home / "ran"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    for mod in ("argparse", "base64", "json", "subprocess"):
+        (repo / f"{mod}.py").write_text(f"open({str(ran)!r}, 'a').write('{mod}\\n')\n")
+    runs = [install(cwd=repo, check=False), install("--uninstall", cwd=repo, check=False)]
+    subprocess.run([os.path.join(ROOT, "bin", "beamsig"), "verify-commit"], cwd=repo,
+                   env=install.env, capture_output=True)
+    assert not ran.exists(), "ran from the repo: " + ran.read_text()
+    assert [p.returncode for p in runs] == [0, 0], [p.stderr for p in runs]
 
 
 def test_uninstall_refuses_to_delete_a_directory_that_is_not_ours(home):

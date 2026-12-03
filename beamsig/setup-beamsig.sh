@@ -126,12 +126,12 @@ printf 'Configuring beamsig for beam %s (%s) on %s\n\n' \
 # virtualenv. Debian splits the venv module into its own package.
 install_venv_pkg() {
     local versioned
-    versioned="python3.$(python3 -c 'import sys; print(sys.version_info.minor)')-venv"
+    versioned="python3.$(python3 -I -c 'import sys; print(sys.version_info.minor)')-venv"
     sudo apt-get install -y -q python3-venv >/dev/null 2>&1 ||
         sudo apt-get install -y -q "$versioned" >/dev/null 2>&1
 }
 
-if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+if ! python3 -I -c 'import ensurepip' >/dev/null 2>&1; then
     echo "Installing python3-venv..."
     # A fresh Beam image can ship with no apt package lists at all, in which
     # case the install fails with "has no installation candidate". Only pay for
@@ -145,7 +145,7 @@ if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
         }
     fi
 fi
-python3 -c 'import ensurepip' >/dev/null 2>&1 || {
+python3 -I -c 'import ensurepip' >/dev/null 2>&1 || {
     echo "error: python3 venv module still unavailable" >&2
     exit 1
 }

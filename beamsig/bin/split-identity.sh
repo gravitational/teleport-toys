@@ -21,7 +21,7 @@ grep -E '^(ssh|ecdsa|rsa)[^ ]*-cert-v01@openssh\.com ' "$ID_FILE" > "$OUT/ssh-ce
 grep -E '^@cert-authority ' "$ID_FILE" > "$OUT/known_hosts.ca" || true
 
 # 4. All X.509 certs, in order. First is the leaf, rest are CA chain.
-python3 - "$ID_FILE" "$OUT" <<'PY'
+python3 -I - "$ID_FILE" "$OUT" <<'PY'
 import re, sys, pathlib
 src = pathlib.Path(sys.argv[1]).read_text()
 out = pathlib.Path(sys.argv[2])
