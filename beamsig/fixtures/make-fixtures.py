@@ -23,11 +23,10 @@ import sys
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from beamsig import attest, sshsig  # noqa: E402
+from beamsig import attest, sshcrypto, sshsig  # noqa: E402
 from beamsig.wire import Writer  # noqa: E402
 
 CLUSTER = "example.beams.run"
@@ -85,8 +84,7 @@ def point(key) -> bytes:
 
 def ssh_sign(key, data: bytes) -> bytes:
     der = key.sign(data, ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
-    r, s = decode_dss_signature(der)
-    return Writer().string(KEYTYPE).string(Writer().mpint(r).mpint(s).bytes()).bytes()
+    return sshcrypto.der_to_ssh_ecdsa_sig(KEYTYPE, der)
 
 
 def options(pairs: dict) -> bytes:

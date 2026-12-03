@@ -2,9 +2,9 @@
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
-from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
 
-from .wire import Reader
+from .wire import Reader, Writer
 
 CURVES = {
     "nistp256": (ec.SECP256R1, hashes.SHA256),
@@ -18,6 +18,17 @@ RSA_HASHES = {
     "rsa-sha2-256": hashes.SHA256,
     "rsa-sha2-512": hashes.SHA512,
 }
+
+# Teleport's PIV-backed beam keys are P-256, and an ecdsa-sha2-nistp256
+# signature is over SHA-256. Other curves would need other digests.
+SUPPORTED_KEY_TYPE = "ecdsa-sha2-nistp256"
+
+
+def der_to_ssh_ecdsa_sig(keytype: str, der: bytes) -> bytes:
+    """Convert a DER ECDSA signature into an SSH signature blob."""
+    r, s = decode_dss_signature(der)
+    inner = Writer().mpint(r).mpint(s).bytes()
+    return Writer().string(keytype).string(inner).bytes()
 
 
 def load_ssh_pubkey(blob: bytes):

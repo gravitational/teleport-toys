@@ -85,7 +85,6 @@ def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, tmp_path):
     fake.HardwareKeyAgent = Agent
     fake.HASH_SHA256 = 1
     monkeypatch.setitem(sys.modules, "beamsig.hwagent", fake)
-    monkeypatch.delitem(sys.modules, "beamsig.sshagentshim", raising=False)
 
     from beamsig import cli, verify
     from conftest import fixture_path

@@ -27,7 +27,7 @@ def _sign_blob(payload: bytes, namespace: str, hash_alg: str = "sha512",
     # Imported here so that verifying needs neither grpc nor the generated
     # stubs: only signing talks to the hardware key agent.
     from .hwagent import HardwareKeyAgent, HASH_SHA256
-    from .sshagentshim import SUPPORTED_KEY_TYPE, der_to_ssh_ecdsa_sig
+    from .sshcrypto import SUPPORTED_KEY_TYPE, der_to_ssh_ecdsa_sig
     ident = ident_mod.load(identity_path)
     if not ident.hw_key:
         raise SystemExit("identity has no hardware key reference")
