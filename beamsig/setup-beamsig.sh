@@ -195,8 +195,8 @@ touch "$DIR/.beamsig-install"
 echo
 
 # --- build + configure ----------------------------------------------------
-# setup.sh builds the venv, generates the hardware key agent gRPC stubs and
-# exports the cluster CAs. install-global.sh writes ~/.gitconfig.
+# setup.sh builds the venv and generates the hardware key agent gRPC stubs;
+# install-global.sh pins the cluster CA and writes ~/.gitconfig.
 BEAMSIG_HOME="$DIR" "$DIR/bin/setup.sh"
 echo
 BEAMSIG_HOME="$DIR" "$DIR/bin/install-global.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
@@ -229,7 +229,7 @@ fi
 # checks git cannot make (pinned CA, bot-name must be a beam, commit time
 # inside the certificate window).
 "$DIR/bin/beamsig" verify-commit HEAD -C "$SMOKE" \
-    --ca "$CFG/pinned-user-ca.txt" --beam-id "$BEAM_ID" >/dev/null
+    --ca "$CFG/trusted/$TELEPORT_CLUSTER.ca" --beam-id "$BEAM_ID" >/dev/null
 
 printf 'Signed and verified as beam-%s\n' "$BEAM_ID"
 
@@ -245,7 +245,7 @@ beamsig is ready.
   installed       $DIR
   signer          beam-$BEAM_ID
   alias           $BEAM_ALIAS
-  trust anchor    $CFG/pinned-user-ca.txt
+  trust anchor    $CFG/trusted/$TELEPORT_CLUSTER.ca
 
   git commit      signed automatically ($AUTOSIGN; otherwise git commit -S)
   git log --show-signature  shows the beam that signed (plain git log too: $SHOWSIG)

@@ -121,12 +121,6 @@ def trust_anchors():
         for a in vmod.load_trust_anchors([cache], allow_empty=True):
             a.discovered = True
             out.append(a)
-    if not out:
-        for fallback in (os.path.join(_CFG, "pinned-user-ca.txt"),
-                         os.path.join(_HOME, "ca", "pinned-user-ca.txt")):
-            if os.path.exists(fallback):
-                out += vmod.load_trust_anchors([fallback], allow_empty=True)
-                break
     return out
 
 _TTY = sys.stdout.isatty() and not os.environ.get("BEAMSIG_PLAIN")

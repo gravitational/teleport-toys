@@ -61,26 +61,15 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 
-AUTOSIGN=true; SHOWSIG=false; EXTRA_CLUSTERS=()
+AUTOSIGN=true; SHOWSIG=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-autosign) AUTOSIGN=false ;;
     --showsig)     SHOWSIG=true ;;
     --no-showsig)  SHOWSIG=false ;;
-    --trust)       shift; EXTRA_CLUSTERS+=("${1:?--trust needs a cluster}") ;;
-    --trust=*)     EXTRA_CLUSTERS+=("${1#--trust=}") ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
-done
-
-# A cluster name becomes a URL and a filename, so accept only a bare hostname.
-HOST_RE='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
-for c in ${EXTRA_CLUSTERS[@]+"${EXTRA_CLUSTERS[@]}"}; do
-  if [[ ! $c =~ $HOST_RE ]]; then
-    echo "--trust: not a cluster hostname: $c" >&2
-    exit 2
-  fi
 done
 
 : "${BEAM_ID:?BEAM_ID is not set; are you inside a beam?}"
@@ -105,8 +94,8 @@ echo "== pinning Teleport SSH user CAs =="
 # label, and verification takes the authoritative cluster from the pin rather
 # than from the certificate -- which matters as soon as more than one tenant is
 # trusted, because the certificate's cluster extension is only a claim made by
-# whoever signed it. Nothing here is specific to this tenant: --trust <cluster>
-# adds another, or drop a <cluster>.ca file in by hand.
+# whoever signed it. Nothing here is specific to this tenant: `beamsig trust
+# <cluster>` adds another, or drop a <cluster>.ca file in by hand.
 STORE="$CFG/trusted"
 mkdir -p "$STORE"
 chmod 700 "$STORE"
@@ -135,13 +124,6 @@ pin_cluster() { # pin_cluster <cluster>
 }
 
 pin_cluster "$TELEPORT_CLUSTER"
-cp "$STORE/${TELEPORT_CLUSTER}.ca" "$CFG/pinned-user-ca.txt"
-CLUSTERS=("$TELEPORT_CLUSTER")
-for c in ${EXTRA_CLUSTERS[@]+"${EXTRA_CLUSTERS[@]}"}; do
-  if [ "$c" != "$TELEPORT_CLUSTER" ] && pin_cluster "$c"; then
-    CLUSTERS+=("$c")
-  fi
-done
 
 # allowed_signers is what stock ssh-keygen consults, and it has no notion of
 # which cluster a CA belongs to; list every trusted cluster's CA.
@@ -156,16 +138,7 @@ from beamsig import allowedsigners
 n = allowedsigners.sync()
 print(f"   {allowedsigners.default_path()}  ({n} CAs, pins + discovered)")
 ' || { echo "   error: could not write $CFG/allowed_signers" >&2; exit 1; }
-CA_FP=$("$LAB/venv/bin/python" -I - "$CFG/pinned-user-ca.txt" <<'PY'
-import sys, base64, hashlib
-for tok in open(sys.argv[1]).read().split():
-    if tok.startswith("AAAA"):
-        print("SHA256:" + base64.b64encode(
-            hashlib.sha256(base64.b64decode(tok)).digest()).decode().rstrip("="))
-        break
-PY
-)
-echo "   $CFG/pinned-user-ca.txt  ($CA_FP)"
+echo "   CA fingerprint: $(fingerprints "$STORE/$TELEPORT_CLUSTER.ca")"
 
 # A current copy of the certificate. The shim ignores user.signingkey and
 # refreshes this file itself on every signature, so it never goes stale; it is
@@ -223,8 +196,7 @@ Caveats worth knowing:
     verify Teleport certificates and will label the commits "Unverified".
   * The signer shown is the beam. The owner ($OWNER_EMAIL) is the person
     it acts for, not the signer.
-  * Trust is per tenant: ${CLUSTERS[*]}.
-    Add another with: $0 --trust <cluster>
-    or: $LAB/bin/beamsig trust <cluster>
+  * Trust is per tenant: $TELEPORT_CLUSTER.
+    Add another with: $LAB/bin/beamsig trust <cluster>
   * Undo with: $0 --uninstall
 EOF

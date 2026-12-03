@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the virtualenv, generate the gRPC stubs, and fetch the Teleport CAs.
+# Create the virtualenv and generate the gRPC stubs.
 # Everything beamsig needs to run from a fresh clone.
 set -euo pipefail
 LAB="${BEAMSIG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -28,29 +28,6 @@ mkdir -p gen
 touch gen/teleport/__init__.py \
       gen/teleport/hardwarekeyagent/__init__.py \
       gen/teleport/hardwarekeyagent/v1/__init__.py
-
-if [ -n "${TELEPORT_CLUSTER:-}" ]; then
-  echo "== exporting Teleport CAs from $TELEPORT_CLUSTER =="
-  mkdir -p ca
-  for t in user host tls-user tls-host; do
-    curl -fsS "https://${TELEPORT_CLUSTER}/webapi/auth/export?type=$t" \
-      -o "ca/export-$t.txt" && echo "  ca/export-$t.txt"
-  done
-  cp ca/export-user.txt ca/pinned-user-ca.txt
-  # the SSH certificate, for git's user.signingkey. Must be the CERTIFICATE:
-  # pointing user.signingkey at a bare key silently drops all beam identity.
-  if ./venv/bin/python -c '
-import sys; sys.path.insert(0, ".")
-from beamsig import identity
-open("ca/beam-cert.pub", "wb").write(identity.load().ssh_cert_line + b"\n")
-' 2>/dev/null; then
-    echo "  ca/beam-cert.pub"
-  else
-    echo "  (no Beam credentials found; skipped ca/beam-cert.pub)"
-  fi
-else
-  echo "== TELEPORT_CLUSTER unset, skipping CA export =="
-fi
 
 echo
 echo "Done. Next:"
