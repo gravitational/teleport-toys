@@ -133,6 +133,9 @@ func (r BeamsCommandRunner) Run(ctx context.Context, teamID, userID, text string
 		// Leave session IDs out of the log.
 		s.logRequest(ctx, "slash", text, "command", words[0])
 	}
+	if err := checkFlags(words); err != nil {
+		return "", trace.Wrap(err)
+	}
 
 	var out string
 	switch words[0] {
@@ -153,7 +156,7 @@ func (r BeamsCommandRunner) Run(ctx context.Context, teamID, userID, text string
 	case "add":
 		out, err = s.add(ctx, words[1:])
 		out = codeBlock(out)
-	case "exec", "publish", "unpublish", "rm", "scp":
+	case "exec", "publish", "unpublish", "rm":
 		out, err = s.target(ctx, words)
 		out = codeBlock(out)
 	case "claude":
@@ -382,10 +385,12 @@ func (s beamsSession) claude(ctx context.Context, args []string) (string, error)
 	}, args)
 }
 
-// claudeForBot runs Claude Code for a bot request. While planning it runs in
-// plan mode, where it can look around but not change anything; once the user
-// approves, it may use every tool.
-func (s beamsSession) claudeForBot(ctx context.Context, args []string, planning bool) (string, error) {
+// claudeForBot runs Claude Code for a bot request in the Slack thread's own
+// conversation, session: --continue would pick the beam's newest one, which
+// may be another thread's. While planning it runs in plan mode, where it can
+// look around but not change anything; once the user approves, it may use
+// every tool.
+func (s beamsSession) claudeForBot(ctx context.Context, args []string, planning bool, session string) (string, error) {
 	extraArgs := s.runner.Config.ClaudeArgs
 	if extraArgs == nil {
 		extraArgs = defaultClaudeArgs
@@ -401,7 +406,9 @@ func (s beamsSession) claudeForBot(ctx context.Context, args []string, planning 
 		command: func(continued bool, prompt string) []string {
 			command := append(append([]string{"claude", "-p"}, extraArgs...), mode...)
 			if continued {
-				command = append(command, "--continue")
+				command = append(command, "--resume", session)
+			} else {
+				command = append(command, "--session-id", session)
 			}
 			return append(command, prompt)
 		},
@@ -444,6 +451,74 @@ func (s beamsSession) codex(ctx context.Context, args []string) (string, error) 
 			return append(command, prompt)
 		},
 	}, args)
+}
+
+// codexForBot runs Codex for a bot request in the Slack thread's own
+// conversation: a new one, or session when set. It returns the answer and the
+// conversation's ID. Codex can't be given an ID up front and resume --last
+// picks the newest conversation in the directory, which may be another
+// thread's, so the ID comes from the thread.started event of --json.
+func (s beamsSession) codexForBot(ctx context.Context, name, session, prompt string) (string, string, error) {
+	extraArgs := s.runner.Config.CodexArgs
+	if extraArgs == nil {
+		extraArgs = defaultCodexArgs
+	}
+	s.timeout = defaultAgentTimeout
+	if s.runner.Config.CodexTimeout != "" {
+		timeout, err := time.ParseDuration(s.runner.Config.CodexTimeout)
+		if err != nil {
+			return "", "", trace.BadParameter("invalid beams.codex_timeout: %v", err)
+		}
+		s.timeout = timeout
+	}
+	command := append([]string{"codex", "exec", "--skip-git-repo-check", "--json"}, extraArgs...)
+	if session != "" {
+		command = append(command, "resume", session)
+	}
+	// Not through target: it truncates, and the answer is the last event.
+	out, err := s.userTSH(ctx, "beams", "exec", name, shellQuoteJoin(append(command, prompt))+" < /dev/null")
+	if err != nil {
+		// A failed run's JSON events are in the error.
+		out = trace.UserMessage(err)
+	}
+	var reply, failure string
+	for _, line := range strings.Split(out, "\n") {
+		var event struct {
+			Type     string                   `json:"type"`
+			ThreadID string                   `json:"thread_id"`
+			Message  string                   `json:"message"`
+			Error    struct{ Message string } `json:"error"`
+			Item     struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"item"`
+		}
+		if json.Unmarshal([]byte(line), &event) != nil {
+			continue
+		}
+		switch {
+		case event.Type == "thread.started":
+			session = event.ThreadID
+		case event.Type == "item.completed" && event.Item.Type == "agent_message":
+			reply = event.Item.Text
+		case event.Type == "error":
+			failure = event.Message
+		case event.Type == "turn.failed":
+			failure = event.Error.Message
+		}
+	}
+	if err != nil {
+		// An API error arrives as its own JSON document inside the message.
+		var api struct{ Error struct{ Message string } }
+		if json.Unmarshal([]byte(failure), &api) == nil && api.Error.Message != "" {
+			failure = api.Error.Message
+		}
+		if failure != "" {
+			err = trace.Errorf("Codex failed: %s", failure)
+		}
+		return "", "", trace.Wrap(err)
+	}
+	return reply, session, nil
 }
 
 // shellQuoteJoin quotes each argument for a POSIX shell.
@@ -556,21 +631,42 @@ func decodeBeams(output string) ([]map[string]any, error) {
 }
 
 // beamTargets returns the beam names a command acts on: the first positional
-// argument, or for scp the host part of every <beam>:<path> argument.
+// argument.
 func beamTargets(words []string) []string {
-	var names []string
 	for _, word := range words[1:] {
-		if strings.HasPrefix(word, "-") {
-			continue
-		}
-		if words[0] != "scp" {
+		if !strings.HasPrefix(word, "-") {
 			return []string{word}
 		}
-		if name, _, ok := strings.Cut(word, ":"); ok && name != "" {
-			names = append(names, name)
+	}
+	return nil
+}
+
+// userFlags are the tsh flags a user may type, per subcommand. tsh reads its
+// global flags, such as --identity and --proxy, anywhere on the command line
+// and expands @file arguments, so other flags could make it act as the bot.
+var userFlags = map[string][]string{
+	"add":     {"--region", "--roles", "--phase", "--share-connected-accounts", "--no-share-connected-accounts"},
+	"publish": {"--tcp", "--no-tcp"},
+}
+
+// checkFlags refuses words tsh would read as flags or @files, except
+// userFlags. Words after "--" are the remote command, and an agent's prompt is
+// sent quoted, so for claude and codex only the beam name is checked.
+func checkFlags(words []string) error {
+	args := words[1:]
+	if words[0] == "claude" || words[0] == "codex" {
+		args = args[:min(1, len(args))]
+	}
+	for _, word := range args {
+		if word == "--" {
+			break
+		}
+		flag, _, _ := strings.Cut(word, "=")
+		if strings.HasPrefix(word, "@") || strings.HasPrefix(word, "-") && !slices.Contains(userFlags[words[0]], flag) {
+			return trace.BadParameter("%q isn't allowed here; put a command's flags after --, like /beams exec <name> -- ls -la", word)
 		}
 	}
-	return names
+	return nil
 }
 
 // parseCommand splits a slash command into words like a shell would. Agent
@@ -804,8 +900,7 @@ func beamsHelp() string {
 /beams codex <name> [--continue] <prompt...>
 /beams publish <name> [--tcp]
 /beams unpublish <name>
-/beams rm <name>
-/beams scp <src> <dst>`)
+/beams rm <name>`)
 }
 
 func truncateSlackOutput(s string) string {

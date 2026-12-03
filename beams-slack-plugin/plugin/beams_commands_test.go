@@ -106,8 +106,6 @@ func TestBeamsResolveUser(t *testing.T) {
 func TestBeamTargets(t *testing.T) {
 	require.Equal(t, []string{"crisp-array"}, beamTargets([]string{"exec", "crisp-array", "make", "-j4"}))
 	require.Equal(t, []string{"crisp-array"}, beamTargets([]string{"publish", "--tcp", "crisp-array"}))
-	require.Equal(t, []string{"a", "b"}, beamTargets([]string{"scp", "a:/x", "b:/y"}))
-	require.Empty(t, beamTargets([]string{"scp", "local", "other"}))
 	require.Empty(t, beamTargets([]string{"rm"}))
 }
 
@@ -157,7 +155,13 @@ echo "$@" >> ` + logPath + `
 case "$3 $4" in
 "beams ls") echo '[{"id":"mine","owner":"access-plugin"},{"id":"theirs","owner":"access-plugin"}]' ;;
 "beams add") echo '{"id":"mine","owner":"access-plugin"}' ;;
-"beams exec") printf 'Built the page.\nBEAMS_BOT_ACTION: publish\n' ;;
+"beams exec")
+  case "$*" in
+  *"'--json'"*)
+    printf '%s\n' '{"type":"thread.started","thread_id":"codex-thread-1"}' \
+      '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Built the page.\nBEAMS_BOT_ACTION: publish"}}' ;;
+  *) printf 'Built the page.\nBEAMS_BOT_ACTION: publish\n' ;;
+  esac ;;
 "beams publish") echo '{"id":"mine","url":"https://mine.example"}' ;;
 *) echo ok ;;
 esac
@@ -183,7 +187,7 @@ func TestBeamsRequireConnection(t *testing.T) {
 	ctx := t.Context()
 
 	// Every beam action asks for authorization first and runs nothing.
-	for _, command := range []string{"ls", "add", "exec mine uname -a", "claude mine hi", "codex mine hi", "publish mine", "rm mine", "scp ./f mine:/tmp"} {
+	for _, command := range []string{"ls", "add", "exec mine -- uname -a", "claude mine hi", "codex mine hi", "publish mine", "rm mine"} {
 		out, err := runner.Run(ctx, "T1", "UALICE", command)
 		require.NoError(t, err, command)
 		require.Contains(t, out, "Before we can get started, you need to allow me to create beams as you.", command)
@@ -201,10 +205,13 @@ func TestBeamsRequireConnection(t *testing.T) {
 	// After connecting, commands run as the user, never as the bot.
 	_, err = runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
 	require.NoError(t, err)
-	for _, command := range []string{"add", "ls", "exec mine uname -a", "claude mine --continue \"what's failing?\"", "codex mine what's failing?", "codex mine -c fix it", "rm mine"} {
+	for _, command := range []string{"add", "ls", "exec mine -- uname -a", "claude mine --continue \"what's failing?\"", "codex mine what's failing?", "codex mine -c fix it", "rm mine"} {
 		_, err := runner.Run(ctx, "T1", "UALICE", command)
 		require.NoError(t, err, command)
 	}
+	// scp is refused: tsh would read or write its non-beam side on the plugin host.
+	_, err = runner.Run(ctx, "T1", "UALICE", "scp /var/lib/teleport-slack/identity/identity mine:/tmp/id")
+	require.ErrorContains(t, err, `unknown command "scp"`)
 	// ls is a readable list, not raw JSON in a code block.
 	out, err = runner.Run(ctx, "T1", "UALICE", "ls")
 	require.NoError(t, err)
@@ -214,7 +221,8 @@ func TestBeamsRequireConnection(t *testing.T) {
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.NotContains(t, string(calls), "--identity=/plugin-identity")
-	require.Contains(t, string(calls), "beams exec mine uname -a")
+	require.Contains(t, string(calls), "beams exec mine -- uname -a")
+	require.NotContains(t, string(calls), "beams scp")
 	require.Contains(t, string(calls), `beams exec mine 'claude' '-p' '--dangerously-skip-permissions' '--continue' 'what'\''s failing?'`)
 	require.Contains(t, string(calls), `beams exec mine 'codex' 'exec' '--skip-git-repo-check' '--dangerously-bypass-approvals-and-sandbox' 'what'\''s failing?'`)
 	require.Contains(t, string(calls), `beams exec mine 'codex' 'exec' '--skip-git-repo-check' '--dangerously-bypass-approvals-and-sandbox' 'resume' '--last' 'fix it'`)
@@ -231,6 +239,46 @@ func TestBeamsRequireConnection(t *testing.T) {
 	out, err = runner.Run(ctx, "T1", "UALICE", "status")
 	require.NoError(t, err)
 	require.Equal(t, "Not connected. Run `/beams connect`.", out)
+}
+
+// tsh reads its global flags anywhere and expands @file arguments, so user
+// words that tsh would read that way must never reach it.
+func TestBeamsRefusesTSHFlags(t *testing.T) {
+	tshPath, logPath := writeFakeTSH(t)
+	runner := BeamsCommandRunner{
+		Config: BeamsConfig{
+			TSHPath:     tshPath,
+			ProfilesDir: t.TempDir(),
+			BotName:     "teleport-beams-bot",
+			Users:       map[string]string{"UALICE": "alice@example.com"},
+		},
+		MintIdentity: fakeMint,
+	}
+	ctx := t.Context()
+	_, err := runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
+	require.NoError(t, err)
+
+	for _, command := range []string{
+		"exec mine --identity=/x -- id", "rm -i /x mine", "add --proxy=evil", "publish -di/x mine",
+		"add --console", "publish --format=yaml mine", "exec mine uname -a", "rm @/var/lib/teleport-slack/identity/identity",
+		"claude --identity=/x hi", "codex @/x hi",
+	} {
+		_, err := runner.Run(ctx, "T1", "UALICE", command)
+		require.ErrorContains(t, err, "isn't allowed here", command)
+	}
+	_, err = os.Stat(logPath)
+	require.True(t, os.IsNotExist(err), "refused commands never reach tsh")
+
+	for _, command := range []string{"add --roles=a,b", "add --region us-east-1", "exec mine -- ls -la", "publish --tcp mine", "claude mine -c --verbose please"} {
+		_, err := runner.Run(ctx, "T1", "UALICE", command)
+		require.NoError(t, err, command)
+	}
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(calls), "beams add --no-console --format=json --roles=a,b\n")
+	require.Contains(t, string(calls), "beams add --no-console --format=json --region us-east-1\n")
+	require.Contains(t, string(calls), "beams exec mine -- ls -la\n")
+	require.Contains(t, string(calls), "beams publish --tcp mine\n")
 }
 
 func TestBeamsRetryUntilReady(t *testing.T) {
@@ -281,4 +329,23 @@ exit 1
 	require.Contains(t, trace.UserMessage(err), "Process exited with status 1")
 
 	require.Equal(t, "…"+strings.Repeat("b", maxFailureOutput-1)+"c", outputTail(strings.Repeat("a", 50)+strings.Repeat("b", maxFailureOutput-1)+"c\n"))
+
+	// A failed Codex run reports Codex's last error, not its JSON events.
+	script = `#!/bin/sh
+printf '%s\n' '{"type":"thread.started","thread_id":"t1"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"turn.failed","error":{"message":"stream disconnected"}}'
+exit 1
+`
+	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	s.delegation, s.runner.MintIdentity = testSessionID, fakeMint
+	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
+	require.Equal(t, "Codex failed: stream disconnected", trace.UserMessage(err))
+
+	// An API error is JSON inside the message (codex-cli 0.170.0 in a real Beam); show only its text.
+	script = `#!/bin/sh
+printf '%s\n' '{"type":"turn.failed","error":{"message":"{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"requested model \\\"x\\\" is not supported\"}}"}}'
+exit 1
+`
+	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
+	require.Equal(t, `Codex failed: requested model "x" is not supported`, trace.UserMessage(err))
 }

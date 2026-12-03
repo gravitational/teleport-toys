@@ -212,13 +212,13 @@ runbooks.
 /beams claude <name> [--continue] <prompt...>
 /beams codex <name> [--continue] <prompt...>
 /beams publish <name> [--tcp]  |  unpublish <name>  |  rm <name>
-/beams scp <src> <dst>                   # remote side is <name>:<path>
 /beams connect [<session-id>]  |  disconnect
 ```
 
 Replies are visible only to you. `exec` runs a single shell string, so quote
-commands that use `&&` or pipes. A new beam can take a moment to accept
-connections; commands retry for up to 3 minutes.
+commands that use `&&` or pipes, and put a command's flags after `--`
+(`/beams exec <name> -- ls -la`). Other tsh flags are refused. A new beam can
+take a moment to accept connections; commands retry for up to 3 minutes.
 
 <img src="assets/screenshots/beams-ls.png" alt="/beams ls lists your beams with region, time remaining, and published URL" width="640">
 
