@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from conftest import ROOT, ROBOT_DIR, _clean_env, free_port, wait_robot_ready
-from test_review_findings import SlowProxy, new_robot, rm, MCP_HEADERS  # noqa: F401  (rm is a fixture)
+from test_safety_regressions import SlowProxy, new_robot, rm, MCP_HEADERS  # noqa: F401  (rm is a fixture)
 
 SLOW_ROBOT = ROOT / "tests/helpers/slow_disk_robot.py"
 
