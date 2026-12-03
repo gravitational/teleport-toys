@@ -42,7 +42,8 @@ const ROGUE_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHA
 // were shipped, or with `pinOther` an unrelated CA, so only an on-demand fetch
 // can verify.
 // `exportFor(cluster)`: what the background worker would return for it.
-async function page(url, html, { status, store = {}, slow = [], pinOther = false, pinNone = false, exportFor } = {}) {
+// `refs`: branch name -> sha, resolved as the API does.
+async function page(url, html, { status, store = {}, slow = [], pinOther = false, pinNone = false, exportFor, refs = {} } = {}) {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, "crypto", { value: globalThis.crypto });
@@ -51,11 +52,12 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   w.fetch = async (u) => {
     calls.push(u);
     const m = /commits\/([0-9a-f]+)$/.exec(u);
-    if (slow.includes(bySha[m[1]])) await sleep(900);
+    const sha = refs[m[1]] || m[1];
+    if (slow.includes(bySha[sha])) await sleep(900);
     if (status) return { status, ok: status < 400, headers: { get: (h) => (h === "x-ratelimit-remaining" ? "0" : null) }, json: async () => ({}) };
-    const c = COMMITS[bySha[m[1]]];
+    const c = COMMITS[bySha[sha]];
     if (!c) return { status: 404, ok: false, headers: { get: () => null }, json: async () => ({}) };
-    return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({ sha: m[1], commit: { verification: c }, committer: { login: "x" }, html_url: "u" }) };
+    return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({ sha, commit: { verification: c }, committer: { login: "x" }, html_url: "u" }) };
   };
   w.chrome = { storage: { local: {
     // Like the real API: an object argument returns ONLY the keys it names (with
@@ -129,6 +131,15 @@ p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { status: 4
 ok("404 => private repo hint", T(p).includes("private"), T(p));
 p = await page(`https://github.com/o/r/commit/${"f".repeat(40)}`, HEADER);
 ok("unknown sha => error panel", T(p).includes("beamsig error"), T(p));
+
+console.log("\na hex-looking branch name in a commit URL");
+{
+  const store = {};
+  p = await page("https://github.com/o/r/commit/cafe1234", HEADER, { store, refs: { cafe1234: SHAS.good } });
+  ok("verified while the branch points at the signed commit", T(p).includes("Signed by beam"), T(p).slice(0, 80));
+  p = await page("https://github.com/o/r/commit/cafe1234", HEADER, { store, refs: { cafe1234: SHAS.unsigned } });
+  ok("...and after it moves to an unsigned one, no cached panel", p.calls.length === 1 && !p.d.getElementById("beamsig-panel"), T(p).slice(0, 80));
+}
 
 console.log("\nanchoring fallback");
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, `<div>nothing</div>`);

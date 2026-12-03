@@ -162,7 +162,8 @@
       htmlUrl: json.html_url || null,
       fetchedAt: Date.now(),
     };
-    await cachePut(key, record);
+    // A hex-looking branch name passes SHA_RE and moves; only a sha is immutable.
+    if (String(json.sha || "").startsWith(sha.toLowerCase())) await cachePut(key, record);
     return record;
   }
 
