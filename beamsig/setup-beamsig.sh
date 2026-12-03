@@ -90,7 +90,7 @@ done
 
 # No git remote access is needed, and no tsh. curl reaches the cluster's public
 # CA export endpoint, which any Beam can do.
-for cmd in git curl tar python3 ssh-keygen openssl; do
+for cmd in git curl tar python3 ssh-keygen; do
     command -v "$cmd" >/dev/null || {
         echo "error: $cmd is required" >&2
         exit 1
