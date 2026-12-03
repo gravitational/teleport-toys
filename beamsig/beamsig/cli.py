@@ -382,8 +382,21 @@ def cmd_trust(a):
         print(f"beamsig trust: no SSH CA public keys in {cluster}'s export",
               file=sys.stderr)
         return 1
-    os.makedirs(store, mode=0o700, exist_ok=True)
     dest = os.path.join(store, f"{cluster}.ca")
+    if os.path.isfile(dest):
+        with open(dest) as f:
+            old = {x.fingerprint for x in vmod.parse_anchors(f.read(), dest, cluster)}
+        new = {x.fingerprint for x in anchors}
+        if old and old != new:
+            print(f"beamsig trust: {dest} already pins other keys for {cluster}; "
+                  "refusing to replace them", file=sys.stderr)
+            print(f"  pinned : {', '.join(sorted(old))}", file=sys.stderr)
+            print(f"  served : {', '.join(sorted(new))}", file=sys.stderr)
+            print("If the cluster rotated its CA, confirm the new fingerprint "
+                  f"out of band, then remove {dest} and run this again.",
+                  file=sys.stderr)
+            return 1
+    os.makedirs(store, mode=0o700, exist_ok=True)
     tmp = dest + ".tmp"
     with open(tmp, "wb") as f:
         f.write(data)

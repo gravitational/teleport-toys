@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from beamsig import cli
-from conftest import BEAM_ID, CLUSTER, INSIDE, fixture, fixture_path
+from conftest import BEAM_ID, CA_FP, CLUSTER, INSIDE, fixture, fixture_path
 
 CA = fixture_path("teleport-user-ca.txt")
 
@@ -106,6 +106,22 @@ def test_trust_pins(capsys, tmp_path, monkeypatch):
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
     rc, out, _ = run(capsys, "trust", CLUSTER, "--store", str(tmp_path))
     assert rc == 0
+    assert (tmp_path / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
+
+
+def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
+    """Pinned to one CA, the host now serves another: keep the pin and say so."""
+    from beamsig import discover, verify
+    import base64
+    other = mint.pubkey_blob(mint.seeded_key("other CA"))
+    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
+    assert run(capsys, "trust", CLUSTER, "--store", str(tmp_path))[0] == 0
+    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: (
+        f"cert-authority ecdsa-sha2-nistp256 {base64.b64encode(other).decode()} "
+        f"clustername={CLUSTER}&type=user\n").encode())
+    rc, _, err = run(capsys, "trust", CLUSTER, "--store", str(tmp_path))
+    assert rc != 0
+    assert CA_FP in err and verify.fp(other) in err
     assert (tmp_path / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
