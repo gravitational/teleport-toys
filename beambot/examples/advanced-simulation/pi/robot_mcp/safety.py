@@ -118,6 +118,8 @@ def trip(reason, source="local", broadcast=True):
 def reset(by):
     """Returns an error text if the saved latch could not be removed (a restart would latch again), or ""."""
     with _lock:
+        # A heartbeat heard before the reset may predate the STOP: wait for one from an un-latched safety node.
+        _heartbeat["last"] = None
         _state.update(estopped=False, reason=None, since=None, source=None)
     err = _save()
     log.warning("E-STOP reset by %s", by)

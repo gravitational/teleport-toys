@@ -323,6 +323,25 @@ def test_a_latched_safety_node_sends_no_heartbeat_so_a_node_that_missed_the_stop
     assert not call(drive.port, "act_turn", TURN)["isError"]
 
 
+def test_a_drive_node_reset_while_the_safety_node_is_latched_does_not_move(node):
+    """STOP, then a reset of the drive node alone: it trusted the heartbeat it heard before the STOP and drove."""
+    mesh = free_udp_port()
+    shared = dict(estop_port=mesh, heartbeat=False, ESTOP_BROADCAST="127.255.255.255", ESTOP_HEARTBEAT_MS=200)
+    guard = ready(node(role="safety", **shared))
+    drive = ready(node(**shared))
+    assert not call(guard.port, "safety_stop", {"reason": "person in the way"})["isError"]
+    end = time.time() + 5
+    while not healthz(drive.port)[1]["estop"]["estopped"]:
+        assert time.time() < end, "the STOP never reached the drive node"
+        time.sleep(0.01)
+    assert not call(drive.port, "admin_reset_estop", {"confirm": True})["isError"]
+    res = call(drive.port, "act_turn", TURN)
+    assert res["isError"] and "No heartbeat from the safety node" in text(res), res
+    assert not call(guard.port, "admin_reset_estop", {"confirm": True})["isError"]
+    ready(drive)                                          # a heartbeat heard after the reset arms it
+    assert not call(drive.port, "act_turn", TURN)["isError"]
+
+
 # =========================================================================== 4. NaN is refused
 @pytest.mark.parametrize("impl", ["stdlib", "sdk"])
 def test_nan_speed_is_refused_and_odometry_stays_finite(node, impl):
