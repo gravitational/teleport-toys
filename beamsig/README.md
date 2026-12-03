@@ -361,10 +361,6 @@ cluster and UUID, so anyone can draw any Beam's robot.
 - `install-global.sh` signs in *every* repository on the Beam, including ones
   pushed to GitHub.
 
-[`REPORT.md`](REPORT.md) is the full write-up: what was measured, what a
-verified signature does and does not prove, the experiments behind each claim,
-and feature requests and papercuts for Beams and Teleport.
-
 ## Development
 
 ```bash
@@ -382,8 +378,7 @@ fixture CA outside a test.** Regenerate them with
 `python3 fixtures/make-fixtures.py`. The test suite fails if the committed
 copies drift.
 
-The scripts behind `REPORT.md` are in [`experiments/`](experiments/), and most
-need a live Beam. The demo GIFs are rebuilt with `demo/make-gifs.sh` (see
+The demo GIFs are rebuilt with `demo/make-gifs.sh` (see
 [`demo/README.md`](demo/README.md)).
 
 ## Layout
@@ -403,16 +398,13 @@ need a live Beam. The demo GIFs are rebuilt with `demo/make-gifs.sh` (see
 | `extension/` | browser extension that shows beam signatures on GitHub |
 | `fixtures/` | synthetic signatures, CA exports and an attestation bundle, plus the generator |
 | `tests/` | Python test suite |
-| `experiments/` | the experiment scripts, logs and CMS fixtures behind `REPORT.md` |
-| `demo/` | asciinema casts, GIFs and the script that generates them |
-| `proto/` | Teleport hardware key agent and Beams protobufs, vendored from `gravitational/teleport` |
-| `REPORT.md` | the findings write-up |
+| `demo/` | demo GIFs and the scripts that generate them |
+| `proto/` | Teleport hardware key agent protobuf, vendored from `gravitational/teleport` |
 
 `main.sh` packs from `git ls-files --cached --others --exclude-standard`, so
 local edits travel but anything `.gitignore`d stays behind. That includes the
-throwaway private keys the experiments mint under `exp5/` and
-`exp-multitenant/`, and archived copies of the identity file. Nothing outlives
-the Beam.
+throwaway private keys the test scripts mint and archived copies of the
+identity file. Nothing outlives the Beam.
 
 ## License
 

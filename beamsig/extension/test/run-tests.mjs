@@ -99,7 +99,7 @@ ok(
   wire.TD.decode(cert.extensions.get("bot-name@goteleport.com")) ===
     `beam-${EXPECTED_BEAM_ID}`
 );
-ok("serial is 0 (REPORT.md §6.4)", cert.serial === 0, String(cert.serial));
+ok("serial is 0", cert.serial === 0, String(cert.serial));
 ok("cert type is user", cert.certType === 1);
 ok(
   "principals are the generic logins",
@@ -276,7 +276,7 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
   ok("a truncated chain is refused", bad);
 }
 
-console.log("\nknown break: backdating (REPORT.md §4(c))");
+console.log("\nknown break: backdating");
 // Note the namespace: this fixture is an artifact signature, not a commit, so
 // it carries beamsig.artifact.v1. Namespaces are per-use and enforced above.
 const back = await verify.verifySSHSig(

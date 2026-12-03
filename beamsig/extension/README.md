@@ -211,7 +211,7 @@ node test/chrome-check.mjs <commit-url>  # real page in Chrome; checks the ancho
 Runs the real crypto against the committed fixtures: synthetic beam signatures
 minted by `../fixtures/make-fixtures.py`, which verify against their
 long-expired certificate given a time inside its window. Covers the positive path, the negative
-cases from `REPORT.md` §4 (tampered payload, bare key, untrusted CA, namespace
+cases (tampered payload, bare key, untrusted CA, namespace
 mismatch, time outside the window, beam-id mismatch), the known backdating break,
 and the URL/payload parsing in `github.js`.
 
@@ -280,11 +280,10 @@ node extension/test/make-preview-data.mjs
   failure rather than as a mismatch we can name.
 - **No RSA with SHA-1.** `ssh-rsa` signatures are refused, as OpenSSH refuses
   them. RSA CAs must sign with `rsa-sha2-256` or `rsa-sha2-512`.
-- **No revocation.** Consistent with `REPORT.md` §4(f): nothing here can be
-  revoked, and a signature from a compromised beam keeps verifying.
+- **No revocation.** Nothing here can be revoked, and a signature from a
+  compromised beam keeps verifying.
 - **No server-side time anchor.** The window shown is the one the signer chose.
-  Fixing that needs an RFC 3161 timestamp or an audit anchor —
-  `REPORT.md` §5 "Hardening" items 1–3.
+  Fixing that needs an RFC 3161 timestamp or an audit anchor.
 
 ## Files
 

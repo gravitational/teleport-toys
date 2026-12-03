@@ -15,22 +15,19 @@ ca/
 # certificates (and the owner's email, roles and login IP). No private key can
 # be in them -- the beam key is non-exportable -- but they are credential files,
 # they trip secret scanners on the "BEGIN PIV YUBIKEY PRIVATE KEY" header, and
-# the certs expire 61 minutes after issue anyway. Reproduce with
-# experiments/watch-renewal.py.
+# the certs expire 61 minutes after issue anyway.
 archive/
 inventory/
 split/
 
 # Throwaway CA and user keys minted by the test scripts. Globbed, not
-# enumerated: an explicit list missed exp-multitenant/ and staged its private
-# keys, which is the same mistake that once shipped exp5/ to a Beam. The test
-# scripts regenerate these on every run; never commit private keys, even
-# disposable ones. Anchored so it does not swallow experiments/.
+# enumerated, so a new directory is covered too. The test scripts regenerate
+# these on every run; never commit private keys, even disposable ones.
 /exp[0-9]*/
 /exp-*/
 testkeys/
 
-# Nested git repositories created by the experiments.
+# Nested scratch git repositories.
 repos/
 
 # runtime log of the ssh-agent shim
