@@ -1,8 +1,8 @@
 """Render a beam's robot avatar in a terminal.
 
-The browser extension shows a deterministic robot per beam UUID, which is a
-genuinely good recognition aid: you learn a beam's face faster than you learn
-32 hex digits. This brings the same robot to `git log` and `beamsig verify`.
+The browser extension shows a deterministic robot per beam, seeded by
+`<cluster>/<beam UUID>`, which is a genuinely good recognition aid: you learn
+a beam's face faster than you learn 32 hex digits. This brings the same robot to `git log` and `beamsig verify`.
 
 The robot design is NOT reimplemented here. `extension/tools/avatar/
 teleport_avatar.py` is the single source of truth; its `choices_for(seed)` is

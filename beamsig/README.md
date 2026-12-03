@@ -325,9 +325,9 @@ UNTRUSTED TENANT: the signature is intact, but we have no CA for the cluster it 
 
 ## Robot avatars
 
-Each Beam has a deterministic robot, generated from its UUID, which appears
-beside `git log` output, in `beamsig avatar`, and in the browser extension. The
-CLI renders the same robot as the extension, from
+Each Beam has a deterministic robot, generated from its cluster and UUID, which
+appears beside `git log` output, in `beamsig avatar`, and in the browser
+extension. The CLI renders the same robot as the extension, from
 `extension/tools/avatar/teleport_avatar.py`, so the two cannot drift. It needs
 `cairosvg`, which is optional in `requirements.txt` and needs `libcairo2`.
 Without it, the robot is silently skipped.
@@ -338,7 +338,7 @@ preference. `BEAMSIG_AVATAR_FORCE=1` sends an image anyway, which only helps
 if your pager passes escapes through.
 
 **It is a recognition aid, never evidence.** It is a pure function of the
-UUID, so anyone can draw any Beam's robot.
+cluster and UUID, so anyone can draw any Beam's robot.
 
 ## Limitations
 

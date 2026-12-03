@@ -354,7 +354,8 @@ def do_verify(argv):
     # image would be eaten by less and its base64 sprayed across the screen.
     try:
         from beamsig import termavatar
-        robot = termavatar.render(att.beam_id, cols=12)
+        # Seeded like the extension: a beam is (cluster, beam id).
+        robot = termavatar.render(f"{att.cluster}/{att.beam_id}", cols=12)
         body = termavatar.side_by_side(robot, body)
     except Exception:
         pass

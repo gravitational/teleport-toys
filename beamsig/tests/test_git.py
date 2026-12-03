@@ -170,3 +170,19 @@ def test_git_log_leads_with_the_delegation_chain(repo):
     assert out[good + 2].strip().startswith("└── user (owner@example.com)")
     assert "NOT the signer" in out[good + 2]
     assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"
+
+
+def test_git_log_robot_is_seeded_by_cluster_and_beam_id(repo, tmp_path):
+    """Another tenant can mint our beam id, so the robot is seeded by (cluster, beam id)."""
+    seeds = tmp_path / "seeds"
+    stub = tmp_path / "stub_avatar.py"  # records the seed; a fake cairosvg makes it draw nothing
+    stub.write_text(
+        "import sys, types\n"
+        "sys.modules['cairosvg'] = types.SimpleNamespace(svg2png=lambda **k: b'')\n"
+        "def choices_for(seed, version=None):\n"
+        f"    open({str(seeds)!r}, 'a').write(seed + '\\n')\n"
+        "def render(c, size=None, background=True):\n"
+        "    return ''\n")
+    repo("log", "-1", "--show-signature", repo.commit_at(INSIDE),
+         extra={"BEAMSIG_AVATAR": "blocks", "BEAMSIG_AVATAR_MODULE": str(stub)})
+    assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}

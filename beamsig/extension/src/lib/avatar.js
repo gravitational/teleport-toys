@@ -7,7 +7,7 @@
 // rendered by the Python and test/run-tests.mjs checks this port byte-for-byte,
 // so edit both together and regenerate with tools/avatar/make-golden.py.
 //
-// Used to give each beam a recognisable face, seeded by the beam UUID. It is
+// Used to give each beam a recognisable face, seeded by `<cluster>/<beam UUID>`. It is
 // decoration for recognition only: it carries no information and attests to
 // nothing.
 //

@@ -299,7 +299,7 @@ node extension/test/make-preview-data.mjs
 | `src/lib/discover.js` | discovery: allowlist match and CA-export parsing (twin of `beamsig/discover.py`) |
 | `src/background.js` | background worker that fetches a cluster's CA for discovery (content scripts cannot: CORS) |
 | `src/lib/verify.js` | the beam-aware policy — port of `beamsig/verify.py` |
-| `src/lib/avatar.js` | deterministic robot avatar seeded by beam UUID — JS port of `tools/avatar/teleport_avatar.py` |
+| `src/lib/avatar.js` | deterministic robot avatar seeded by cluster and beam UUID — JS port of `tools/avatar/teleport_avatar.py` |
 | `src/github.js` | page routing, API fetch, cache, committer-date extraction |
 | `src/ui.js` | panel and badge rendering, and the three-tier honesty rules |
 | `src/content.js` | orchestration, DOM anchoring, SPA navigation |
@@ -320,9 +320,9 @@ step; the checks are in the same order in both, with the same messages.
 ## Beam avatars
 
 Each beam gets a generated robot (grey paneled body, coloured highlights), seeded
-by its UUID, shown in the panel header and in list badges so the same beam is
-recognisable at a glance. It is decoration only: it carries no information and
-attests to nothing.
+by `<cluster>/<beam UUID>`, shown in the panel header and in list badges so the
+same beam is recognisable at a glance. It is decoration only: it carries no
+information and attests to nothing.
 
 The Python in `tools/avatar/` is the source of truth; `src/lib/avatar.js` is a
 port. After changing a part or weight, bump `VERSION` in both (existing avatars
