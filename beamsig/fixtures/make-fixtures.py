@@ -147,7 +147,7 @@ def delegated_certificate(ca, beam_key, owner=OWNER, beam_id=DELEGATED_BEAM_ID,
                        b"beamsig fixture: delegated nonce")
 
 
-def beam_certificate(ca, beam_key) -> bytes:
+def beam_certificate(ca, beam_key, cluster=None) -> bytes:
     exts = {
         "bot-instance-id@goteleport.com": BOT_INSTANCE_ID,
         "bot-name@goteleport.com": f"beam-{BEAM_ID}",
@@ -159,7 +159,7 @@ def beam_certificate(ca, beam_key) -> bytes:
         "permit-pty": "",
         "private-key-policy": "none",
         "teleport-roles": json.dumps({"roles": ROLES}, separators=(",", ":")),
-        "teleport-route-to-cluster": CLUSTER,
+        "teleport-route-to-cluster": cluster or CLUSTER,
         "teleport-traits": json.dumps(TRAITS, separators=(",", ":")),
     }
     # Key ID: on earlier Beams, the owner the beam impersonates.
@@ -263,6 +263,13 @@ def main():
     write("sig-forged.sig",
           sshsig_over(beam_key, beam_certificate(seeded_key("rogue CA"), beam_key),
                       msg, "git"))
+    # The same forgery, claiming the cluster in upper case and with a trailing
+    # dot: a pin must still catch both spellings.
+    for name, claim in (("sig-forged-upper.sig", "EXAMPLE.beams.run"),
+                        ("sig-forged-dot.sig", CLUSTER + ".")):
+        write(name, sshsig_over(
+            beam_key, beam_certificate(seeded_key("rogue CA"), beam_key, claim),
+            msg, "git"))
 
     subjects = []
     for name, body in (("out1.bin", b"beamsig attestation subject 1\n"),

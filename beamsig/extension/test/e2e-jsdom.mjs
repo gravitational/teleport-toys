@@ -267,9 +267,8 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
     p.d.querySelector(".beamsig-head-title")?.textContent === "other.beams.run" && T(p).includes("NOT authoritative"), T(p).slice(0, 120));
 
   // sig-forged.sig with the claim spelled EXAMPLE.beams.run, or example.beams.run.
-  // (make-fixtures.py with that CLUSTER).
   for (const [spelling, file, sha] of [["in upper case", "sig-forged-upper.sig", "8"], ["with a trailing dot", "sig-forged-dot.sig", "7"]]) {
-    COMMITS[file] = { signature: readFileSync(join(here, file), "utf8"), payload: MSG, verified: false, reason: "unknown_signature_type" };
+    COMMITS[file] = { signature: fx(file), payload: MSG, verified: false, reason: "unknown_signature_type" };
     SHAS[file] = sha.repeat(40);
     bySha[SHAS[file]] = file;
     for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
