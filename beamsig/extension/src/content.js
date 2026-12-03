@@ -209,7 +209,7 @@
 
   // GitHub's DOM is not a contract, so this is a cascade that always ends up
   // somewhere visible. Verified against github.com in Chrome 152 (Oct 2026) by
-  // test/chrome-check.mjs, which prints the chosen anchor and the live DOM.
+  // comparing the chosen anchor with the live DOM.
   //
   // GitHub currently renders the commit header with Primer React and CSS
   // modules, so class names carry a per-build hash suffix:
@@ -286,7 +286,7 @@
       node.classList.add("beamsig-floating");
       document.body.appendChild(node);
     }
-    // Recorded so test/chrome-check.mjs can report the anchor exactly rather
+    // Recorded so a check on a live page can read the anchor exactly rather
     // than inferring it from the panel's siblings.
     document.documentElement.setAttribute(
       "data-beamsig-anchor",
