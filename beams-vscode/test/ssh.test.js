@@ -6,49 +6,86 @@ const test = require('node:test');
 
 const { ensureBeamSshConfig } = require('../out/ssh');
 
-test('repairs only the matching legacy Beam SSH blocks', async () => {
+// What `tsh config --proxy <cluster>` prints: the CertificateFile is under that cluster's own keys directory.
+const tshConfig = (cluster) => [
+    `# Begin generated Teleport configuration for ${cluster} by tsh`,
+    `Host *.${cluster} ${cluster}`,
+    '    UserKnownHostsFile "/home/u/.tsh/known_hosts"',
+    `    IdentityFile "/home/u/.tsh/keys/${cluster}/u"`,
+    `    CertificateFile "/home/u/.tsh/keys/${cluster}/u-ssh/${cluster}-cert.pub"`,
+    '',
+    `Host *.${cluster} !${cluster}`,
+    '    Port 3022',
+    `    ProxyCommand "/usr/local/bin/tsh" proxy ssh --cluster=${cluster} --proxy=${cluster}:443 %r@%h:%p`,
+    '# End generated Teleport configuration',
+].join('\n');
+
+const beamEntry = (alias, beamId, cluster) => [
+    `Host ${alias}`,
+    `    HostName ${beamId}.${cluster}`,
+    '    User beams',
+    '    UserKnownHostsFile /dev/null',
+    '    RemoteCommand bash',
+].join('\n');
+
+// The fake tsh is a shell script, and on macOS the extension prefers Teleport Connect's tsh over PATH.
+const realTshWins = process.platform === 'win32'
+    || (process.platform === 'darwin' && fs.existsSync('/Applications/Teleport Connect.app/Contents/MacOS/tsh.app/Contents/MacOS/tsh'));
+
+test('leaves the other domain\'s SSH entries alone and adds this cluster\'s block from tsh config', { skip: realTshWins }, async () => {
     const originalHome = process.env.HOME;
     const originalUserProfile = process.env.USERPROFILE;
+    const originalPath = process.env.PATH;
     const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'beam-vs-code-'));
     const configPath = path.join(testHome, '.ssh', 'config');
     const backupPath = `${configPath}.teleport-beams.bak`;
-    fs.mkdirSync(path.dirname(configPath));
-    const originalConfig = [
-        'Host unrelated',
-        '    HostName api.example.beams.run',
-        '',
-        '# BEGIN Teleport Beams',
-        'Host *.example.beams.run !example.beams.run',
-        '    ProxyCommand tsh proxy ssh --proxy=example.beams.run:443 %h',
-        '',
-        'Host vscode--beam-1.example.beams.sh',
-        '    HostName beam-1.example.beams.run',
-        '# END Teleport Beams',
-        '',
-    ].join('\n');
-    fs.writeFileSync(configPath, originalConfig);
+    const binDir = path.join(testHome, 'bin');
+    fs.mkdirSync(binDir);
 
     try {
         process.env.HOME = testHome;
         process.env.USERPROFILE = testHome;
-        const host = await ensureBeamSshConfig('beam-1', 'example.beams.sh');
-        const config = fs.readFileSync(configPath, 'utf8');
+        process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
+        for (const [cluster, other] of [['example.beams.run', 'example.beams.sh'], ['example.beams.sh', 'example.beams.run']]) {
+            fs.writeFileSync(path.join(binDir, 'tsh'), `#!/bin/sh\n[ "$*" = "config --proxy ${cluster}" ] || exit 1\ncat <<'EOF'\n${tshConfig(cluster)}\nEOF\n`, { mode: 0o755 });
+            const originalConfig = [
+                '# BEGIN Teleport Beams',
+                beamEntry(`vscode+beam-1.${other}`, 'beam-1', other),
+                '',
+                beamEntry(`vscode+beam-2.${cluster}`, 'beam-2', cluster),
+                '',
+                tshConfig(other),
+                '# END Teleport Beams',
+                '',
+            ].join('\n');
+            fs.rmSync(path.dirname(configPath), { recursive: true, force: true });
+            fs.mkdirSync(path.dirname(configPath));
+            fs.writeFileSync(configPath, originalConfig);
 
-        assert.equal(host, 'vscode--beam-1.example.beams.sh');
-        assert.match(config, /Host \*\.example\.beams\.sh !example\.beams\.sh/);
-        assert.match(config, /ProxyCommand .*--proxy=example\.beams\.sh:443/);
-        assert.match(config, /HostName beam-1\.example\.beams\.sh/);
-        assert.match(config, /HostName api\.example\.beams\.run/);
-        assert.equal(fs.readFileSync(backupPath, 'utf8'), originalConfig);
-        if (process.platform !== 'win32') {
+            assert.equal(await ensureBeamSshConfig('beam-1', cluster), `vscode--beam-1.${cluster}`);
+            let config = fs.readFileSync(configPath, 'utf8');
+            assert.ok(config.startsWith(originalConfig.slice(0, originalConfig.indexOf('# END Teleport Beams'))), config);
+            assert.ok(config.includes(beamEntry(`vscode--beam-1.${cluster}`, 'beam-1', cluster)), config);
+            assert.ok(config.includes(`CertificateFile "/home/u/.tsh/keys/${cluster}/u-ssh/${cluster}-cert.pub"`), config);
+            assert.ok(config.includes(`--proxy=${cluster}:443 %r@teleport.internal/beams/alias=`), config);
+
+            assert.equal(await ensureBeamSshConfig('beam-2', cluster), `vscode--beam-2.${cluster}`);
+            config = fs.readFileSync(configPath, 'utf8');
+            assert.ok(config.includes(beamEntry(`vscode--beam-2.${cluster}`, 'beam-2', cluster)), config);
+            assert.ok(!config.includes('vscode+beam-2'), config);
+            assert.ok(config.includes(beamEntry(`vscode+beam-1.${other}`, 'beam-1', other)), config);
+            assert.ok(config.includes(tshConfig(other)), config);
+
+            assert.equal(fs.readFileSync(backupPath, 'utf8'), originalConfig);
             assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
             assert.equal(fs.statSync(backupPath).mode & 0o777, 0o600);
+            assert.deepEqual(fs.readdirSync(path.dirname(configPath)).sort(), [
+                'config',
+                'config.teleport-beams.bak',
+            ]);
         }
-        assert.deepEqual(fs.readdirSync(path.dirname(configPath)).sort(), [
-            'config',
-            'config.teleport-beams.bak',
-        ]);
     } finally {
+        process.env.PATH = originalPath;
         if (originalHome === undefined) {
             delete process.env.HOME;
         } else {
