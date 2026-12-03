@@ -113,20 +113,6 @@ def test_installer_round_trip_gives_back_the_users_settings(home, install):
     assert cfg("tag.gpgsign") == "" and cfg("log.showSignature") == ""
 
 
-@pytest.mark.parametrize("before", [None, "false"])
-def test_reinstall_gives_back_tag_gpgsign_from_an_older_install(home, install, before):
-    """An older install set tag.gpgsign=true, which makes plain `git tag` fail."""
-    if before:
-        cfg("tag.gpgsign", before)
-    rec = os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "gitconfig-installed")
-    gitconfig.apply(rec, {"tag.gpgsign": "true"})
-    install()
-    assert cfg("tag.gpgsign") == (before or "")
-    assert "tag.gpgsign" not in gitconfig.load(rec)
-    install("--uninstall")
-    assert cfg("tag.gpgsign") == (before or "")
-
-
 def test_installer_refuses_to_replace_a_pin(install, mint):
     """CLUSTER is pinned to another CA, and the cluster now serves the fixture CA."""
     import base64

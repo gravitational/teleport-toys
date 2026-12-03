@@ -19,7 +19,6 @@ KEYS=(
   user.name user.email
   gpg.format gpg.ssh.program gpg.ssh.allowedSignersFile user.signingkey
   commit.gpgsign log.showSignature
-  tag.gpgsign  # no longer set; install and uninstall undo it from older installs
 )
 
 # What install changed, and what each key held before (beamsig/gitconfig.py).
@@ -172,8 +171,6 @@ SETTINGS=(
   "commit.gpgsign=$AUTOSIGN"
   "log.showSignature=$SHOWSIG"
 )
-# An older install set tag.gpgsign=true; give the user's own value back.
-gitconfig restore "$RECORD" tag.gpgsign
 gitconfig apply "$RECORD" "${SETTINGS[@]}"
 
 for k in "${KEYS[@]}"; do
