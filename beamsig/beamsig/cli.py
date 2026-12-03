@@ -238,7 +238,7 @@ def cmd_verify_attestation(a):
         with open(a.envelope) as fh:
             env = json.load(fh)
         stmt, raw, sig = attest_mod.open_envelope(env)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:   # RecursionError: deeply nested JSON
         print(f"BEAMSIG VERIFY FAILED: {e}", file=sys.stderr)
         return 2
     def run(anchors):

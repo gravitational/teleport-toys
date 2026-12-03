@@ -77,9 +77,10 @@ def test_verify_attestation_digest_mismatch(capsys, tmp_path):
     assert "out1.bin digest mismatch" in err
 
 
-def test_verify_attestation_malformed(capsys, tmp_path):
+@pytest.mark.parametrize("text", ["{not json", "[" * 200000 + "]" * 200000])
+def test_verify_attestation_malformed(capsys, tmp_path, text):
     bad = tmp_path / "bad.json"
-    bad.write_text("{not json")
+    bad.write_text(text)
     rc, _, err = run(capsys, "verify-attestation", str(bad), "--ca", CA)
     assert rc == 2
     assert "BEAMSIG VERIFY FAILED" in err
