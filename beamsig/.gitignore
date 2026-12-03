@@ -20,12 +20,16 @@ archive/
 inventory/
 split/
 
-# Throwaway CA and user keys minted by the test scripts. Globbed, not
-# enumerated, so a new directory is covered too. The test scripts regenerate
-# these on every run; never commit private keys, even disposable ones.
+# Local scratch CA and user keys. Globbed, not enumerated, so a new directory
+# is covered too. Never commit private keys, even disposable ones.
 /exp[0-9]*/
 /exp-*/
 testkeys/
+
+# Demo recordings that demo/make-gifs.sh regenerates; only
+# beamsig-install-short.gif and beamsig-commit.gif are committed.
+/demo/*.cast
+/demo/beamsig-install.gif
 
 # Nested scratch git repositories.
 repos/

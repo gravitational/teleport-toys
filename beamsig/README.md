@@ -402,9 +402,9 @@ The demo GIFs are rebuilt with `demo/make-gifs.sh` (see
 | `proto/` | Teleport hardware key agent protobuf, vendored from `gravitational/teleport` |
 
 `main.sh` packs from `git ls-files --cached --others --exclude-standard`, so
-local edits travel but anything `.gitignore`d stays behind. That includes the
-throwaway private keys the test scripts mint and archived copies of the
-identity file. Nothing outlives the Beam.
+local edits travel but anything `.gitignore`d stays behind. That includes local
+scratch private keys and archived copies of the identity file. Nothing outlives
+the Beam.
 
 ## License
 
