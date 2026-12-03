@@ -355,22 +355,19 @@ def run_claude(worker, prompt_text, timeout=240):
     os.unlink(tmp.name)
     if FAKE_AGENT or (LOCAL and not shutil.which("claude")):
         return None   # caller falls back to a canned response for dry runs
-    if LOCAL:
-        # Practice mode runs Claude on THIS machine (useful inside a build Beam,
-        # see CUSTOMIZING.md), so never bypass permissions here. --tools makes
-        # Read, Glob and Grep the only built-in tools, --strict-mcp-config
-        # drops MCP servers from the local config, and dontAsk denies anything
-        # else instead of prompting. --restricted confines Read, Glob and Grep
-        # to the run folder (the working directory), refuses bypassPermissions
-        # and ignores user, project and local settings files. Claude can't
-        # write files, run commands or read outside the run folder. A Claude
-        # Code too old to know --restricted exits with an error, so the run
-        # fails instead of running unconfined.
-        flags = ('--tools "Read,Glob,Grep" --allowedTools "Read,Glob,Grep" '
-                 '--strict-mcp-config --permission-mode dontAsk --restricted')
-    else:
-        # Inside a disposable worker Beam, which is the sandbox.
-        flags = "--permission-mode bypassPermissions"
+    # Claude only reads files and prints its answer, so it gets nothing more, in
+    # practice mode (on THIS machine, see CUSTOMIZING.md) or in a worker Beam
+    # (which can reach the database and the internet). --tools makes
+    # Read, Glob and Grep the only built-in tools, --strict-mcp-config
+    # drops MCP servers from the local config, and dontAsk denies anything
+    # else instead of prompting. --restricted confines Read, Glob and Grep
+    # to the run folder (the working directory), refuses bypassPermissions
+    # and ignores user, project and local settings files. Claude can't
+    # write files, run commands or read outside the run folder. A Claude
+    # Code too old to know --restricted exits with an error, so the run
+    # fails instead of running unconfined.
+    flags = ('--tools "Read,Glob,Grep" --allowedTools "Read,Glob,Grep" '
+             '--strict-mcp-config --permission-mode dontAsk --restricted')
     try:
         out = worker.sh(f'cd {worker.path("")} && claude -p "$(cat prompt.txt)" {flags}', timeout=timeout)
     except RuntimeError as exc:
@@ -709,8 +706,7 @@ def clean_insights(raw, metrics):
 INSIGHT_PROMPT = """You are an org-health analyst working inside a secure, disposable environment.
 
 Read playbook.md (the analysis playbook) and metrics.json (org-level metrics
-already computed from the raw data in people_coded.csv, which is also in this
-directory if you need to check a pattern).
+already computed from the raw data). Use only these two files.
 
 For EACH org in metrics.json, write the top things its leader should look at,
 following playbook section 4 and its interpretation notes. Use only red, then
@@ -897,6 +893,8 @@ def playbook_flow(worker, dataset, emit):
     emit("status", "Computing org-level metrics inside the beam (raw rows stay in the beam)...")
     ref = reference_date(from_database)
     worker.sh(f"cd {worker.path('')} && python3 compute_metrics.py people_coded.csv metrics.json {ref}", timeout=60)
+    # Claude works only from playbook.md and metrics.json: the raw rows go before it starts.
+    worker.sh(f"cd {worker.path('')} && rm people_coded.csv")
     with tempfile.TemporaryDirectory() as tmp:
         worker.get("metrics.json", os.path.join(tmp, "metrics.json"))
         with open(os.path.join(tmp, "metrics.json")) as f:

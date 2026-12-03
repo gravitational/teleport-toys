@@ -47,7 +47,7 @@ You should see your database name and label in the list.
 | Object | What it is |
 |---|---|
 | `people` table | The raw data, **including** names, emails and other sensitive columns. Fake sample data for about 300 employees. |
-| `v_people_coded` view | The only thing the agent can read. No names, emails, SSNs or bank details. People and managers appear as short codes. |
+| `v_people_coded` view | The only thing the Beam can read. No names, emails, SSNs or bank details. People and managers appear as short codes. |
 | `readonly_analyst` | A read-only Postgres user with access to the view and nothing else. |
 
 Create the database and user, then run the script as a database admin. If you followed the Database Demo, run these on the machine hosting the Postgres container:
@@ -124,7 +124,7 @@ SELECT org, count(*) FROM v_people_coded GROUP BY org;   -- works
 SELECT full_name FROM people LIMIT 1;                     -- fails: permission denied
 ```
 
-The second query failing is the point: the agent can read the coded view, but not the raw table with names. Type `\q` to leave, then `exit`, then remove the test Beam with `tsh beams rm <beam-name>`.
+The second query failing is the point: the Beam can read the coded view, but not the raw table with names. Type `\q` to leave, then `exit`, then remove the test Beam with `tsh beams rm <beam-name>`.
 
 ---
 
@@ -183,4 +183,4 @@ The query ran but nothing was saved. Run the Step 4 checks inside a Beam started
 
 - **The Beam can still reach the internet.** Teleport plans to restrict outbound networking by default in a future release. Until then, the privacy gate controls what the app releases, but can't stop an agent from sending data out on its own.
 - **Beams expire after 11 hours.** Clean Room deletes each worker Beam as soon as its run finishes.
-- **Keep sensitive columns out of the view.** The view is your main line of defense. The agent can only leak what it can read.
+- **Keep sensitive columns out of the view.** The view is your main line of defense. The Beam can only leak what it can read.

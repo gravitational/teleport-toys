@@ -1,6 +1,6 @@
 # Clean Room
 
-A People Data Clean Room built on Teleport Beams. Sensitive HR data goes into a disposable Beam. A fixed metrics script and Claude analyze it there, and only privacy-checked, org-level results come back out. The Beam is deleted at the end of every run, and a receipt records what went in, what came out, and when the Beam was destroyed.
+A People Data Clean Room built on Teleport Beams. Sensitive HR data goes into a disposable Beam. A fixed metrics script analyzes it there and Claude writes insights from the metrics. Only privacy-checked, org-level results come back out. The Beam is deleted at the end of every run, and a receipt records what went in, what came out, and when the Beam was destroyed.
 
 All data in this repo is fictional. This is an example, not HR or legal advice; see [Disclaimer](#disclaimer).
 
@@ -11,7 +11,7 @@ One click in the web app (`app.py`):
 1. **Creates a fresh worker Beam** from the `clean-room-worker` image, with only the Teleport roles you choose. The image is a Teleport [Phase](https://goteleport.com/docs/beams/#building-reusable-images-with-phases) with the metrics script and playbook built in, and no data.
 2. **Brings the data in:** copies a sample CSV into the Beam, or pulls a no-names view from your database through Teleport ([CONNECT_DATABASE.md](CONNECT_DATABASE.md)). Data arrives fresh in every run and never goes into the image.
 3. **Computes 14 org-health measures inside the Beam** (`worker/compute_metrics.py`). Any number that describes fewer than 5 people is suppressed: a small population, a small count within it (such as 1 leaver), or a small remainder. Every population size is treated as if it could be worked out from the released numbers, so a measure is also hidden when the difference between two nested groups is 1 to 4 people (for example, leavers minus voluntary leavers for R1, or top performers hired in the last 2 years for R4). A company figure is also hidden when subtracting the visible orgs from it would reveal a suppressed one. The gate repeats the company, P1 and C2/R4 checks, but the other nested-group checks run only here, so the app refuses to run an out-of-date image. Raw rows never leave.
-4. **Runs Claude inside the Beam** to write up to 3 insights per org, following `worker/playbook.md`.
+4. **Runs Claude inside the Beam** to write up to 3 insights per org, following `worker/playbook.md`. The app deletes the raw data file from the Beam first, so Claude gets only the playbook and the computed metrics. If the delete fails, the run stops before Claude starts.
 5. **Checks everything before release.** The app rebuilds the metrics and insights from known orgs, measures and fields only, then the privacy gate checks every string it will show or save. It blocks employee and manager codes, dollar amounts, numbers based on fewer than 5 people, small-group phrases ("the only one," "two engineers," "Two of them left," "2/9"), and SSN, bank and email patterns. It does **not** detect names: keeping names out is the job of the no-names view. Blocked output goes back to Claude inside the Beam with the triggering phrase quoted, up to 3 tries; the browser only sees which rule fired, never the blocked text. An error message that matches a privacy rule is replaced in the browser with a generic message naming the failed step.
 6. **Shows a red/yellow/green dashboard** per org, with suppressed numbers marked "Suppressed (<5)." The released `metrics.json` and the dashboard show each org's headcount but no population sizes (`n`), because differences between the measures' `n` values can reveal small groups.
 7. **Deletes the Beam**, even if something failed or the browser was closed, checks with `tsh beams ls --all` that it is gone, and prints a **run receipt**: Beam ID, the image it used, whether teardown was confirmed, what went in (with a fingerprint), what came out, and the outcome. If teardown can't be confirmed, the receipt says so and gives the command to remove the Beam. A failed or unreadable `tsh beams add` never deletes anything. Any new Beams it may have created are listed on the receipt as possible leftovers to check by hand.
@@ -45,7 +45,7 @@ One click in the web app (`app.py`):
 ## Requirements
 
 - Python 3 and Flask
-- For real runs: `tsh` **18.11.10 or newer**, and a Teleport cluster with Beams and Phases enabled. Claude runs inside each Beam using Beams' built-in inference, so no API key is needed.
+- For real runs: `tsh` **18.11.10 or newer**, and a Teleport cluster with Beams and Phases enabled. Claude runs inside each Beam using Beams' built-in inference, so no API key is needed. The Beam's Claude Code must support `--restricted` (check with `claude --help` inside a Beam; 2.1.325 does). An older one makes every run stop with "Claude failed inside the beam (exit 1)".
 
   Check with `tsh version`. If your cluster automatically switches you to an older version (the output says "Re-executed from version"), put `TELEPORT_TOOLS_VERSION=18.11.10` in front of each `tsh` and app command below. If you see `unknown long flag '--roles'` or `'--phase'`, your `tsh` is too old.
 
@@ -122,7 +122,7 @@ Then open http://localhost:8080. Each run creates a Beam from the image and dele
 - **Never use Phase snapshots with real data.** A snapshot saves everything under `/home` and reuses it in future Beams. Use snapshots only for a customizing workspace with sample data.
 - **Beams can currently reach the public internet.** Teleport plans to restrict outbound networking by default in a future release. Until then, the privacy gate controls what the app releases, but can't stop an agent from sending data out on its own.
 - **Beams expire after 11 hours.** Clean Room deletes each worker Beam as soon as its run finishes.
-- **The no-names view is your main line of defense.** The agent can only leak what it can read.
+- **The no-names view is your main line of defense.** The Beam can only leak what it can read.
 
 ## Known limitations
 

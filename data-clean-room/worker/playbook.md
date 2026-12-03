@@ -62,9 +62,9 @@ Pay gaps by gender or other demographic groups are deliberately left out. They n
 
 ---
 
-## 3. Data the agent can see
+## 3. Data the metrics script reads
 
-The coded data only: the sample CSV file, or the `v_people_coded` view when reading from a database. No names, emails or government IDs exist in it.
+The coded data only: the sample CSV file, or the `v_people_coded` view when reading from a database. No names, emails or government IDs exist in it. `compute_metrics.py` reads it inside the Beam, and the app deletes it before the agent starts, so the agent works only from this playbook and `metrics.json`.
 
 | Field | Notes |
 |---|---|
@@ -111,7 +111,7 @@ Context an experienced HR business partner would add before recommending action:
 - **Pay compression (C3):** frame it as a fairness question for tenured staff, and recommend reviewing offer guidelines before correcting individual pay.
 - **Rating skew (P1):** a high skew can be real (a strong team) or inflation. Recommend calibration, not a forced distribution.
 
-The agent writes results as a structured file. A fixed template renders it as the dashboard, so the agent never writes free text straight onto the page.
+The agent returns its results as JSON. A fixed template renders it as the dashboard, so the agent never writes free text straight onto the page.
 
 ---
 
