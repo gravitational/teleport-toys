@@ -83,7 +83,7 @@ Wait for `clean-room-worker` to show **ready**. Rebuild it the same way whenever
 CLEAN_ROOM_PHASE=clean-room-worker CLEAN_ROOM_BEAM_ROLES=beam-user TELEPORT_CLUSTER=<your-cluster> python3 app.py
 ```
 
-Replace `<your-cluster>` and `<you>` with your own values, without the angle brackets (for example, `--proxy=example.beams.sh:443`).
+Replace `<your-cluster>` and `<you>` with your own values, without the angle brackets (for example, `--proxy=example.beams.run:443`).
 
 Then open http://localhost:8080. Each run creates a Beam from the image and deletes it at the end. To watch Beams appear and disappear, run `tsh beams ls` in a second terminal; the Phase column shows which image each Beam used.
 
