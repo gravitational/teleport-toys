@@ -152,7 +152,6 @@ else
         --exclude=./node_modules --exclude=./extension/node_modules --exclude=./archive \
         --exclude=./testkeys --exclude=./.claude --exclude=./split \
         --exclude=./inventory --exclude=./repos \
-        --exclude='./demo/*.cast' --exclude=./demo/beamsig-install.gif \
         --exclude='*.pyc' --exclude=__pycache__ .
 fi
 printf 'Packed %s bytes.\n' "$(wc -c <"$tarball")"

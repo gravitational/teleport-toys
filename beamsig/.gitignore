@@ -26,11 +26,6 @@ split/
 /exp-*/
 testkeys/
 
-# Demo recordings that demo/make-gifs.sh regenerates; only
-# beamsig-install-short.gif and beamsig-commit.gif are committed.
-/demo/*.cast
-/demo/beamsig-install.gif
-
 # Nested scratch git repositories.
 repos/
 
