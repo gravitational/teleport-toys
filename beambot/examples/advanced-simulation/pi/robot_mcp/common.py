@@ -48,8 +48,11 @@ def node_status():
       "on the LAN. Always allowed. Use it whenever anything looks wrong.",
       {"reason": {"type": "string", "description": "why you are stopping"}})
 def safety_stop(reason="agent requested stop", _caller="unknown"):
-    safety.trip(f"{reason} (by {_caller})", source=f"mcp:{_caller}")
-    return {"estopped": True, "broadcast": True, "state": safety.state()}
+    err = safety.trip(f"{reason} (by {_caller})", source=f"mcp:{_caller}")
+    out = {"estopped": True, "broadcast": True, "state": safety.state()}
+    if err:  # the STOP holds anyway, so not an error; the human must know a restart may lose it
+        out["warning"] = f"The STOP could not be saved, so a restart of this node may come back unlatched: {err}"
+    return out
 
 
 @tool("admin_reset_estop",
@@ -59,5 +62,8 @@ def admin_reset(confirm, _caller="unknown"):
     from .registry import ToolError
     if not confirm:
         raise ToolError("confirm must be true")
-    safety.reset(by=_caller)
+    err = safety.reset(by=_caller)
+    if err:
+        raise ToolError(f"E-stop reset on this node, but the saved latch could not be removed, so a restart will latch "
+                        f"it again: {err}")
     return {"estopped": False}
