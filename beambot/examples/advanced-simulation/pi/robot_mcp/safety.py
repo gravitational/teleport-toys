@@ -103,7 +103,8 @@ def trip(reason, source="local", broadcast=True):
     """Returns an error text if the latch could not be saved (it holds in memory, a restart may lose it), or ""."""
     with _lock:
         first = not _state["estopped"]
-        _state.update(estopped=True, reason=reason, since=time.time(), source=source)
+        if first:  # a repeat (our own broadcast heard back, a second press) keeps who stopped it and when
+            _state.update(estopped=True, reason=reason, since=time.time(), source=source)
     _run_stop_hooks()
     if first:
         log.warning("E-STOP tripped: %s (source=%s)", reason, source)

@@ -619,3 +619,19 @@ def test_a_stop_that_cannot_be_saved_says_so_and_a_restart_stays_latched(node, t
     finally:
         state.chmod(0o755)
     assert res["isError"] and "e-stop file can't be written" in text(res), res
+
+
+def test_a_second_stop_keeps_who_pressed_the_first_and_saves_again(sim, tmp_path):
+    """The node hears its own STOP broadcast. That second trip overwrote the reason, time and source (mcp:<user>)
+    with lan:127.0.0.1, in memory and in the saved latch."""
+    safety = sim.safety
+    safety.ESTOP_FILE = str(tmp_path / "estop")
+    stops = []
+    safety.register_stop_hook(lambda: stops.append(1))
+    safety.trip("person in the way (by alice)", source="mcp:alice", broadcast=False)
+    first = safety.state()
+    (tmp_path / "estop").unlink()                         # as if the first save had failed
+    safety.trip("remote", source="lan:127.0.0.1", broadcast=False)
+    assert safety.state() == first and first["source"] == "mcp:alice"
+    assert json.loads((tmp_path / "estop").read_text()) == first      # the second STOP saved it again
+    assert len(stops) == 2                                # and stopped the motors again
