@@ -29,7 +29,7 @@ import (
 )
 
 var testPeople = []SlackPerson{
-	{ID: "UANNA", Name: "anna.m", RealName: "Anna Mikhailova", DisplayName: "Anna"},
+	{ID: "UPRIYA", Name: "priya.r", RealName: "Priya Raman", DisplayName: "Priya"},
 	{ID: "UBOB", Name: "bob", RealName: "Bob Smith"},
 	{ID: "UANNE", Name: "anne", RealName: "Anne Lee"},
 }
@@ -42,22 +42,22 @@ func TestMatchPeople(t *testing.T) {
 		}
 		return out
 	}
-	require.Equal(t, []string{"UANNA"}, ids(matchPeople(testPeople, "Anna")))
-	require.Equal(t, []string{"UANNA"}, ids(matchPeople(testPeople, "@anna.m")))
-	require.Equal(t, []string{"UANNA"}, ids(matchPeople(testPeople, "mikhailova")))
+	require.Equal(t, []string{"UPRIYA"}, ids(matchPeople(testPeople, "Priya")))
+	require.Equal(t, []string{"UPRIYA"}, ids(matchPeople(testPeople, "@priya.r")))
+	require.Equal(t, []string{"UPRIYA"}, ids(matchPeople(testPeople, "raman")))
 	require.Equal(t, []string{"UBOB"}, ids(matchPeople(testPeople, "bob smith")))
-	require.Equal(t, []string{"UANNA"}, ids(matchPeople(testPeople, "anna m")))
+	require.Equal(t, []string{"UPRIYA"}, ids(matchPeople(testPeople, "priya r")))
 	require.Empty(t, matchPeople(testPeople, "ann"))
 	require.Empty(t, matchPeople(testPeople, "carol"))
-	require.Len(t, matchPeople(append(testPeople, SlackPerson{ID: "UANNA2", RealName: "Anna Smith"}), "anna"), 2)
+	require.Len(t, matchPeople(append(testPeople, SlackPerson{ID: "UPRIYA2", RealName: "Priya Smith"}), "priya"), 2)
 }
 
 func TestParseTell(t *testing.T) {
-	who, message, ok := parseTell("tell Anna :: The website is down. We're on it.")
+	who, message, ok := parseTell("tell Priya :: The website is down. We're on it.")
 	require.True(t, ok)
-	require.Equal(t, "Anna", who)
+	require.Equal(t, "Priya", who)
 	require.Equal(t, "The website is down. We're on it.", message)
-	_, _, ok = parseTell("tell Anna the website is down")
+	_, _, ok = parseTell("tell Priya the website is down")
 	require.False(t, ok)
 	_, _, ok = parseTell("publish")
 	require.False(t, ok)
@@ -110,19 +110,19 @@ func tellRunner(t *testing.T, reply string) (BeamsCommandRunner, *fakeSlack, str
 }
 
 func TestBotTellsSomeoneInThread(t *testing.T) {
-	runner, slack, _ := tellRunner(t, "BEAMS_BOT_ACTION: tell Anna :: The production website is down. We're on it.\nI'll let Anna know.")
-	out, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.007000", "tell Anna the website is down")
+	runner, slack, _ := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The production website is down. We're on it.\nI'll let Priya know.")
+	out, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.007000", "tell Priya the website is down")
 	require.NoError(t, err)
-	require.Equal(t, "I'll let Anna know.", out)
-	require.Equal(t, []string{"C1 1700000000.007000 <@UANNA> message from <@UALICE>: The production website is down. We're on it."}, slack.posts)
+	require.Equal(t, "I'll let Priya know.", out)
+	require.Equal(t, []string{"C1 1700000000.007000 <@UPRIYA> message from <@UALICE>: The production website is down. We're on it."}, slack.posts)
 }
 
 func TestBotTellsSomeoneByDirectMessage(t *testing.T) {
-	runner, slack, _ := tellRunner(t, "BEAMS_BOT_ACTION: tell <@UANNA> :: The website is down. We're on it.\nOn it.")
-	out, err := runner.Ask(t.Context(), "T1", "UALICE", "D1-1700000000.008000", "tell <@UANNA> the website is down")
+	runner, slack, _ := tellRunner(t, "BEAMS_BOT_ACTION: tell <@UPRIYA> :: The website is down. We're on it.\nOn it.")
+	out, err := runner.Ask(t.Context(), "T1", "UALICE", "D1-1700000000.008000", "tell <@UPRIYA> the website is down")
 	require.NoError(t, err)
-	require.Equal(t, "On it.\n\nSent Anna Mikhailova a direct message.", out)
-	require.Equal(t, []string{"UANNA  Message from <@UALICE>: The website is down. We're on it."}, slack.posts)
+	require.Equal(t, "On it.\n\nSent Priya Raman a direct message.", out)
+	require.Equal(t, []string{"UPRIYA  Message from <@UALICE>: The website is down. We're on it."}, slack.posts)
 }
 
 func TestBotTellNeedsOnePerson(t *testing.T) {
@@ -137,8 +137,8 @@ func TestBotTellNeedsOnePerson(t *testing.T) {
 }
 
 func TestBotTellsBeforeBeamWork(t *testing.T) {
-	runner, slack, logPath := tellRunner(t, "BEAMS_BOT_ACTION: tell Anna :: The production website is down. We're on it.\nHANDOFF")
-	_, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.010000", "tell Anna the website is down and write a script to test it")
+	runner, slack, logPath := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The production website is down. We're on it.\nHANDOFF")
+	_, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.010000", "tell Priya the website is down and write a script to test it")
 	require.NoError(t, err)
 	require.Len(t, slack.posts, 1)
 
@@ -146,21 +146,21 @@ func TestBotTellsBeforeBeamWork(t *testing.T) {
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), "already sent these messages")
-	require.Contains(t, string(calls), "Anna Mikhailova: The production website is down.")
+	require.Contains(t, string(calls), "Priya Raman: The production website is down.")
 
 	// A repeat from the agent is not sent twice.
 	s, err := runner.newSession(t.Context(), "T1", "UALICE")
 	require.NoError(t, err)
 	told := map[string]string{}
-	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell Anna :: once", told))
-	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell anna.m :: twice", told))
+	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell Priya :: once", told))
+	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell priya.r :: twice", told))
 	require.Len(t, slack.posts, 2)
 	require.True(t, strings.HasSuffix(slack.posts[1], "once"))
 }
 
 func TestBotHandsOffAfterASentence(t *testing.T) {
-	runner, slack, logPath := tellRunner(t, "BEAMS_BOT_ACTION: tell Anna :: The website is down. We're on it.\nGot it, I've let Anna know. Now let's write that script.\n\nHANDOFF")
-	out, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.011000", "tell Anna the website is down and set up a monitor")
+	runner, slack, logPath := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The website is down. We're on it.\nGot it, I've let Priya know. Now let's write that script.\n\nHANDOFF")
+	out, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.011000", "tell Priya the website is down and set up a monitor")
 	require.NoError(t, err)
 	require.NotContains(t, out, "HANDOFF")
 	require.Len(t, slack.posts, 1)

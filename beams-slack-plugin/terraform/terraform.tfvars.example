@@ -1,7 +1,7 @@
 # Copy to terraform.tfvars (git-ignored) and fill in. Or pass secrets as
 # TF_VAR_slack_bot_token / TF_VAR_slack_app_token environment variables.
 
-teleport_proxy = "example-beams-tenant.beams.sh:443"
+teleport_proxy = "example-beams-tenant.beams.run:443"
 
 slack_bot_token = "xoxb-..."
 slack_app_token = "xapp-..."

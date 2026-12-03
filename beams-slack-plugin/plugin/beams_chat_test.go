@@ -393,7 +393,7 @@ func TestChatRecordedInBeamAudit(t *testing.T) {
 
 func TestIsHandoff(t *testing.T) {
 	require.True(t, isHandoff("HANDOFF"))
-	require.True(t, isHandoff("Got it, I've let Anna know. Now let's write that script.\n\nHANDOFF"))
+	require.True(t, isHandoff("Got it, I've let Priya know. Now let's write that script.\n\nHANDOFF"))
 	require.True(t, isHandoff("*HANDOFF*"))
 	require.False(t, isHandoff("Run this:\n```\ncurl -sS -o /dev/null -w '%{http_code}' https://example.com\n```"))
 	require.False(t, isHandoff("I'll do the HANDOFF later"))

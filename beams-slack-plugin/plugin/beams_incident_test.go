@@ -64,11 +64,11 @@ func TestIncidentResponse(t *testing.T) {
 			BotName:          "teleport-beams-bot",
 			Users:            map[string]string{"UALICE": "alice@example.com"},
 			IncidentResponse: true,
-			ServiceOwner:     "Alex Rivera",
+			ServiceOwner:     "Sam Ortega",
 		},
 		MintIdentity: fakeMint,
 		FindPeople: func(_ context.Context, query string) ([]SlackPerson, error) {
-			return matchPeople([]SlackPerson{{ID: "UALEX", Name: "alex", RealName: "Alex Rivera"}, {ID: "UALEX2", Name: "alexk", RealName: "Alex King"}}, query), nil
+			return matchPeople([]SlackPerson{{ID: "USAM", Name: "sam", RealName: "Sam Ortega"}, {ID: "USAM2", Name: "samp", RealName: "Sam Patel"}}, query), nil
 		},
 		Post: slack.post,
 	}
@@ -83,7 +83,7 @@ func TestIncidentResponse(t *testing.T) {
 	require.Regexp(t, `^I contacted the service owner on your behalf\.\n\nI'm tracking this as incident #(\d{5})\.\n\n`, out)
 	incident := regexp.MustCompile(`incident #(\d{5})`).FindStringSubmatch(out)[1]
 	require.Contains(t, out, "I contacted the service owner on your behalf.")
-	require.Equal(t, []string{"UALEX  There's an issue with the live website."}, slack.posts)
+	require.Equal(t, []string{"USAM  There's an issue with the live website."}, slack.posts)
 	require.Contains(t, out, "Found the `livewebsite` app in Teleport, labeled `hosted-on: webserver`")
 	require.Contains(t, out, "From your beam `mine`, I connected to `webserver` through Teleport as `root` and checked nginx: it's *inactive*")
 	require.Contains(t, out, "Reply *yes*")
@@ -96,7 +96,7 @@ func TestIncidentResponse(t *testing.T) {
 	require.Contains(t, out, "Let the service owner know it's resolved, and why it was down.")
 	require.NotContains(t, out, "Incident #"+incident)
 	require.Len(t, slack.posts, 2)
-	require.Equal(t, "UALEX  The issue was resolved. The live website was down because nginx had stopped on `webserver` (it was *inactive*). I started nginx, and the site answers again.", slack.posts[1])
+	require.Equal(t, "USAM  The issue was resolved. The live website was down because nginx had stopped on `webserver` (it was *inactive*). I started nginx, and the site answers again.", slack.posts[1])
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), `beams exec mine 'tsh' 'ssh' 'root@webserver' 'systemctl start nginx'`)
@@ -120,14 +120,14 @@ func TestIncidentNotifyTarget(t *testing.T) {
 		target    string
 		owner, ok bool
 	}{
-		"livewebsite is down, tell Alex that site is down, fix it please": {target: "Alex", ok: true},
-		"notify the service owner there is an issue with their website":   {owner: true, ok: true},
-		"send a DM to Alex Rivera about the live website":                 {target: "Alex Rivera", ok: true},
-		"let Alex Rivera know the live website is down":                   {target: "Alex Rivera", ok: true},
-		"tell <@UALEX> the live website is down":                          {target: "<@UALEX>", ok: true},
-		"tell them the live website is down":                              {owner: true, ok: true},
-		"tell me if the live website is down":                             {},
-		"the live website is down":                                        {},
+		"livewebsite is down, tell Sam that site is down, fix it please": {target: "Sam", ok: true},
+		"notify the service owner there is an issue with their website":  {owner: true, ok: true},
+		"send a DM to Sam Ortega about the live website":                 {target: "Sam Ortega", ok: true},
+		"let Sam Ortega know the live website is down":                   {target: "Sam Ortega", ok: true},
+		"tell <@USAM> the live website is down":                          {target: "<@USAM>", ok: true},
+		"tell them the live website is down":                             {owner: true, ok: true},
+		"tell me if the live website is down":                            {},
+		"the live website is down":                                       {},
 	} {
 		target, owner, ok := incidentNotifyTarget(text)
 		require.Equal(t, want.target, target, text)
@@ -146,11 +146,11 @@ func TestIncidentTellsTheNamedPerson(t *testing.T) {
 			BotName:          "teleport-beams-bot",
 			Users:            map[string]string{"UALICE": "alice@example.com"},
 			IncidentResponse: true,
-			ServiceOwner:     "Alex Rivera",
+			ServiceOwner:     "Sam Ortega",
 		},
 		MintIdentity: fakeMint,
 		FindPeople: func(_ context.Context, query string) ([]SlackPerson, error) {
-			return matchPeople([]SlackPerson{{ID: "UALEX", Name: "alex", RealName: "Alex Rivera"}, {ID: "UALEX2", Name: "alexk", RealName: "Alex King"}}, query), nil
+			return matchPeople([]SlackPerson{{ID: "USAM", Name: "sam", RealName: "Sam Ortega"}, {ID: "USAM2", Name: "samp", RealName: "Sam Patel"}}, query), nil
 		},
 		Post: slack.post,
 	}
@@ -159,15 +159,15 @@ func TestIncidentTellsTheNamedPerson(t *testing.T) {
 	require.NoError(t, err)
 	thread := "C1-1700000000.014000"
 
-	// "Alex" matches two people; the service owner is one of them.
-	out, err := runner.Ask(ctx, "T1", "UALICE", thread, "livewebsite is down, tell Alex that site is down, fix it please")
+	// "Sam" matches two people; the service owner is one of them.
+	out, err := runner.Ask(ctx, "T1", "UALICE", thread, "livewebsite is down, tell Sam that site is down, fix it please")
 	require.NoError(t, err)
 	require.Contains(t, out, "incident #")
 	require.Contains(t, out, "I contacted the service owner on your behalf.")
-	require.Equal(t, []string{"UALEX  There's an issue with the live website."}, slack.posts)
+	require.Equal(t, []string{"USAM  There's an issue with the live website."}, slack.posts)
 
 	_, err = runner.Ask(ctx, "T1", "UALICE", thread, "yes")
 	require.NoError(t, err)
 	require.Len(t, slack.posts, 2)
-	require.True(t, strings.HasPrefix(slack.posts[1], "UALEX  The issue was resolved."))
+	require.True(t, strings.HasPrefix(slack.posts[1], "USAM  The issue was resolved."))
 }
