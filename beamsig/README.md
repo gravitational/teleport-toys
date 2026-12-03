@@ -123,7 +123,7 @@ with Python 3, and use `bin/beamsig verify-commit` as below.
 ./bin/beamsig trust other-tenant.beams.run      # pin a cluster's CA ahead of time
 ./bin/beamsig trust --list
 ./bin/beamsig inspect -s fixtures/sig-from-cert.sig
-./bin/beamsig avatar <beam-id|rev>
+./bin/beamsig avatar <cluster>/<beam-id>   # or a commit, verified as verify-commit does
 ```
 
 Try it on the committed fixtures, with no Beam:

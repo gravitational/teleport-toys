@@ -150,7 +150,7 @@ def _emit(att, as_json):
         print(json.dumps(d, indent=2, sort_keys=True))
     else:
         text = vmod.render(att).split("\n")
-        robot = av_mod.render(att.beam_id, cols=12)
+        robot = av_mod.render(f"{att.cluster}/{att.beam_id}", cols=12)
         print("\n".join(av_mod.side_by_side(robot, text)))
 
 
@@ -170,7 +170,7 @@ def cmd_verify(a):
     return _verify_with_discovery(a, run)
 
 
-def cmd_verify_commit(a):
+def cmd_verify_commit(a, emit=None):
     repo = a.repo
     rev = subprocess.check_output(
         ["git", "-C", repo, "rev-parse", a.commit]).decode().strip()
@@ -188,7 +188,7 @@ def cmd_verify_commit(a):
             claimed_time=ctime, claimed_time_source="git committer date",
             require_beam=not a.allow_non_beam, expect_beam_id=a.beam_id,
             expect_cluster=a.cluster)
-        _emit_commit(a, att, rev, meta)
+        (emit or _emit_commit)(a, att, rev, meta)
         return 0
 
     return _verify_with_discovery(a, run)
@@ -327,19 +327,19 @@ def cmd_avatar(a):
     seed = a.seed
     if "-" not in seed or len(seed) != 36:
         try:
-            obj = gitobj.raw_object(seed, a.repo, "commit")
-            _, sig = gitobj.split_signature(obj)
-            if sig:
-                from . import sshcert
-                cert = sshcert.parse(sshsig.parse(sig).publickey)
-                name = cert.extensions.get(vmod.BOT_NAME_EXT, b"").decode()
-                m = vmod.BEAM_BOT_RE.match(name)
-                if m:
-                    # Seeded like git log and the extension; the cluster is the cert's unchecked claim.
-                    cluster = cert.extensions.get(vmod.ROUTE_EXT, b"").decode()
-                    seed = f"{cluster}/{m.group(1)}" if cluster else m.group(1)
+            gitobj.raw_object(seed, a.repo, "commit")
         except Exception:
-            pass
+            pass                    # not a commit: draw the seed as given
+        else:
+            # Seeded like git log, by the cluster whose CA verified the
+            # commit. A commit that fails verification draws no robot.
+            drawn = []
+            a.commit = seed
+            rc = cmd_verify_commit(a, lambda _a, att, *_: drawn.append(
+                f"{att.cluster}/{att.beam_id}"))
+            if rc:
+                return rc
+            seed = drawn[0]
     lines = av_mod.render(seed, backend=a.backend, cols=a.cols)
     if not lines:
         print(f"no avatar available for {seed}", file=sys.stderr)
@@ -488,10 +488,12 @@ def main(argv=None):
     s.set_defaults(fn=cmd_verify_attestation)
 
     s = sub.add_parser("avatar", help="show a beam's robot avatar")
-    s.add_argument("seed", help="<cluster>/<beam id>, or a git revision to read them from")
+    s.add_argument("seed", help="<cluster>/<beam id>, or a commit to verify "
+                                "and read them from")
     s.add_argument("-C", "--repo", default=".")
     s.add_argument("--backend", choices=av_mod.BACKENDS)
     s.add_argument("--cols", type=int, default=16)
+    add_verify_opts(s)
     s.set_defaults(fn=cmd_avatar)
 
     s = sub.add_parser("trust", help="pin another tenant's CA, or list pins")
