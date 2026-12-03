@@ -197,6 +197,27 @@ def sshsig_over(key, publickey: bytes, message: bytes, namespace: str) -> bytes:
                                      ssh_sign(key, sdata)))
 
 
+def ca_line(label: str, cluster: str = "") -> str:
+    """seeded_key(label) as a CA line; with a cluster, in the shape
+    /webapi/auth/export?type=user returns."""
+    b64 = base64.b64encode(pubkey_blob(seeded_key(label))).decode()
+    return (f"cert-authority {KEYTYPE} {b64}"
+            + (f" clustername={cluster}&type=user" if cluster else "") + "\n")
+
+
+def signed_commit(tree: str, when: int, tz: str = "+0000", ca: str = "user CA") -> bytes:
+    """A commit object signed by the fixture beam under the CA seeded by `ca`,
+    built by hand so no agent is needed."""
+    payload = (f"tree {tree}\n"
+               f"author beam-{BEAM_ID} <{OWNER}> {when} {tz}\n"
+               f"committer beam-{BEAM_ID} <{OWNER}> {when} {tz}\n"
+               "\na beam did this\n").encode()
+    key = seeded_key("beam key")
+    sig = sshsig_over(key, beam_certificate(seeded_key(ca), key), payload, "git")
+    head, body = payload.split(b"\n\n", 1)
+    return head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
+
+
 def write(name: str, data):
     if isinstance(data, str):
         data = data.encode()
@@ -211,9 +232,7 @@ def main():
     cert = beam_certificate(user_ca, beam_key)
 
     user_b64 = base64.b64encode(pubkey_blob(user_ca)).decode()
-    # The shape /webapi/auth/export?type=user returns.
-    write("teleport-user-ca.txt",
-          f"cert-authority {KEYTYPE} {user_b64} clustername={CLUSTER}&type=user\n")
+    write("teleport-user-ca.txt", ca_line("user CA", CLUSTER))
     # An allowed_signers line trusting the user CA for any principal.
     write("allowed_signers",
           f"* cert-authority {KEYTYPE} {user_b64} teleport-user-ca {CLUSTER} "

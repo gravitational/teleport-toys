@@ -1,5 +1,4 @@
 """git driving bin/git-beamsig-keygen as gpg.ssh.program, end to end."""
-import base64
 import os
 import shutil
 import subprocess
@@ -16,8 +15,7 @@ pytestmark = pytest.mark.skipif(
 
 def write_ca(path, mint, label):
     """A CA line with no cluster label in it."""
-    path.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-        mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+    path.write_text(mint.ca_line(label))
     return path
 
 
@@ -49,15 +47,7 @@ def repo(tmp_path, mint, monkeypatch):
     tree = git("write-tree").stdout.decode().strip()
 
     def commit_at(when, tz="+0000", ca="user CA"):
-        payload = (f"tree {tree}\n"
-                   f"author beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
-                   f"committer beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
-                   "\na beam did this\n").encode()
-        key = mint.seeded_key("beam key")
-        cert = mint.beam_certificate(mint.seeded_key(ca), key)
-        sig = mint.sshsig_over(key, cert, payload, "git")
-        head, body = payload.split(b"\n\n", 1)
-        obj = head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
+        obj = mint.signed_commit(tree, when, tz, ca)
         return git("hash-object", "-t", "commit", "-w", "--stdin", input=obj).stdout.decode().strip()
 
     git.commit_at = commit_at

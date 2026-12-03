@@ -15,6 +15,22 @@ CLUSTER = "example.beams.run"
 CA_FP = "SHA256:7xwAmo1r0BBrYM0GODSDUt0vkTjJU+ksYagni1tC5qk"
 
 
+# A tbot hardware key reference: names a PIV slot, holds no key.
+PIV = """-----BEGIN PIV YUBIKEY PRIVATE KEY-----
+eyJzZXJpYWxfbnVtYmVyIjo0Mjk0OTY3Mjk1LCJzbG90X2tleSI6MTU0LCJwb2xpY3kiOnsiVG91
+Y2hSZXF1aXJlZCI6ZmFsc2UsIlBJTlJlcXVpcmVkIjpmYWxzZX0sInB1YmxpY19rZXkiOiJBQUFB
+In0=
+-----END PIV YUBIKEY PRIVATE KEY-----
+"""
+
+
+def cert_line(mint):
+    import base64
+    blob = mint.delegated_certificate(mint.seeded_key("user CA"),
+                                      mint.seeded_key("delegated beam key"))
+    return f"{mint.CERT_TYPE} {base64.b64encode(blob).decode()}"
+
+
 def fixture_path(name):
     return os.path.join(FIXTURES, name)
 

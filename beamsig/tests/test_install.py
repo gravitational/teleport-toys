@@ -6,8 +6,7 @@ import sys
 import pytest
 
 from beamsig import gitconfig
-from conftest import BEAM_ID, CA_FP, CLUSTER, ROOT, fixture_path
-from test_identity import PIV, cert_line
+from conftest import BEAM_ID, CA_FP, CLUSTER, PIV, ROOT, cert_line, fixture_path
 
 
 @pytest.fixture
@@ -115,14 +114,12 @@ def test_installer_round_trip_gives_back_the_users_settings(home, install):
 
 def test_installer_refuses_to_replace_a_pin(install, mint):
     """CLUSTER is pinned to another CA, and the cluster now serves the fixture CA."""
-    import base64
     from beamsig import verify
     other = mint.pubkey_blob(mint.seeded_key("other CA"))
     pin = os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "trusted", f"{CLUSTER}.ca")
     os.makedirs(os.path.dirname(pin))
     with open(pin, "w") as f:
-        f.write(f"cert-authority ecdsa-sha2-nistp256 {base64.b64encode(other).decode()} "
-                f"clustername={CLUSTER}&type=user\n")
+        f.write(mint.ca_line("other CA", CLUSTER))
     before = open(pin).read()
     p = install(check=False)
     assert p.returncode != 0

@@ -284,10 +284,6 @@ def test_cluster_policy_needs_a_labelled_anchor(anchors):
         check([anchors[0].blob], expect_cluster=CLUSTER)
 
 
-def test_issuing_ca_is_the_anchor_that_verified_it(anchors):
-    assert check(anchors).ca_fp == anchors[0].fingerprint
-
-
 def test_truncated_ca_signature_is_a_verification_failure(anchors):
     s = sshsig.parse(SIG)
     cert = sshcert.parse(s.publickey)

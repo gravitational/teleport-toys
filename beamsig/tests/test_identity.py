@@ -2,21 +2,7 @@
 import pytest
 
 from beamsig import identity
-from conftest import fixture
-
-PIV = """-----BEGIN PIV YUBIKEY PRIVATE KEY-----
-eyJzZXJpYWxfbnVtYmVyIjo0Mjk0OTY3Mjk1LCJzbG90X2tleSI6MTU0LCJwb2xpY3kiOnsiVG91
-Y2hSZXF1aXJlZCI6ZmFsc2UsIlBJTlJlcXVpcmVkIjpmYWxzZX0sInB1YmxpY19rZXkiOiJBQUFB
-In0=
------END PIV YUBIKEY PRIVATE KEY-----
-"""
-
-
-def cert_line(mint):
-    import base64
-    blob = mint.delegated_certificate(mint.seeded_key("user CA"),
-                                      mint.seeded_key("delegated beam key"))
-    return f"{mint.CERT_TYPE} {base64.b64encode(blob).decode()}"
+from conftest import PIV, cert_line
 
 
 @pytest.fixture

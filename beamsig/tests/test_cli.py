@@ -140,13 +140,11 @@ def test_trust_pins(capsys, tmp_path, monkeypatch):
 def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
     """Pinned to one CA, the host now serves another: keep the pin and say so."""
     from beamsig import discover, verify
-    import base64
     other = mint.pubkey_blob(mint.seeded_key("other CA"))
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
     assert run(capsys, "trust", CLUSTER, "--store", str(tmp_path))[0] == 0
-    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: (
-        f"cert-authority ecdsa-sha2-nistp256 {base64.b64encode(other).decode()} "
-        f"clustername={CLUSTER}&type=user\n").encode())
+    monkeypatch.setattr(discover, "fetch_ca",
+                        lambda *a, **k: mint.ca_line("other CA", CLUSTER).encode())
     rc, _, err = run(capsys, "trust", CLUSTER, "--store", str(tmp_path))
     assert rc != 0
     assert CA_FP in err and verify.fp(other) in err
@@ -163,18 +161,8 @@ def test_verify_commit(capsys, tmp_path, mint):
     tree = git("write-tree").strip().decode()
 
     def commit_at(when):
-        payload = (f"tree {tree}\n"
-                   f"author beam-{BEAM_ID} <owner@example.com> {when} +0000\n"
-                   f"committer beam-{BEAM_ID} <owner@example.com> {when} +0000\n"
-                   "\na beam did this\n").encode()
-        cert = mint.beam_certificate(mint.seeded_key("user CA"),
-                                     mint.seeded_key("beam key"))
-        sig = mint.sshsig_over(mint.seeded_key("beam key"), cert, payload, "git")
-        head, body = payload.split(b"\n\n", 1)
-        gpgsig = b"gpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ")
-        obj = head + b"\n" + gpgsig + b"\n\n" + body
         return git("hash-object", "-t", "commit", "-w", "--stdin",
-                   input=obj).strip().decode()
+                   input=mint.signed_commit(tree, when)).strip().decode()
 
     good = commit_at(INSIDE)
     rc, out, _ = run(capsys, "verify-commit", good, "-C", str(repo), "--ca", CA,
@@ -206,10 +194,7 @@ def test_missing_file_is_a_clean_error(capsys, tmp_path):
 def test_a_pin_always_wins(capsys, tmp_path, monkeypatch, mint):
     """Pin a cluster to one CA, have it serve another: never accept the other."""
     from beamsig import discover
-    other = mint.pubkey_blob(mint.seeded_key("other CA"))
-    import base64
-    (tmp_path / f"{CLUSTER}.ca").write_text(
-        f"cert-authority ecdsa-sha2-nistp256 {base64.b64encode(other).decode()}\n")
+    (tmp_path / f"{CLUSTER}.ca").write_text(mint.ca_line("other CA"))
     fetched = []
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fetched.append(a) or fixture("teleport-user-ca.txt"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
@@ -221,12 +206,11 @@ def test_a_pin_always_wins(capsys, tmp_path, monkeypatch, mint):
 
 def test_a_cached_ca_is_not_replaced(capsys, tmp_path, monkeypatch, mint):
     from beamsig import discover
-    import base64, os
+    import os
     cache = discover.cache_dir()
     os.makedirs(cache)
-    other = mint.pubkey_blob(mint.seeded_key("other CA"))
     with open(os.path.join(cache, f"{CLUSTER}.ca"), "w") as f:
-        f.write(f"cert-authority ecdsa-sha2-nistp256 {base64.b64encode(other).decode()}\n")
+        f.write(mint.ca_line("other CA"))
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: pytest.fail("fetched"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
     rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), ca=None))
@@ -237,12 +221,11 @@ def test_a_cached_ca_is_not_replaced(capsys, tmp_path, monkeypatch, mint):
 def test_a_cached_ca_is_used_with_ca(capsys, tmp_path, mint):
     """--ca skips the cache, but a good signature from a cached CA is not a false claim."""
     from beamsig import discover
-    import base64, os
+    import os
     os.makedirs(discover.cache_dir())
     shutil.copy(CA, os.path.join(discover.cache_dir(), f"{CLUSTER}.ca"))
     other = tmp_path / "other.ca"
-    other.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-        mint.pubkey_blob(mint.seeded_key("other CA"))).decode() + "\n")
+    other.write_text(mint.ca_line("other CA"))
     rc, out, _ = run(capsys, *verify_args(ca=str(other)))
     assert rc == 0
     assert json.loads(out)["cluster_trust"] == "discovered"
@@ -251,13 +234,12 @@ def test_a_cached_ca_is_used_with_ca(capsys, tmp_path, mint):
 def test_a_cached_ca_still_refuses_a_false_claim_with_ca(capsys, tmp_path, mint):
     """--ca skips the cache, but a cert claiming a cached cluster must be signed by its CA."""
     from beamsig import discover
-    import base64, os
+    import os
     os.makedirs(discover.cache_dir())
     for path, label in ((os.path.join(discover.cache_dir(), f"{CLUSTER}.ca"), "cached CA"),
                         (tmp_path / "other.ca", "other CA")):
         with open(path, "w") as f:
-            f.write("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-                mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+            f.write(mint.ca_line(label))
     rc, _, err = run(capsys, *verify_args(ca=str(tmp_path / "other.ca")))
     assert rc == 2
     assert "not signed by the cached CA" in err
@@ -266,12 +248,10 @@ def test_a_cached_ca_still_refuses_a_false_claim_with_ca(capsys, tmp_path, mint)
 def test_a_store_pin_wins_over_ca(capsys, tmp_path, monkeypatch, mint):
     """--ca replaces the anchors, but a cluster pinned in the store is never discovered."""
     from beamsig import discover
-    import base64
     store, other = tmp_path / "store", tmp_path / "other.ca"
     store.mkdir()
     for path, label in ((store / f"{CLUSTER}.ca", "pinned CA"), (other, "other CA")):
-        path.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-            mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+        path.write_text(mint.ca_line(label))
     fetched = []
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fetched.append(a) or fixture("teleport-user-ca.txt"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
@@ -295,12 +275,11 @@ def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, tmp_path, monk
 def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, tmp_path, monkeypatch, mint, claim):
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
     from beamsig import discover
-    import base64, os
+    import os
     shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")
     os.makedirs(discover.cache_dir())
     with open(os.path.join(discover.cache_dir(), "evil.beams.run.ca"), "w") as f:
-        f.write("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-            mint.pubkey_blob(mint.seeded_key("rogue CA"))).decode() + "\n")
+        f.write(mint.ca_line("rogue CA"))
     monkeypatch.setattr(mint, "CLUSTER", claim)
     key = mint.seeded_key("beam key")
     (tmp_path / "forged.sig").write_bytes(mint.sshsig_over(
@@ -314,12 +293,10 @@ def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, t
 def test_a_cached_export_listing_another_clusters_ca_does_not_relabel_it(capsys, tmp_path, monkeypatch, mint):
     """evil.beams.run's cached export also lists CLUSTER's CA; CLUSTER still verifies as CLUSTER."""
     from beamsig import discover
-    import base64, os
+    import os
     os.makedirs(discover.cache_dir())
     with open(os.path.join(discover.cache_dir(), "evil.beams.run.ca"), "w") as f:
-        f.write("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-            mint.pubkey_blob(mint.seeded_key("evil CA"))).decode()
-            + " clustername=evil.beams.run&type=user\n" + open(CA).read())
+        f.write(mint.ca_line("evil CA", "evil.beams.run") + open(CA).read())
     monkeypatch.setattr(discover, "fetch_ca", lambda c, **k: fixture("teleport-user-ca.txt")
                         if c == CLUSTER else pytest.fail(f"fetched {c}"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
