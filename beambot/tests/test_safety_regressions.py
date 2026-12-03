@@ -1,4 +1,4 @@
-"""Regression tests for the four must-fix review findings. Each test reproduces the reviewer's scenario.
+"""Safety and access regression tests for the PiCar robot and dashboard.
 
 1. a role must not reach the stream app (and /resume) through its MCP grant
 2. STOP must stop the agent, not just the car
@@ -402,7 +402,7 @@ def test_the_page_never_puts_database_values_in_html_unescaped():
     assert "${a.ms}" not in html and "${x.confidence" not in html
 
 
-# =========================================================================== reviewer questions
+# =========================================================================== motors off on any exit; dashboard roles
 def test_systemd_zeroes_the_motors_after_the_server_exits_however_it_exits():
     """The HAT's own timers keep the last PWM duty when the host process dies (crash, SIGKILL, OOM)."""
     hat = (ROBOT_DIR / "picar-robot-hat.service").read_text()
@@ -578,7 +578,7 @@ class SlowProxy:
 
 
 def test_a_pad_press_still_opening_its_session_when_stop_is_pressed_never_moves_the_car(own_robot, start_app):
-    """The reviewer's race: a drive-pad press whose MCP session is still opening when STOP lands used to reach the
+    """A drive-pad press whose MCP session is still opening when STOP lands used to reach the
     robot afterwards and move it."""
     r = own_robot()
     slow = SlowProxy(r.port, delay=1.0)
@@ -664,7 +664,7 @@ def test_readme_explains_the_latch():
     assert "STOP** is a latch on the robot" in text and "`resume`" in text and "Claude Code" in text
 
 
-# =========================================================================== review round 3
+# =========================================================================== the latch, limits and roles hold
 # ---- the dashboard's agent can never lift an emergency stop
 def _tool_names(request_body):
     return {t.get("name") or t.get("function", {}).get("name") for t in request_body["tools"]}
@@ -694,7 +694,7 @@ def _list_tools(r):
 
 
 def test_a_model_that_calls_resume_anyway_changes_nothing(own_robot, start_app, llm):
-    """The reviewer's trace: another client latches the robot mid-run, the agent's drive is refused, it calls `resume`
+    """Another client latches the robot mid-run, the agent's drive is refused, it calls `resume`
     and drives again. The run must end at the refused drive, and `resume` must never reach the robot."""
     r = own_robot()
     app = start_app(robot_mcp=r.mcp, ROBOT_STREAM_URL=r.stream)
@@ -982,7 +982,7 @@ def test_readme_says_what_mcp_user_lets_a_beam_do():
     assert "can watch,\nstop and resume the car" in (EXAMPLE / "k8s/README.md").read_text()
 
 
-# ---- docs that drifted from the code in earlier rounds
+# ---- the docs match the code
 def test_docs_match_the_code():
     robot = (ROBOT_DIR / "robot_mcp.py").read_text()
     n_tools = robot.count("@mcp.tool()")
@@ -1005,7 +1005,7 @@ def test_the_architecture_pdf_is_the_beambot_one_with_no_active_content():
     assert b"BeamBot" in pdf
 
 
-# =========================================================================== review round 4
+# =========================================================================== a slow disk or hung app never weakens STOP
 def test_stop_does_not_wait_for_the_disk(rm, monkeypatch, tmp_path):
     """A stalled SD card used to delay the stop by however long the latch write took, with the motors running."""
     monkeypatch.setattr(rm, "HALT_FILE", str(tmp_path / "halted"))

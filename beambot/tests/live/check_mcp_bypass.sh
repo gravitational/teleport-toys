@@ -12,9 +12,10 @@
 #        EXPECT_TOOLS (tools the role DOES have, default drive,get_telemetry,snapshot,stop),
 #        REQUIRE_STREAM=1 (a skipped stream-app check counts as inconclusive)
 #
-# Exit 0  PASS          Teleport itself denied `drive` (the JSON-RPC RBAC error or an HTTP 401/403 from Teleport) and
-#                       the tool list did not show it.
-# Exit 1  FAIL          `drive` was listed, or the call got through to the robot (even if the robot then refused it).
+# Exit 0  PASS          Teleport itself denied the FORBIDDEN tool (default `resume`): the JSON-RPC RBAC error or an
+#                       HTTP 401/403 from Teleport. The tool list did not show it either.
+# Exit 1  FAIL          the FORBIDDEN tool (default `resume`) was listed, or the call got through to the robot (even if
+#                       the robot then refused it).
 # Exit 2  INCONCLUSIVE  anything else: no proxy, no answer, an answer that is not Teleport's, a list that doesn't look
 #                       like this robot's. Nothing was proven, so it is never reported as a pass.
 set -uo pipefail

@@ -37,7 +37,7 @@ const tellInstructions = `You can send Slack messages for the user. When they as
 ` + botActionPrefix + ` tell <person> :: <message>
 <person> is the name the user gave, or the <@ID> mention if they used one. Write <message> as a short note to that person with what the user asked you to pass on; if it is about a problem or incident, add that we're on it. The Slack bot sends it from the user and reports any problem, so never say you can't message people.`
 
-// mentionID matches a Slack user mention such as <@U123> or <@U123|anna>.
+// mentionID matches a Slack user mention such as <@U123> or <@U123|priya>.
 var mentionID = regexp.MustCompile(`^<@([A-Z0-9]+)(?:\|[^>]*)?>$`)
 
 // SlackPerson is a Slack user the bot can send a message to for a user.

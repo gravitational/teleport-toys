@@ -128,10 +128,8 @@ echo 'Packing the checkout...'
 # --others --exclude-standard` is tracked files plus untracked ones that
 # .gitignore does not cover, so local uncommitted edits come along while
 # anything ignored stays behind. That matters: .gitignore deliberately hides
-# the throwaway CA and user private keys that experiments/negative-tests.sh mints under
-# exp5/, the archived copies of the tbot identity file, and the 68M virtualenv,
-# which is rebuilt on the Beam. An exclude list had already shipped exp5/ to a
-# Beam before this was changed.
+# local scratch CA and user private keys, the archived copies of the tbot
+# identity file, and the 68M virtualenv, which is rebuilt on the Beam.
 # macOS tar (bsdtar) would otherwise add extended attributes and AppleDouble
 # files, which GNU tar on the Beam warns about for every file.
 tar_flags=()
@@ -154,6 +152,7 @@ else
         --exclude=./node_modules --exclude=./extension/node_modules --exclude=./archive \
         --exclude=./testkeys --exclude=./.claude --exclude=./split \
         --exclude=./inventory --exclude=./repos \
+        --exclude='./demo/*.cast' --exclude=./demo/beamsig-install.gif \
         --exclude='*.pyc' --exclude=__pycache__ .
 fi
 printf 'Packed %s bytes.\n' "$(wc -c <"$tarball")"

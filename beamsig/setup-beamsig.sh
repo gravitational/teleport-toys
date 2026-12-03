@@ -122,8 +122,8 @@ printf 'Configuring beamsig for beam %s (%s) on %s\n\n' \
     "$BEAM_ALIAS" "$BEAM_ID" "$TELEPORT_CLUSTER"
 
 # --- prerequisites --------------------------------------------------------
-# beamsig needs grpcio (to speak to Teleport's hardware key agent), cryptography
-# and asn1crypto, none of which ship with the Beam image, so it runs out of a
+# beamsig needs grpcio (to speak to Teleport's hardware key agent) and
+# cryptography, neither of which ships with the Beam image, so it runs out of a
 # virtualenv. Debian splits the venv module into its own package.
 install_venv_pkg() {
     local versioned

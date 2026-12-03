@@ -48,7 +48,7 @@ func TestBotRequest(t *testing.T) {
 		{name: "edit", event: BeamsMessageEvent{EventType: "message", ChannelType: "im", User: "U1", Subtype: "message_changed", Text: "hi"}},
 		{name: "image only in a thread", followUp: true, event: BeamsMessageEvent{EventType: "message", ChannelType: "channel", User: "U1", Subtype: "file_share", Files: []SlackFile{{Name: "dog.png"}}}, want: "Here's an attachment."},
 		{name: "mention with an image", event: BeamsMessageEvent{EventType: "app_mention", User: "U1", Text: "<@UBOT> tell me about this image", Files: []SlackFile{{Name: "dog.png"}}}, want: "tell me about this image"},
-		{name: "mentions someone", event: BeamsMessageEvent{EventType: "app_mention", User: "U1", Text: "<@UBOT> tell <@UANNA> the site is down"}, want: "tell <@UANNA> the site is down"},
+		{name: "mentions someone", event: BeamsMessageEvent{EventType: "app_mention", User: "U1", Text: "<@UBOT> tell <@UPRIYA> the site is down"}, want: "tell <@UPRIYA> the site is down"},
 		{name: "empty mention", event: BeamsMessageEvent{EventType: "app_mention", User: "U1", Text: "<@UBOT>"}},
 		{name: "thread follow-up", followUp: true, event: BeamsMessageEvent{EventType: "message", ChannelType: "channel", User: "U1", ThreadTS: "1.2", Text: "how's that going?"}, want: "how's that going?"},
 	} {

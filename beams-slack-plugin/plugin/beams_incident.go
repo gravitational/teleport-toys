@@ -39,7 +39,7 @@ import (
 // where it is logged in as the user, so every step is audited as them.
 var (
 	// incidentNotify finds who to tell about the issue: "notify the service
-	// owner", "tell Alex that...", "let Alex Rivera know", "send a DM to Alex".
+	// owner", "tell Sam that...", "let Sam Ortega know", "send a DM to Sam".
 	incidentNotify      = regexp.MustCompile(`(?i)\b(?:tell|notify|message|dm|ping)\s+(?:to\s+)?(?:the\s+)?(<@[A-Z0-9]+(?:\|[^>]*)?>|[\w.'-]+(?:\s+[\w.'-]+)?)|\blet\s+(<@[A-Z0-9]+(?:\|[^>]*)?>|[\w.'-]+(?:\s+[\w.'-]+)?)\s+know\b`)
 	incidentWebsiteDown = regexp.MustCompile(`(?i)\blive\s*-?\s*web\s*site\b.*\b(down|not working|broken|unreachable|offline)\b`)
 	// yesReply and noReply are whole-message answers to an offer, so "yes,
@@ -310,7 +310,7 @@ func (s beamsSession) incidentTellOwnerResolved(ctx context.Context, threadPath 
 }
 
 // incidentRecipient finds who to message in Slack: the person named, or the
-// service owner. When a name like "Alex" matches several people, the service
+// service owner. When a name like "Sam" matches several people, the service
 // owner wins if they're one of them.
 func (s beamsSession) incidentRecipient(ctx context.Context, target string) (*SlackPerson, string) {
 	ownerName := s.runner.Config.ServiceOwner

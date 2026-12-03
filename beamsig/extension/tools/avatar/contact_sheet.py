@@ -19,7 +19,7 @@ from pathlib import Path
 
 import teleport_avatar as ta
 
-FIRST = ["alex", "sam", "jordan", "priya", "wei", "maria", "oluwa", "kenji", "fatima", "lars",
+FIRST = ["robin", "sam", "jordan", "priya", "wei", "maria", "oluwa", "kenji", "fatima", "lars",
          "noor", "diego", "anya", "tomás", "jeff", "ines", "raj", "chloe", "yusuf", "mei"]
 DOMAINS = ["goteleport.com", "example.com", "acme.io", "corp.internal"]
 

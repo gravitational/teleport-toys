@@ -1,4 +1,4 @@
-// Robot generator: designed and written by Jeff. as
+// Robot generator: designed and written by Jeff as
 // tools/avatar/teleport_avatar.py. This file is its JS port.
 //
 // Deterministic seed -> robot avatar SVG (a Teleport-mascot-flavoured

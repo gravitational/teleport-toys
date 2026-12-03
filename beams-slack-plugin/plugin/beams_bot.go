@@ -145,7 +145,7 @@ Here's what you can do, right here in Slack:
 `)
 	}
 	b.WriteString(`• *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
-• *Loop people in.* "tell Anna the website is down" and I'll message her right away.
+• *Loop people in.* "tell Priya the website is down" and I'll message her right away.
 • *Keep going in the same thread* to make changes, like "make the title bigger."
 • *Manage your beams*: "how many beams do I have?", "create a new beam", or "delete this beam".
 

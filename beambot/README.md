@@ -112,7 +112,7 @@ shows your cluster is.
 ## Layout
 
 ```
-beam-mcp-setup/            the skill: SKILL.md, scripts/, references/, assets/
+beam-mcp-setup/            the skill: SKILL.md, scripts/, references/
 examples/
   picar-beambot/           robot/ (MCP server, Teleport + systemd config), beam-app/ (dashboard), teleport/ (roles),
                            k8s/ (the simulated robot + Teleport agent for a Kubernetes cluster)

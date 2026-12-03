@@ -1,5 +1,5 @@
 """check_mcp_bypass.sh must only say PASS when Teleport visibly denied the call. Every other outcome is a FAIL
-(the call got through) or INCONCLUSIVE (nothing was proven): the false-PASS cases the review found."""
+(the call got through) or INCONCLUSIVE (nothing was proven): these are the false-PASS cases."""
 import os
 import stat
 import subprocess
@@ -108,7 +108,7 @@ def sim():
 
 
 @pytest.mark.parametrize("mode", ["forward", "forward_hide"])
-def test_the_reviewers_bypass_against_a_latched_simulator_keeps_the_stop(run_check, sim, mode):
+def test_the_bypass_against_a_latched_simulator_keeps_the_stop(run_check, sim, mode):
     """A plain proxy to the simulator's unfiltered /mcp, robot latched through /stop: the check must not lift it."""
     sim.stop()
     assert sim.halted() is True

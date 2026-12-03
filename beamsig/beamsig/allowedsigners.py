@@ -6,7 +6,7 @@ stock `ssh-keygen -Y find-principals` against `gpg.ssh.allowedSignersFile`,
 which is a flat file that knows nothing about our store. So a commit from
 another Beams tenant verified under `beamsig verify-commit` while `git log`
 still reported `%G?` = `U`, and a re-run never fixed it because nothing
-updated that file. Observed on a real commit from `brisk-otter.beams.run`.
+updated that file. Seen with a commit from a second tenant.
 
 So whenever a CA is pinned or discovered, regenerate the file from the store.
 

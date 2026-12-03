@@ -12,7 +12,7 @@
 //
 // Source: GET https://<cluster>/webapi/auth/export?type=user
 // Note the export format is NOT valid OpenSSH allowed_signers (it has no
-// leading principal field) — see REPORT.md §6.5. We only need the base64 blob,
+// leading principal field). We only need the base64 blob,
 // so we parse it with sshcert.parseLine, which picks out the AAAA... token.
 //
 // Each entry: { cluster, fingerprint, line }, where line is in Teleport

@@ -2,8 +2,7 @@
 
 This is a self-contained Teleport Beams project intended to live under
 `teleport-toys`. Run commands from this directory, even inside a larger
-repository. Keep the README focused on setup, usage, and cleanup; do not restore
-hackathon journals or tenant-specific configuration.
+repository. Keep the README focused on setup, usage, and cleanup.
 
 ## Project map
 
@@ -61,7 +60,6 @@ hackathon journals or tenant-specific configuration.
   inject a fault after a failed baseline check. Test Kubernetes group bindings
   must be explicitly selected, never assumed; write bindings target only the
   example deployment. Keep tenant policy out of example defaults.
-  Do not restore the chat API, tmux hooks, or recording client.
 - Read [docs/native-beams.md](docs/native-beams.md) before changing identity or
   approval flows. Role approval alone does not enforce a CR's command sequence.
 

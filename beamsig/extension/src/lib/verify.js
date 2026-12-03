@@ -470,7 +470,7 @@
 
     // Standing caveats that are true of every beam signature. These are not
     // failures; they are limits on what a passing check means, and the UI must
-    // show them. See REPORT.md §4(b) and §4(c).
+    // show them.
     att.caveats = [
       "Anything running inside the beam can sign as the beam (the signing agent " +
         "has no client auth, no PIN and no touch). This attests to a SANDBOX, " +

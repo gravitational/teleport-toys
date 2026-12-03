@@ -52,8 +52,6 @@ class HardwareKeyRef:
 class Identity:
     path: str
     ssh_cert_line: bytes = b""          # "ecdsa-...-cert-v01@openssh.com AAAA..."
-    x509_leaf_pem: bytes = b""
-    x509_chain_pem: list = field(default_factory=list)
     known_hosts_ca: list = field(default_factory=list)
     hw_key: HardwareKeyRef = None
     raw_private_key_pem: bytes = b""    # only set if a real key is present
@@ -69,7 +67,7 @@ def tsh_home() -> str:
 
 
 def _profile_paths(home: str = None):
-    """(key, ssh certificate, x509 leaf) paths of the current tsh profile."""
+    """(key, ssh certificate) paths of the current tsh profile."""
     home = home or tsh_home()
     with open(os.path.join(home, "current-profile")) as f:
         profile = f.read().strip()
@@ -86,8 +84,7 @@ def _profile_paths(home: str = None):
     cluster = cluster or profile
     keys = os.path.join(home, "keys", profile)
     return (os.path.join(keys, f"{user}.key"),
-            os.path.join(keys, f"{user}-ssh", f"{cluster}-cert.pub"),
-            os.path.join(keys, f"{user}.crt"))
+            os.path.join(keys, f"{user}-ssh", f"{cluster}-cert.pub"))
 
 
 def default_source() -> str:
@@ -109,9 +106,9 @@ def load(path: str = None) -> Identity:
 
 
 def load_profile(home: str = None) -> Identity:
-    key_path, cert_path, crt_path = _profile_paths(home)
+    key_path, cert_path = _profile_paths(home)
     text = ""
-    for p in (key_path, cert_path, crt_path):
+    for p in (key_path, cert_path):
         if os.path.exists(p):
             with open(p) as f:
                 text += f.read() + "\n"
@@ -130,13 +127,6 @@ def _parse(text: str, path: str) -> Identity:
             ident.ssh_cert_line = line.strip().encode()
         elif line.startswith("@cert-authority "):
             ident.known_hosts_ca.append(line.strip())
-
-    # -- X.509 certs, leaf first
-    certs = re.findall(
-        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", text, re.S)
-    if certs:
-        ident.x509_leaf_pem = (certs[0] + "\n").encode()
-        ident.x509_chain_pem = [(c + "\n").encode() for c in certs[1:]]
 
     # -- Private key block
     m = re.search(r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----(.*?)-----END \1-----",

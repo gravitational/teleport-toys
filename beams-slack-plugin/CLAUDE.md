@@ -138,7 +138,7 @@ Confirmed in Teleport v18 source. Don't "simplify" around them.
 - Bot copy is plain, friendly, and short. Call a beam an "ephemeral runtime",
   not a "sandbox".
 - No tenant names, hostnames, Slack IDs, emails, or tokens in code, tests,
-  docs, or screenshots. Use `example-beams-tenant.beams.sh` and made-up
+  docs, or screenshots. Use `example-beams-tenant.beams.run` and made-up
   people.
 - Update `README.md` when behaviour or config keys change, and `beamsIntro`
   (`beams_bot.go`) if the Beams product docs change.

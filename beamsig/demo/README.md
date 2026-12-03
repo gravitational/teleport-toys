@@ -1,8 +1,10 @@
 # Demo recordings
 
-Two short loops, as asciinema v2 casts:
+Two short loops. `record-demo.py` writes them as asciinema v2 casts and
+`make-gifs.sh` renders those to GIFs. Only the `beamsig-install-short` and
+`beamsig-commit` GIFs are committed.
 
-| cast / gif | terminal | length | size | shows |
+| loop | terminal | length | size | shows |
 |---|---|---|---|---|
 | `beamsig-install` | 104x28 | 25s | 427 KB | `./main.sh silver-moth`, `tsh beams ssh`, and three commands proving the config landed |
 | `beamsig-install-short` | 80x16 | 15s | 84 KB | the same story, abridged — larger text, one proof command |
@@ -24,13 +26,12 @@ The transcripts are **reconstructed, not captured**. The text is copied from
 real runs against beams `copper-kite` and `silver-moth`, but a live recording
 spends about three minutes on apt and pip output that nobody wants to watch in
 a loop. Timings are chosen for readability. If you change the real output,
-re-sync `record-demo.py` — it has already drifted once.
+re-sync `record-demo.py`.
 
 ## Turning them into GIFs
 
 ```bash
 ./make-gifs.sh                        # regenerate casts and render all three
-asciinema play beamsig-install.cast   # or just watch one
 ```
 
 `make-gifs.sh` documents the `agg` and font install at the top of the file. On a
