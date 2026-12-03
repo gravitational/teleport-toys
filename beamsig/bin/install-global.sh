@@ -111,14 +111,27 @@ STORE="$CFG/trusted"
 mkdir -p "$STORE"
 chmod 700 "$STORE"
 
+fingerprints() { ssh-keygen -lf "$1" 2>/dev/null | awk '{print $2}' | sort -u | paste -sd ' ' - || true; }
 pin_cluster() { # pin_cluster <cluster>
-  local c="$1"
-  curl -fsS "https://${c}/webapi/auth/export?type=user" -o "$STORE/${c}.ca" || {
+  local c="$1" pin="$STORE/$1.ca" old new
+  curl -fsS "https://${c}/webapi/auth/export?type=user" -o "$pin.new" || {
     echo "   warning: could not fetch the user CA for $c" >&2
-    rm -f "$STORE/${c}.ca"
+    rm -f "$pin.new"
     return 1
   }
-  printf '   %s\n' "$STORE/${c}.ca"
+  # Like `beamsig trust`, never replace a pin that holds other keys.
+  old="$(fingerprints "$pin")" new="$(fingerprints "$pin.new")"
+  if [ -n "$old" ] && [ "$old" != "$new" ]; then
+    echo "   error: $pin already pins other keys for $c; refusing to replace them" >&2
+    echo "     pinned : $old" >&2
+    echo "     served : ${new:-(no keys)}" >&2
+    echo "   If the cluster rotated its CA, confirm the new fingerprint out of" \
+      "band, then remove $pin and run this again." >&2
+    rm -f "$pin.new"
+    return 1
+  fi
+  mv -f "$pin.new" "$pin"
+  printf '   %s\n' "$pin"
 }
 
 pin_cluster "$TELEPORT_CLUSTER"

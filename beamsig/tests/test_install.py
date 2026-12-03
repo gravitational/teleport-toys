@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from beamsig import gitconfig
-from conftest import BEAM_ID, CLUSTER, ROOT, fixture_path
+from conftest import BEAM_ID, CA_FP, CLUSTER, ROOT, fixture_path
 from test_identity import PIV, cert_line
 
 
@@ -119,6 +119,23 @@ def test_installer_round_trip_gives_back_the_users_settings(home, install):
     assert cfg("user.signingkey") == "~/.ssh/id_ed25519.pub"
     assert cfg("commit.gpgsign") == "true"
     assert cfg("tag.gpgsign") == "" and cfg("log.showSignature") == ""
+
+
+def test_installer_refuses_to_replace_a_pin(install, mint):
+    """CLUSTER is pinned to another CA, and the cluster now serves the fixture CA."""
+    import base64
+    from beamsig import verify
+    other = mint.pubkey_blob(mint.seeded_key("other CA"))
+    pin = os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "trusted", f"{CLUSTER}.ca")
+    os.makedirs(os.path.dirname(pin))
+    with open(pin, "w") as f:
+        f.write(f"cert-authority ecdsa-sha2-nistp256 {base64.b64encode(other).decode()} "
+                f"clustername={CLUSTER}&type=user\n")
+    before = open(pin).read()
+    p = install(check=False)
+    assert p.returncode != 0
+    assert CA_FP in p.stderr and verify.fp(other) in p.stderr
+    assert open(pin).read() == before
 
 
 def test_nothing_is_imported_from_the_current_folder(home, install):
