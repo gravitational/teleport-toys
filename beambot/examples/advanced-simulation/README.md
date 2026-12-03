@@ -98,8 +98,9 @@ latches STOP on all of them. The safety node also sends a heartbeat on that port
 refuses every `act_*` tool and answers `/healthz` with 503. `sense_*`, `safety_*` and `admin_*` tools keep
 working. So a safety node that crashed, lost power or dropped off the Wi-Fi stops the robot, instead of leaving it
 moving with a dead button. Motion is allowed again as soon as the heartbeat is back; a latched STOP still needs
-`admin_reset_estop`. A motion already running when the heartbeat goes quiet still ends at its own time limit
-(at most `MAX_MOTION_MS`, 2 s).
+`admin_reset_estop`. A latched safety node sends no heartbeat, so a node that missed the STOP (restarting, or off
+the Wi-Fi) can't move either: a reset must include the safety node. A motion already running when the heartbeat
+goes quiet still ends at its own time limit (at most `MAX_MOTION_MS`, 2 s).
 
 Both settings are in `/etc/beambot-sim.env` on each Pi. Keep the timeout several heartbeats long: UDP over Wi-Fi
 drops packets. A drive or arm node running without a safety node won't move, and neither will one whose safety

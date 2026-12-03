@@ -5,10 +5,10 @@
   e-stop on every node via UDP broadcast. The packet can only STOP the robot,
   never move it, so it is deliberately unauthenticated and works even if the
   internet / Teleport / the Beam is down.
-* Heartbeat: the safety node says "alive" on the same port every ESTOP_HEARTBEAT_MS. Every other node refuses
-  act_* when it has not heard one for ESTOP_HEARTBEAT_TIMEOUT_MS, so a dead or cut-off safety node (and its
-  button) stops the robot instead of going unnoticed. Also unauthenticated: it is a liveness check, not access
-  control (Teleport decides who may move the robot).
+* Heartbeat: the safety node says "alive" on the same port every ESTOP_HEARTBEAT_MS, unless it is latched. Every
+  other node refuses act_* when it has not heard one for ESTOP_HEARTBEAT_TIMEOUT_MS, so a dead, cut-off or
+  latched safety node (and its button) stops the robot instead of going unnoticed. Also unauthenticated: it is a
+  liveness check, not access control (Teleport decides who may move the robot).
 * Watchdog helper: timed motions always auto-stop.
 """
 import json
@@ -216,7 +216,8 @@ def start_heartbeat():
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         failing = set()
         while True:
-            for addr in _targets():
+            # Silent while latched: a node that missed the STOP (restarting, off the Wi-Fi) must not be armed by us.
+            for addr in ([] if state()["estopped"] else _targets()):
                 try:
                     s.sendto(HEARTBEAT, (addr, ESTOP_PORT))
                     failing.discard(addr)

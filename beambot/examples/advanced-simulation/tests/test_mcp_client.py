@@ -92,7 +92,11 @@ async def main():
     check(res.isError, "arm: actuation refused after REMOTE e-stop")
     res = await call("drive", "sense_drive_state")
     check(not res.isError, "drive: sensing still allowed while e-stopped")
+    # A latched safety node sends no heartbeat, so the reset must include it.
+    res = await call("safety", "admin_reset_estop", {"confirm": True})
+    check(not res.isError, "safety: admin_reset_estop accepted")
     res = await call("drive", "admin_reset_estop", {"confirm": True})
+    await asyncio.sleep(1)  # the next heartbeat (every 500 ms)
     res = await call("drive", "act_turn", {"direction": "left", "duration_ms": 100})
     check(not res.isError, "drive: works again after admin_reset_estop")
 
