@@ -65,7 +65,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --no-autosign) AUTOSIGN=false ;;
     --showsig)     SHOWSIG=true ;;
-    --no-showsig)  SHOWSIG=false ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift

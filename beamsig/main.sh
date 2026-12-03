@@ -41,7 +41,7 @@ while [[ $# -gt 0 ]]; do
             usage
             exit 0
             ;;
-        --no-autosign | --showsig | --no-showsig) setup_args+=("$1") ;;
+        --no-autosign | --showsig) setup_args+=("$1") ;;
         --uninstall) uninstall=true ;;
         -*)
             printf 'Unknown option: %s\n' "$1" >&2

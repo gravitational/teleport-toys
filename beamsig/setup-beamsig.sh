@@ -32,7 +32,6 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DIR="${BEAMSIG_DIR:-$HOME/.beamsig}"
 CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
 INSTALL_ARGS=()
-AUTOSIGN=true SHOWSIG=false
 
 # $BEAMSIG_DIR and $BEAMSIG_CONFIG_DIR come from the environment, so never
 # delete either unless it is plainly ours.
@@ -56,9 +55,7 @@ remove_dir() { # remove_dir <dir> <is_install|is_config>
 
 for arg in "$@"; do
     case "$arg" in
-        --no-autosign) INSTALL_ARGS+=("$arg"); AUTOSIGN=false ;;
-        --showsig) INSTALL_ARGS+=("$arg"); SHOWSIG=true ;;
-        --no-showsig) INSTALL_ARGS+=("$arg"); SHOWSIG=false ;;
+        --no-autosign | --showsig) INSTALL_ARGS+=("$arg") ;;
         --uninstall)
             if [[ -x "$DIR/bin/install-global.sh" ]]; then
                 BEAMSIG_UNINSTALLING=1 "$DIR/bin/install-global.sh" --uninstall
@@ -219,21 +216,7 @@ cat <<EOF
 
 beamsig is ready.
 
-  installed       $DIR
-  signer          beam-$BEAM_ID
-  alias           $BEAM_ALIAS
-  trust anchor    $CFG/trusted/$TELEPORT_CLUSTER.ca
-
-  git commit      signed automatically ($AUTOSIGN; otherwise git commit -S)
-  git log --show-signature  shows the beam that signed (plain git log too: $SHOWSIG)
-  $DIR/bin/beamsig --help
-
-Read "Limitations" in $DIR/README.md before relying on a signature. In
-particular: the owner named in a signature is the person the Beam acts for,
-not the signer; anything running in the Beam can sign as the Beam; and
-because the key never rotates while the certificate is reissued, a signer can
-choose which validity window a verifier sees.
-
+Read "Limitations" in $DIR/README.md before relying on a signature.
 Nothing here outlives the Beam. To remove it now:
   $DIR/setup-beamsig.sh --uninstall
 EOF
