@@ -183,11 +183,6 @@ PY
 )"
 echo "   $CFG/beam-cert.pub"
 
-# Earlier Beams put the alias in no credential, so keep a uuid -> alias map.
-# (Current Beams carry it in the certificate's delegation chain.)
-printf '%s %s\n' "$BEAM_ID" "${BEAM_ALIAS:-unknown}" > "$CFG/alias-map"
-echo "   $CFG/alias-map  (self-reported)"
-
 echo "== writing ~/.gitconfig =="
 # Always set the signing keys, so --no-autosign on a re-install turns signing
 # off; uninstall still puts back whatever the user had before. No tag.gpgsign:
