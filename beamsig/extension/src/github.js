@@ -19,6 +19,7 @@
 
   const ns = (root.Beamsig = root.Beamsig || {});
 
+  // Needs no host permission: the API answers any origin (CORS *) and exposes the rate-limit headers.
   const API = "https://api.github.com";
   // Signatures are immutable once a commit exists, so a hit never goes stale.
   const CACHE_PREFIX = "sig:";
