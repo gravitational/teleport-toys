@@ -34,20 +34,9 @@ def _set_all(key: str, values: list):
 def load(path: str) -> dict:
     try:
         with open(path) as f:
-            text = f.read()
+            return json.load(f)
     except FileNotFoundError:
         return {}
-    try:
-        return json.loads(text)
-    except ValueError:
-        # An older install wrote "key<TAB>value" lines and kept no previous
-        # values; restoring those means removing them.
-        out = {}
-        for line in text.splitlines():
-            k, _, v = line.partition("\t")
-            if k:
-                out[k] = {"ours": v, "prev": []}
-        return out
 
 
 def _save(path: str, record: dict):

@@ -67,14 +67,6 @@ def test_an_identical_user_setting_is_not_claimed(home):
     assert cfg("gpg.format") == "ssh"
 
 
-def test_old_record_format_is_read(home):
-    rec = home / "record"
-    rec.write_text("user.name\tbeam-x\n")
-    cfg("user.name", "beam-x")
-    gitconfig.restore(str(rec))
-    assert cfg("user.name") == ""
-
-
 @pytest.fixture
 def install(home, mint):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
