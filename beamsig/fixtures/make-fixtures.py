@@ -209,18 +209,14 @@ def write(name: str, data):
 
 def main():
     user_ca = seeded_key("user CA")
-    host_ca = seeded_key("host CA")
     beam_key = seeded_key("beam key")
     cert = beam_certificate(user_ca, beam_key)
 
     user_b64 = base64.b64encode(pubkey_blob(user_ca)).decode()
-    host_b64 = base64.b64encode(pubkey_blob(host_ca)).decode()
-    # The shapes /webapi/auth/export?type=user and ?type=host return.
+    # The shape /webapi/auth/export?type=user returns.
     write("teleport-user-ca.txt",
           f"cert-authority {KEYTYPE} {user_b64} clustername={CLUSTER}&type=user\n")
-    write("teleport-host-ca.txt",
-          f"@cert-authority {CLUSTER},*.{CLUSTER} {KEYTYPE} {host_b64} type=host\n")
-    # What bin/make-allowed-signers.sh makes of the user CA export.
+    # An allowed_signers line trusting the user CA for any principal.
     write("allowed_signers",
           f"* cert-authority {KEYTYPE} {user_b64} teleport-user-ca {CLUSTER} "
           f"clustername={CLUSTER}&type=user\n")

@@ -8,7 +8,7 @@ import pytest
 from conftest import FIXTURES, fixture_path
 
 GENERATED = [
-    "teleport-user-ca.txt", "teleport-host-ca.txt", "allowed_signers", "msg.txt",
+    "teleport-user-ca.txt", "allowed_signers", "msg.txt",
     "sig-from-cert.sig", "sig-from-key.sig", "sig-delegated.sig", "sig-forged.sig", "backdated.txt", "backdated.sig",
     "out1.bin", "out2.bin", "attestation-bundle.json",
 ]
