@@ -411,7 +411,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             self_ok = True
         except Exception:
             self_ok = False
-        bot =printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
+        bot = printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
         m0 = BEAM_BOT_RE.match(bot or "")
         trusted = [(a.cluster or "?", a.fingerprint) for a in anchors]
         if self_ok:

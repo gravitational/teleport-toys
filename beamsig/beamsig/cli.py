@@ -322,8 +322,8 @@ def cmd_inspect(a):
 
 def cmd_avatar(a):
     """The robot is a recognition aid, not evidence: it is a pure function of
-    the beam UUID, so anyone can draw any beam's robot. Never treat a matching
-    avatar as verification."""
+    the cluster and beam UUID, so anyone can draw any beam's robot. Never treat
+    a matching avatar as verification."""
     seed = a.seed
     if "-" not in seed or len(seed) != 36:
         try:
@@ -335,7 +335,9 @@ def cmd_avatar(a):
                 name = cert.extensions.get(vmod.BOT_NAME_EXT, b"").decode()
                 m = vmod.BEAM_BOT_RE.match(name)
                 if m:
-                    seed = m.group(1)
+                    # Seeded like git log and the extension; the cluster is the cert's unchecked claim.
+                    cluster = cert.extensions.get(vmod.ROUTE_EXT, b"").decode()
+                    seed = f"{cluster}/{m.group(1)}" if cluster else m.group(1)
         except Exception:
             pass
     lines = av_mod.render(seed, backend=a.backend, cols=a.cols)
@@ -486,7 +488,7 @@ def main(argv=None):
     s.set_defaults(fn=cmd_verify_attestation)
 
     s = sub.add_parser("avatar", help="show a beam's robot avatar")
-    s.add_argument("seed", help="beam id, or a git revision to read one from")
+    s.add_argument("seed", help="<cluster>/<beam id>, or a git revision to read them from")
     s.add_argument("-C", "--repo", default=".")
     s.add_argument("--backend", choices=av_mod.BACKENDS)
     s.add_argument("--cols", type=int, default=16)

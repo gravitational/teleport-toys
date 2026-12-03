@@ -172,10 +172,10 @@ def test_git_log_leads_with_the_delegation_chain(repo):
     assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"
 
 
-def test_git_log_robot_is_seeded_by_cluster_and_beam_id(repo, tmp_path):
-    """Another tenant can mint our beam id, so the robot is seeded by (cluster, beam id)."""
+def seed_recorder(tmp_path):
+    """An avatar module that records each seed; a fake cairosvg makes it draw nothing."""
     seeds = tmp_path / "seeds"
-    stub = tmp_path / "stub_avatar.py"  # records the seed; a fake cairosvg makes it draw nothing
+    stub = tmp_path / "stub_avatar.py"
     stub.write_text(
         "import sys, types\n"
         "sys.modules['cairosvg'] = types.SimpleNamespace(svg2png=lambda **k: b'')\n"
@@ -183,6 +183,20 @@ def test_git_log_robot_is_seeded_by_cluster_and_beam_id(repo, tmp_path):
         f"    open({str(seeds)!r}, 'a').write(seed + '\\n')\n"
         "def render(c, size=None, background=True):\n"
         "    return ''\n")
+    return stub, seeds
+
+
+def test_git_log_robot_is_seeded_by_cluster_and_beam_id(repo, tmp_path):
+    """Another tenant can mint our beam id, so the robot is seeded by (cluster, beam id)."""
+    stub, seeds = seed_recorder(tmp_path)
     repo("log", "-1", "--show-signature", repo.commit_at(INSIDE),
          extra={"BEAMSIG_AVATAR": "blocks", "BEAMSIG_AVATAR_MODULE": str(stub)})
+    assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}
+
+
+def test_avatar_command_draws_the_same_robot_as_git_log(repo, tmp_path, monkeypatch, capsys):
+    from beamsig import cli
+    stub, seeds = seed_recorder(tmp_path)
+    monkeypatch.setenv("BEAMSIG_AVATAR_MODULE", str(stub))
+    cli.main(["avatar", repo.commit_at(INSIDE), "-C", str(tmp_path / "repo")])
     assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}
