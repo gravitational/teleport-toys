@@ -55,7 +55,7 @@ test('classifies an expired or missing login as auth', () => {
 test('classifies access-denied RBAC failures separately from an expired login', () => {
     for (const message of [
         'ERROR: access denied to user beams',
-        'ERROR: access denied to beams connecting to 3148646b-a02a-425e-a3a5-b7cb76934d37',
+        'ERROR: access denied to beams connecting to 00000000-0000-4000-8000-000000000001',
     ]) {
         assert.equal(classifyTshError(err(message)), 'denied', message);
     }

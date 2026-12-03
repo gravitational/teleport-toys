@@ -71,23 +71,23 @@ test('hoists a Beam entry above the tsh wildcard so /dev/null known_hosts wins',
     fs.mkdirSync(path.dirname(configPath));
     fs.writeFileSync(configPath, [
         '# BEGIN Teleport Beams',
-        'Host vscode--other.example.beams.sh',
-        '    HostName other.example.beams.sh',
+        'Host vscode--other.example.beams.run',
+        '    HostName other.example.beams.run',
         '    UserKnownHostsFile /dev/null',
         '',
-        '# Begin generated Teleport configuration for example.beams.sh by tsh',
+        '# Begin generated Teleport configuration for example.beams.run by tsh',
         '',
-        'Host *.example.beams.sh example.beams.sh',
+        'Host *.example.beams.run example.beams.run',
         '    UserKnownHostsFile "/home/u/.tsh/known_hosts"',
         '',
-        'Host *.example.beams.sh !example.beams.sh',
+        'Host *.example.beams.run !example.beams.run',
         '    ProxyCommand tsh proxy ssh %h',
         '',
         '# End generated Teleport configuration',
         '',
         '',
-        'Host vscode--beam-1.example.beams.sh',
-        '    HostName beam-1.example.beams.sh',
+        'Host vscode--beam-1.example.beams.run',
+        '    HostName beam-1.example.beams.run',
         '    UserKnownHostsFile /dev/null',
         '    RemoteCommand bash',
         '# END Teleport Beams',
@@ -98,16 +98,16 @@ test('hoists a Beam entry above the tsh wildcard so /dev/null known_hosts wins',
         process.env.HOME = testHome;
         process.env.USERPROFILE = testHome;
         const check = async (beamId) => {
-            await ensureBeamSshConfig(beamId, 'example.beams.sh');
+            await ensureBeamSshConfig(beamId, 'example.beams.run');
             const config = fs.readFileSync(configPath, 'utf8');
-            const beamIdx = config.indexOf(`Host vscode--${beamId}.example.beams.sh`);
+            const beamIdx = config.indexOf(`Host vscode--${beamId}.example.beams.run`);
             assert.ok(beamIdx !== -1);
             assert.ok(beamIdx < config.indexOf('# Begin generated Teleport'), config);
             assert.ok(config.indexOf('# END Teleport Beams') > config.indexOf('# End generated Teleport'));
             return config;
         };
         const repaired = await check('beam-1');
-        assert.match(repaired, /HostName beam-1\.example\.beams\.sh\n    UserKnownHostsFile \/dev\/null\n    RemoteCommand bash\n\n# Begin/);
+        assert.match(repaired, /HostName beam-1\.example\.beams\.run\n    UserKnownHostsFile \/dev\/null\n    RemoteCommand bash\n\n# Begin/);
         await check('beam-2');
     } finally {
         if (originalHome === undefined) {
@@ -134,13 +134,13 @@ test('patches only the tsh section and keeps the first backup', async () => {
         process.env.HOME = testHome;
         process.env.USERPROFILE = testHome;
         // Each form of the entry that follows the tsh section must end that section.
-        for (const entry of ['Host db.example.beams.sh', 'Match host *.corp.example.com', 'host gitlab.example.com', '  Host indented.example.com', 'Host=box.example.com', 'Match=host box.example.com']) {
+        for (const entry of ['Host db.example.beams.run', 'Match host *.corp.example.com', 'host gitlab.example.com', '  Host indented.example.com', 'Host=box.example.com', 'Match=host box.example.com']) {
             const userEntry = `${entry}\n    Port 2222\n    ProxyCommand ssh -W %h:%p bastion.example.com\n`;
             const originalConfig = [
-                '# Begin generated Teleport configuration for example.beams.sh by tsh',
-                'Host *.example.beams.sh !example.beams.sh',
+                '# Begin generated Teleport configuration for example.beams.run by tsh',
+                'Host *.example.beams.run !example.beams.run',
                 '    Port 3022',
-                '    ProxyCommand "/usr/local/bin/tsh" proxy ssh --cluster=example.beams.sh --proxy=example.beams.sh:443 %r@%h:%p',
+                '    ProxyCommand "/usr/local/bin/tsh" proxy ssh --cluster=example.beams.run --proxy=example.beams.run:443 %r@%h:%p',
                 '# End generated Teleport configuration',
                 '',
                 userEntry,
@@ -149,14 +149,14 @@ test('patches only the tsh section and keeps the first backup', async () => {
             fs.mkdirSync(path.dirname(configPath));
             fs.writeFileSync(configPath, originalConfig);
 
-            await ensureBeamSshConfig('beam-1', 'example.beams.sh');
+            await ensureBeamSshConfig('beam-1', 'example.beams.run');
             const config = fs.readFileSync(configPath, 'utf8');
             assert.ok(config.endsWith(userEntry), `${entry}:\n${config}`);
             assert.doesNotMatch(config, /Port 3022/);
             assert.match(config, /alias=/);
 
-            await ensureBeamSshConfig('beam-2', 'example.beams.sh');
-            assert.match(fs.readFileSync(configPath, 'utf8'), /Host vscode--beam-2\.example\.beams\.sh/);
+            await ensureBeamSshConfig('beam-2', 'example.beams.run');
+            assert.match(fs.readFileSync(configPath, 'utf8'), /Host vscode--beam-2\.example\.beams\.run/);
             assert.equal(fs.readFileSync(`${configPath}.teleport-beams.bak`, 'utf8'), originalConfig);
         }
     } finally {
