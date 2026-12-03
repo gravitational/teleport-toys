@@ -6,13 +6,12 @@ __pycache__/
 .pytest_cache/
 
 # --- runtime state ---
-run/
 ca/
 
 # --- DELIBERATELY NOT COMMITTED ---------------------------------------------
-# Copies of the live tbot identity file (split/ is split-identity.sh's
-# default output directory). These contain the beam's SSH and X.509
-# certificates (and the owner's email, roles and login IP). No private key can
+# Copies of the live tbot identity file, whole or split into its parts. These
+# contain the beam's SSH and X.509 certificates (and the owner's email, roles
+# and login IP). No private key can
 # be in them -- the beam key is non-exportable -- but they are credential files,
 # they trip secret scanners on the "BEGIN PIV YUBIKEY PRIVATE KEY" header, and
 # the certs expire 61 minutes after issue anyway.
@@ -28,9 +27,6 @@ testkeys/
 
 # Nested scratch git repositories.
 repos/
-
-# runtime log of the ssh-agent shim
-logs/agent.log
 
 # Local Claude Code settings
 .claude/

@@ -155,7 +155,7 @@ sys.path.insert(0, os.environ["BEAMSIG_HOME"])
 from beamsig import allowedsigners
 n = allowedsigners.sync()
 print(f"   {allowedsigners.default_path()}  ({n} CAs, pins + discovered)")
-' || "$LAB/bin/make-allowed-signers.sh" 'beams' "${CLUSTERS[@]}" > "$CFG/allowed_signers"
+' || { echo "   error: could not write $CFG/allowed_signers" >&2; exit 1; }
 CA_FP=$("$LAB/venv/bin/python" -I - "$CFG/pinned-user-ca.txt" <<'PY'
 import sys, base64, hashlib
 for tok in open(sys.argv[1]).read().split():

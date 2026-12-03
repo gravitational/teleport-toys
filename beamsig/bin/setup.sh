@@ -37,8 +37,6 @@ if [ -n "${TELEPORT_CLUSTER:-}" ]; then
       -o "ca/export-$t.txt" && echo "  ca/export-$t.txt"
   done
   cp ca/export-user.txt ca/pinned-user-ca.txt
-  ./bin/make-allowed-signers.sh 'beams' "$TELEPORT_CLUSTER" > ca/allowed_signers
-  echo "  ca/allowed_signers"
   # the SSH certificate, for git's user.signingkey. Must be the CERTIFICATE:
   # pointing user.signingkey at a bare key silently drops all beam identity.
   if ./venv/bin/python -c '
@@ -56,5 +54,4 @@ fi
 
 echo
 echo "Done. Next:"
-echo "  ./bin/start-agent.sh                 # ssh-agent shim over the hardware key agent"
 echo "  ./bin/beamsig --help"

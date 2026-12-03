@@ -148,7 +148,7 @@ else
     echo 'Not a git checkout; falling back to an exclude list.' >&2
     tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" -czf "$tarball" \
         --exclude=./venv --exclude=./.git --exclude=./gen --exclude=./ca \
-        --exclude=./run --exclude='./exp[0-9]*' --exclude='./exp-*' \
+        --exclude='./exp[0-9]*' --exclude='./exp-*' \
         --exclude=./node_modules --exclude=./extension/node_modules --exclude=./archive \
         --exclude=./testkeys --exclude=./.claude --exclude=./split \
         --exclude=./inventory --exclude=./repos \
