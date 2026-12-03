@@ -58,7 +58,7 @@ Then, on the Beam:
 
 ```console
 $ git commit -m "a beam did this"
-$ git log
+$ git log --show-signature
 commit f75f43d42e5f3676cf8fee105133d5688851a620
 Good "git" signature for beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34@example.beams.run with ECDSA-CERT key SHA256:nEX9b2JV…
   cluster (example.beams.run)
@@ -82,8 +82,9 @@ or `?` when that CA carries no cluster label.
 
 Every repository on the Beam now signs as the Beam. Remove it with
 `./main.sh my-beam --uninstall`. Other options: `--no-autosign` (don't sign by
-default; commit with `-S`) and `--no-showsig` (don't verify every
-commit `git log` shows, which is slow on a long history).
+default; commit with `-S`) and `--showsig` (make plain `git log` verify and
+show every commit's signature, which is slow on a long history and changes
+output that scripts read). Tags are not signed by default; use `git tag -s`.
 
 ### Installing in place
 
@@ -309,7 +310,7 @@ unlabelled one does not, so with discovery on the right CA can still be
 fetched. Use `--offline` to make your anchors the only authority.
 
 A commit from a tenant with no CA (outside the allowlist, or offline) shows as
-`%G?` = `U`, *good signature, unknown trust*, not `B`. `git log` explains:
+`%G?` = `U`, *good signature, unknown trust*, not `B`. `git log --show-signature` explains:
 
 ```
 Good "git" signature with ECDSA-CERT key SHA256:qoOp6kLYO6Fq3b3H2pihOAxceLdem6G04adObAuSdmk

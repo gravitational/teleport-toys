@@ -109,14 +109,16 @@ def test_installer_round_trip_gives_back_the_users_settings(home, install):
     install()
     assert cfg("user.name") == f"beam-{BEAM_ID}"
     assert os.path.exists(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], ".beamsig-config"))
-    install("--no-autosign")
-    assert cfg("commit.gpgsign") == "false"
+    # Plain `git tag` and `git log --format=%H` stay as scripts expect them.
+    assert cfg("tag.gpgsign") == "" and cfg("log.showSignature") == "false"
+    install("--no-autosign", "--showsig")
+    assert cfg("commit.gpgsign") == "false" and cfg("log.showSignature") == "true"
     install("--uninstall")
     assert cfg("user.name") == "Real Person"
     assert cfg("user.email") == "me@example.com"
     assert cfg("user.signingkey") == "~/.ssh/id_ed25519.pub"
     assert cfg("commit.gpgsign") == "true"
-    assert cfg("tag.gpgsign") == ""
+    assert cfg("tag.gpgsign") == "" and cfg("log.showSignature") == ""
 
 
 def test_nothing_is_imported_from_the_current_folder(home, install):

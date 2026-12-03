@@ -4,13 +4,13 @@
 #   bin/install-global.sh              install
 #   bin/install-global.sh --uninstall  put back what was there before
 #   bin/install-global.sh --no-autosign    install, but don't sign by default
-#   bin/install-global.sh --no-showsig     install, but don't show sigs in git log
+#   bin/install-global.sh --showsig        install, and show sigs in plain git log too
 #
 # After this, `git commit` in ANY repository in this beam is signed by the beam,
-# and `git log` shows who signed it. No ssh-agent and no SSH_AUTH_SOCK are
-# needed: bin/git-beamsig-keygen talks to Teleport's hardware key agent directly
-# and re-reads the certificate on every signature, so the ~20 minute
-# certificate rotation is invisible.
+# and `git log --show-signature` shows who signed it. No ssh-agent and no
+# SSH_AUTH_SOCK are needed: bin/git-beamsig-keygen talks to Teleport's hardware
+# key agent directly and re-reads the certificate on every signature, so the
+# ~20 minute certificate rotation is invisible.
 set -euo pipefail
 LAB="${BEAMSIG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
@@ -18,7 +18,8 @@ CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
 KEYS=(
   user.name user.email
   gpg.format gpg.ssh.program gpg.ssh.allowedSignersFile user.signingkey
-  commit.gpgsign tag.gpgsign log.showSignature
+  commit.gpgsign log.showSignature
+  tag.gpgsign  # no longer set, but uninstall still clears it from older installs
 )
 
 # What install changed, and what each key held before (beamsig/gitconfig.py).
@@ -60,10 +61,11 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 
-AUTOSIGN=true; SHOWSIG=true; EXTRA_CLUSTERS=()
+AUTOSIGN=true; SHOWSIG=false; EXTRA_CLUSTERS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-autosign) AUTOSIGN=false ;;
+    --showsig)     SHOWSIG=true ;;
     --no-showsig)  SHOWSIG=false ;;
     --trust)       shift; EXTRA_CLUSTERS+=("${1:?--trust needs a cluster}") ;;
     --trust=*)     EXTRA_CLUSTERS+=("${1#--trust=}") ;;
@@ -175,7 +177,10 @@ echo "   $CFG/alias-map  (self-reported)"
 
 echo "== writing ~/.gitconfig =="
 # Always set the signing keys, so --no-autosign on a re-install turns signing
-# off; uninstall still puts back whatever the user had before.
+# off; uninstall still puts back whatever the user had before. No tag.gpgsign:
+# it makes every `git tag` annotated, which needs an editor. log.showSignature
+# is off unless --showsig, because it puts the signature report into the
+# output of `git log --format=%H` that scripts read.
 SETTINGS=(
   "user.name=beam-$BEAM_ID"
   "user.email=$OWNER_EMAIL"
@@ -184,7 +189,6 @@ SETTINGS=(
   "gpg.ssh.allowedSignersFile=$CFG/allowed_signers"
   "user.signingkey=$CFG/beam-cert.pub"
   "commit.gpgsign=$AUTOSIGN"
-  "tag.gpgsign=$AUTOSIGN"
   "log.showSignature=$SHOWSIG"
 )
 gitconfig apply "$RECORD" "${SETTINGS[@]}"
@@ -198,13 +202,13 @@ cat <<EOF
 Done. Every repository in this beam now signs as beam-$BEAM_ID.
 
   git commit -m msg          signed automatically ($AUTOSIGN; otherwise git commit -S)
-  git log                    shows the beam signer ($SHOWSIG)
+  git log --show-signature   shows the beam signer (plain git log too: $SHOWSIG)
   git log --format='%G?|%GS' G|beam-$BEAM_ID@$TELEPORT_CLUSTER
 
 Caveats worth knowing:
-  * log.showSignature=true runs a verification per commit shown, which spawns a
-    python process each time. Fine for a demo, slow on a long history. Use
-    'git log --no-show-signature', or install with --no-showsig.
+  * --showsig sets log.showSignature=true: plain git log then verifies every
+    commit it shows, a python process each, slow on a long history, and puts
+    the report into output scripts read, such as git log -1 --format=%H.
   * This signs in EVERY repo, including ones you push to GitHub, which cannot
     verify Teleport certificates and will label the commits "Unverified".
   * The signer shown is the beam. The owner ($OWNER_EMAIL) is the person

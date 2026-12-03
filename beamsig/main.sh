@@ -20,7 +20,7 @@ the checkout, copies it across with `tsh beams scp`, and runs the setup over
 
 Options:
   --no-autosign   Install, but do not sign commits by default.
-  --no-showsig    Install, but do not show signatures in git log.
+  --showsig       Install, and show signatures in plain git log too.
   --uninstall     Remove beamsig from the Beam. Requires a Beam argument.
   -h, --help      Show this help and exit.
 
@@ -41,7 +41,7 @@ while [[ $# -gt 0 ]]; do
             usage
             exit 0
             ;;
-        --no-autosign | --no-showsig) setup_args+=("$1") ;;
+        --no-autosign | --showsig | --no-showsig) setup_args+=("$1") ;;
         --uninstall) uninstall=true ;;
         -*)
             printf 'Unknown option: %s\n' "$1" >&2

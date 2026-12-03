@@ -18,7 +18,7 @@
 # Usage:
 #   setup-beamsig.sh                 install
 #   setup-beamsig.sh --no-autosign   install, but don't sign by default
-#   setup-beamsig.sh --no-showsig    install, but don't show sigs in git log
+#   setup-beamsig.sh --showsig       install, and show sigs in plain git log too
 #   setup-beamsig.sh --uninstall     remove what this installed
 #
 # Environment:
@@ -34,7 +34,7 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DIR="${BEAMSIG_DIR:-$HOME/.beamsig}"
 CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
 INSTALL_ARGS=()
-AUTOSIGN=true SHOWSIG=true
+AUTOSIGN=true SHOWSIG=false
 
 # $BEAMSIG_DIR and $BEAMSIG_CONFIG_DIR come from the environment, so never
 # delete either unless it is plainly ours.
@@ -59,6 +59,7 @@ remove_dir() { # remove_dir <dir> <is_install|is_config>
 for arg in "$@"; do
     case "$arg" in
         --no-autosign) INSTALL_ARGS+=("$arg"); AUTOSIGN=false ;;
+        --showsig) INSTALL_ARGS+=("$arg"); SHOWSIG=true ;;
         --no-showsig) INSTALL_ARGS+=("$arg"); SHOWSIG=false ;;
         --uninstall)
             if [[ -x "$DIR/bin/install-global.sh" ]]; then
@@ -247,7 +248,7 @@ beamsig is ready.
   trust anchor    $CFG/pinned-user-ca.txt
 
   git commit      signed automatically ($AUTOSIGN; otherwise git commit -S)
-  git log         shows the beam that signed ($SHOWSIG)
+  git log --show-signature  shows the beam that signed (plain git log too: $SHOWSIG)
   $DIR/bin/beamsig --help
 
 Read "Limitations" in $DIR/README.md before relying on a signature. In
