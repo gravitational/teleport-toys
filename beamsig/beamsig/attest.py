@@ -101,6 +101,8 @@ def open_envelope(env: dict):
                          "(a non-canonical payload allows two readings of the "
                          "same signed bytes)")
     sigs = env.get("signatures") or []
+    if not isinstance(sigs, list):
+        raise ValueError("signatures is not a list")
     if len(sigs) != 1:
         raise ValueError(f"expected exactly 1 signature, got {len(sigs)}")
     sig = sigs[0].get("sshsig") if isinstance(sigs[0], dict) else None
@@ -109,7 +111,8 @@ def open_envelope(env: dict):
     subjects = stmt.get("subject") if isinstance(stmt, dict) else None
     if not isinstance(subjects, list) or not all(
             isinstance(x, dict) and isinstance(x.get("name"), str)
-            and isinstance((x.get("digest") or {}).get("sha256"), str)
+            and isinstance(x.get("digest"), dict)
+            and isinstance(x["digest"].get("sha256"), str)
             for x in subjects):
         raise ValueError("statement subjects are malformed")
     return stmt, raw, sig.encode()

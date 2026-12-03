@@ -85,6 +85,23 @@ def test_verify_attestation_malformed(capsys, tmp_path):
     assert "BEAMSIG VERIFY FAILED" in err
 
 
+@pytest.mark.parametrize("field, value", [
+    ("signatures", {"a": 1}), ("signatures", 5),
+    ("payload", {"subject": [{"name": "a", "digest": ["x"]}]}),
+])
+def test_verify_attestation_wrong_types_exit_2(capsys, tmp_path, field, value):
+    import base64
+    from beamsig import attest
+    env = json.loads(fixture("attestation-bundle.json"))
+    env[field] = (base64.b64encode(attest.canonical(value)).decode()
+                  if field == "payload" else value)
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(env))
+    rc, _, err = run(capsys, "verify-attestation", str(bad), "--ca", CA)
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED" in err
+
+
 @pytest.mark.parametrize("cluster", ["../../etc", "evil.com/x", "a b", "127.0.0.1"])
 def test_trust_rejects_bad_cluster_names(capsys, tmp_path, cluster):
     rc, _, err = run(capsys, "trust", cluster, "--store", str(tmp_path))
