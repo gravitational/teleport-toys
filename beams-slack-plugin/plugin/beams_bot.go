@@ -526,8 +526,6 @@ func removeTargets(text string, beams []map[string]any, threadBeam string) (name
 		switch lower := strings.ToLower(word); {
 		case known[word]:
 			names = append(names, word)
-		case lower == "this" || lower == "that" || lower == "it":
-			thisBeam = true
 		case lower == "beam":
 			beamWord = true
 			thisBeam = true
@@ -535,7 +533,8 @@ func removeTargets(text string, beams []map[string]any, threadBeam string) (name
 			beamWord = true
 		case lower == "all" || lower == "every":
 			allWord = true
-		case lower == "the" || lower == "my" || lower == "of" || lower == "and" || lower == "both" || lower == "please" || lower == "":
+		// "this", "that" and "it" alone don't name the beam: "remove it" after "I added a banner" means the banner.
+		case lower == "the" || lower == "my" || lower == "this" || lower == "that" || lower == "it" || lower == "of" || lower == "and" || lower == "both" || lower == "please" || lower == "now" || lower == "thanks" || lower == "too" || lower == "":
 		default:
 			// Any other word, even after a beam name ("delete curious-shield cache"), means the request is about something else.
 			return nil, false
