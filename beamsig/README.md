@@ -288,7 +288,10 @@ beamsig fetches `https://<cluster>/webapi/auth/export?type=user` over verified
 HTTPS, so WebPKI authenticates the hostname. It caches the result under
 `discovered/` and reports it as discovered. A pin always wins: when a CA is already pinned or
 cached for the cluster a certificate claims and did not sign it, nothing is
-fetched, and the signature fails as a false cluster claim (exit `2`).
+fetched. A CA cached for one cluster never vouches for a certificate that
+claims another, so the signature fails as a false cluster claim (exit `2`).
+Only a CA you pinned yourself can verify a certificate that claims another
+cluster (as in a root/leaf setup), and it reports its own cluster, as above.
 Discovery also regenerates `allowed_signers`, so `git log` (which goes through
 stock `ssh-keygen`) agrees with `beamsig verify-commit`.
 

@@ -245,3 +245,35 @@ def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, tmp_path, monk
     rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), sig="sig-forged.sig", ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
+
+
+def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, tmp_path, mint):
+    """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
+    from beamsig import discover
+    import base64, os
+    shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")
+    os.makedirs(discover.cache_dir())
+    with open(os.path.join(discover.cache_dir(), "evil.beams.run.ca"), "w") as f:
+        f.write("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+            mint.pubkey_blob(mint.seeded_key("rogue CA"))).decode() + "\n")
+    rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), "--beam-id", BEAM_ID,
+                                          sig="sig-forged.sig", ca=None))
+    assert rc == 2
+    assert "not signed by the pinned CA" in err
+
+
+def test_a_cached_export_listing_another_clusters_ca_does_not_relabel_it(capsys, tmp_path, monkeypatch, mint):
+    """evil.beams.run's cached export also lists CLUSTER's CA; CLUSTER still verifies as CLUSTER."""
+    from beamsig import discover
+    import base64, os
+    os.makedirs(discover.cache_dir())
+    with open(os.path.join(discover.cache_dir(), "evil.beams.run.ca"), "w") as f:
+        f.write("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
+            mint.pubkey_blob(mint.seeded_key("evil CA"))).decode()
+            + " clustername=evil.beams.run&type=user\n" + open(CA).read())
+    monkeypatch.setattr(discover, "fetch_ca", lambda c, **k: fixture("teleport-user-ca.txt")
+                        if c == CLUSTER else pytest.fail(f"fetched {c}"))
+    monkeypatch.delenv("BEAMSIG_OFFLINE")
+    rc, out, _ = run(capsys, *verify_args("--trust-store", str(tmp_path), "--cluster", CLUSTER, ca=None))
+    assert rc == 0
+    assert json.loads(out)["cluster"] == CLUSTER

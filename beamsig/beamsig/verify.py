@@ -383,8 +383,13 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         raise VerifyError(f"malformed certificate in signature: {e}")
 
     # ---- 3. the certificate must chain to a pinned Teleport user CA
+    claimed = printable((cert.extensions.get(ROUTE_EXT, b"") or b"").decode("utf-8", "replace"))
     matched = None
     for anchor in anchors:
+        # A CA fetched for one cluster vouches only for certificates naming
+        # that cluster; only an operator pin may vouch across clusters.
+        if anchor.discovered and anchor.cluster.lower() != claimed.lower():
+            continue
         try:
             sshcrypto.verify(anchor.blob, cert.signature, cert.signed_bytes)
             matched = anchor
@@ -406,8 +411,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             self_ok = True
         except Exception:
             self_ok = False
-        claimed = printable((cert.extensions.get(ROUTE_EXT, b"") or b"").decode("utf-8", "replace"))
-        bot = printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
+        bot =printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
         m0 = BEAM_BOT_RE.match(bot or "")
         trusted = [(a.cluster or "?", a.fingerprint) for a in anchors]
         if self_ok:
