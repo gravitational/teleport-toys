@@ -251,14 +251,38 @@ def test_installer_refuses_to_replace_a_pin(install, mint):
     assert open(pin).read() == before
 
 
-def test_installer_refuses_to_replace_a_pin_ssh_keygen_cannot_read(install, mint):
-    """beamsig reads a pin in allowed_signers form; ssh-keygen -lf, which setup uses, does not."""
-    b64 = base64.b64encode(mint.pubkey_blob(mint.seeded_key("other CA"))).decode()
-    pin = write_pin(f"beams cert-authority {mint.KEYTYPE} {b64} teleport-user-ca {CLUSTER}\n")
-    before = open(pin).read()
+def as_line(mint, label):
+    """seeded_key(label) as an allowed_signers line, which beamsig reads and ssh-keygen -lf does not."""
+    b64 = base64.b64encode(mint.pubkey_blob(mint.seeded_key(label))).decode()
+    return f"beams cert-authority {mint.KEYTYPE} {b64} teleport-user-ca {CLUSTER}\n"
+
+
+def test_installer_reads_a_pin_in_allowed_signers_form_as_trust_does(install, mint):
+    pin = write_pin(as_line(mint, "other CA"))
     p = install(check=False)
-    assert p.returncode != 0 and "(no keys ssh-keygen can read)" in p.stderr, p.stderr
-    assert open(pin).read() == before
+    assert p.returncode != 0 and verify.fp(mint.pubkey_blob(mint.seeded_key("other CA"))) in p.stderr, p.stderr
+    assert open(pin).read() == as_line(mint, "other CA")
+    write_pin(as_line(mint, "user CA"))     # the CA the cluster serves
+    install()
+    assert open(pin).read() == as_line(mint, "user CA")
+
+
+def test_installer_keeps_a_pin_with_no_keys_but_replaces_an_empty_one(install):
+    pin = write_pin("not a key\n")
+    p = install(check=False)
+    assert p.returncode != 0 and "pinned : (no keys)" in p.stderr, p.stderr
+    assert open(pin).read() == "not a key\n"
+    write_pin("")
+    install()
+    assert open(pin).read() == open(fixture_path("teleport-user-ca.txt")).read()
+
+
+def test_installer_pins_nothing_from_a_reply_with_no_keys(home, install):
+    """An error page that came back with HTTP 200, once pinned, would block every later setup."""
+    (home / "served").write_text("<html>nope</html>\n")
+    p = install(check=False)
+    assert p.returncode != 0 and "no SSH CA public keys" in p.stderr, p.stderr
+    assert os.listdir(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "trusted")) == []
 
 
 def test_installer_refuses_a_pin_that_lacks_a_served_key(home, install, mint):

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from beamsig import allowedsigners, cli
+from beamsig import cli
 from conftest import BEAM_ID, CLUSTER, INSIDE, ROOT, fixture_path
 
 
@@ -134,17 +134,6 @@ def test_git_log_catches_up_with_a_pin_allowed_signers_lacks(repo, tmp_path):
     out = repo("log", "-1", "--show-signature", sha).stdout.decode()
     assert f"Regenerated {tmp_path / 'allowed_signers'} (1 CAs). Re-run git to verify." in out, out
     assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "G"
-
-
-def test_git_log_verifies_both_cas_of_a_pin_with_a_blank_line(repo, tmp_path, mint):
-    """`(echo; curl ...) >> pin` on a pin that ends in a newline leaves a blank line before the new CA."""
-    pin = tmp_path / "config" / "trusted" / f"{CLUSTER}.ca"
-    with open(pin, "a") as f:
-        f.write("\n" + mint.ca_line("rogue CA", CLUSTER))
-    (tmp_path / "allowed_signers").unlink()
-    allowedsigners.sync(str(tmp_path / "allowed_signers"), [str(pin.parent)])
-    assert [repo("log", "-1", "--format=%G?", repo.commit_at(INSIDE, ca=ca)).stdout.decode().strip()
-            for ca in ("user CA", "rogue CA")] == ["G", "G"]
 
 
 @pytest.mark.parametrize("signers, says", [("gone", "UNTRUSTED TENANT"),

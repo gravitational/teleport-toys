@@ -33,7 +33,18 @@ STORE="$CFG/trusted"
 mkdir -p "$STORE"
 chmod 700 "$STORE"
 
-fingerprints() { ssh-keygen -lf "$1" 2>/dev/null | awk '{print $2}' | sort -u | paste -sd ' ' - || true; }
+# Read a pin with beamsig's parser, as `beamsig trust` does: it also reads allowed_signers lines.
+fingerprints() {
+  BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I -c '
+import os, sys
+sys.path.insert(0, os.environ["BEAMSIG_HOME"])
+from beamsig import verify
+if os.path.exists(sys.argv[1]):
+    with open(sys.argv[1], errors="replace") as f:
+        for a in verify.parse_anchors(f.read(), sys.argv[1]):
+            print(a.fingerprint)
+' "$1" | sort -u | paste -sd ' ' - || true
+}
 pin_cluster() { # pin_cluster <cluster>
   local c="$1" pin="$STORE/$1.ca" old new
   curl -fsS "https://${c}/webapi/auth/export?type=user" -o "$pin.new" || {
@@ -44,22 +55,27 @@ pin_cluster() { # pin_cluster <cluster>
   # Like `beamsig trust`, never replace a pin, and accept it only if it holds
   # every key the cluster serves. Older keys stay: they verify older signatures.
   old="$(fingerprints "$pin")" new="$(fingerprints "$pin.new")"
-  # A non-empty pin counts even when ssh-keygen reads no keys from it.
+  # A non-empty pin is the user's, even when it holds no keys.
   if [ -s "$pin" ]; then
     rm -f "$pin.new"
     if [ -n "$(comm -13 <(tr ' ' '\n' <<<"$old") <(tr ' ' '\n' <<<"$new"))" ]; then
       echo "   error: $pin already pins other keys for $c; refusing to replace them" >&2
-      echo "     pinned : ${old:-(no keys ssh-keygen can read)}" >&2
+      echo "     pinned : ${old:-(no keys)}" >&2
       echo "     served : $new" >&2
       echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \
         "then add it next to the pinned one, which still verifies older signatures." \
         "In the beam (tsh beams ssh $BEAM_ALIAS), run:" >&2
-      echo "     (echo; curl -fsS 'https://$c/webapi/auth/export?type=user') >> $pin" >&2
+      echo "     (echo; curl -fsS 'https://$c/webapi/auth/export?type=user') >> $(printf %q "$pin")" >&2
       echo "   Then run setup again. Do not uninstall: that deletes the old pin." >&2
       return 1
     fi
     return 0
   fi
+  [ -n "$new" ] || {
+    echo "   error: no SSH CA public keys in $c's export" >&2
+    rm -f "$pin.new"
+    return 1
+  }
   mv -f "$pin.new" "$pin"
 }
 
