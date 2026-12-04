@@ -302,7 +302,6 @@ def cmd_trust(a):
               file=sys.stderr)
         return 1
     dest = os.path.join(store, f"{cluster}.ca")
-    old = set()
     # A non-empty pin is the user's, even when it holds no keys beamsig can read.
     kept = os.path.isfile(dest) and os.path.getsize(dest) > 0
     if kept:
