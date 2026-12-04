@@ -51,7 +51,8 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   const w = dom.window;
   Object.defineProperty(w, "crypto", { value: globalThis.crypto });
   w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
-  const calls = [];
+  const calls = [], logs = [];
+  w.console.debug = (...a) => logs.push(a.join(" "));
   w.fetch = async (u) => {
     calls.push(u);
     const m = /commits\/([0-9a-f]+)$/.exec(u);
@@ -79,7 +80,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   };
   for (const s of scripts) w.eval(readFileSync(join(ext, s), "utf8"));
   await sleep(700);
-  return { w, d: w.document, calls, store, asked };
+  return { w, d: w.document, calls, store, asked, logs };
 }
 
 const HEADER = `<div class="d-flex flex-column"><div class="CommitAttribution-module__c__h">by me
@@ -120,6 +121,7 @@ p = await page(`https://github.com/o/r/commit/${SHAS.pgp}`, HEADER);
 ok("PGP => not an SSH signature", T(p).includes("Not an SSH signature"));
 p = await page(`https://github.com/o/r/commit/${SHAS.unsigned}`, HEADER);
 ok("unsigned => no panel", !p.d.getElementById("beamsig-panel"));
+ok("...but the console says the page was checked (README Troubleshooting)", p.logs.includes(`[beamsig] checking commit o/r@${SHAS.unsigned}`), p.logs.join(" | "));
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { status: 403 });
 ok("rate limit => info panel mentioning token", T(p).includes("rate limit") && T(p).includes("token"), T(p));
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { status: 404 });

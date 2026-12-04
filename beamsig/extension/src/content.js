@@ -327,6 +327,8 @@
     // whatever this one turns out to need (an unsigned commit draws nothing).
     document.getElementById(PANEL_ID)?.remove();
     lastKey = key;
+    // The README's sign that the extension ran, so it must log even when no panel follows.
+    log("checking commit", key);
 
     runCommitPage(commit, key).catch((e) => log("unexpected failure", e));
   }

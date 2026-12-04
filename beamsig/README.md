@@ -115,7 +115,7 @@ The extension's options page has:
 - **`Setup failed. Undo with: ./main.sh <beam-name> --uninstall`.** The lines above it say why. Run the printed command, fix the cause, and install again.
 - **`%G?` is `U`, or `beamsig` exits `3` with `UNTRUSTED TENANT`.** You have no CA for the commit's cluster. Pin it with `./bin/beamsig trust <cluster>`, as in step 3.
 - **`already pins other keys for <cluster>`.** The cluster serves a different CA now. Confirm the new fingerprint with its operator, delete the old pin at `~/.config/beamsig/trusted/<cluster>.ca`, and retry.
-- **The extension shows no panel.** Unsigned commits get none. In the DevTools console, a `[beamsig] anchored via` line means the extension ran. In Chrome, Edge and Brave, turn on the console's **Verbose** level to see it. If you hit GitHub's rate limit, add a token.
+- **The extension shows no panel.** Unsigned commits get none. In the DevTools console, a `[beamsig] checking commit` line means the extension ran. In Chrome, Edge and Brave, turn on the console's **Verbose** level to see it.
 
 ## Limitations
 
