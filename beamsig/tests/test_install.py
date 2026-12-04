@@ -60,6 +60,16 @@ def test_reinstall_keeps_the_original_value(home):
     assert cfg("user.name") == "Real Person"
 
 
+def test_reinstall_keeps_a_change_made_since_the_last_install(home):
+    cfg("user.name", "Real Person")
+    rec = str(home / "record.json")
+    gitconfig.apply(rec, {"user.name": "beam-x"})
+    cfg("user.name", "New Name")
+    gitconfig.apply(rec, {"user.name": "beam-x"})
+    assert gitconfig.restore(rec) == (["user.name"], [], [])
+    assert cfg("user.name") == "New Name"
+
+
 def test_an_identical_user_setting_is_not_claimed(home):
     cfg("gpg.format", "ssh")
     rec = str(home / "record.json")

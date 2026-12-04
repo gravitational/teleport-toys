@@ -4,9 +4,10 @@
     python3 -m beamsig.gitconfig restore <record>
 
 `apply` remembers every key's previous value(s) in <record> (JSON) before
-changing it. `restore` puts those back, but only for keys that still hold the
-value beamsig set, or still hold the previous one because the write failed:
-anything the user changed since is theirs, and is left alone.
+changing it; on a re-install, a value the user set since the last install
+becomes the one to put back. `restore` puts those back, but only for keys that
+still hold the value beamsig set, or still hold the previous one because the
+write failed: anything the user changed since is theirs, and is left alone.
 Standard library only, so it runs without the virtualenv.
 """
 import json
@@ -63,6 +64,9 @@ def apply(path: str, settings: dict):
                 continue                  # already the user's own setting
             record[key] = {"prev": current, "ours": value}
             _save(path, record)           # before the write, so a failure loses nothing
+        elif current != [record[key]["ours"]]:
+            record[key]["prev"] = current  # the user changed it since: theirs to give back
+            _save(path, record)
         _set_all(key, [value])
         record[key]["ours"] = value       # after it, so a failed re-install keeps the old one
         _save(path, record)
