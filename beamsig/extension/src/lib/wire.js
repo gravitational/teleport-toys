@@ -12,10 +12,6 @@
       this.i = 0;
     }
 
-    remaining() {
-      return this.d.subarray(this.i);
-    }
-
     eof() {
       return this.i >= this.d.length;
     }
@@ -61,14 +57,6 @@
     cstring() {
       return TD.decode(this.string());
     }
-
-    // An SSH string containing a sequence of embedded strings.
-    namelist() {
-      const inner = new Reader(this.string());
-      const out = [];
-      while (!inner.eof()) out.push(inner.cstring());
-      return out;
-    }
   }
 
   class Writer {
@@ -81,10 +69,6 @@
       this.chunks.push(v);
       this.len += v.length;
       return this;
-    }
-
-    u8(v) {
-      return this.raw(new Uint8Array([v & 0xff]));
     }
 
     u32(v) {
@@ -125,12 +109,6 @@
     return out;
   }
 
-  function equal(a, b) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-  }
-
   function b64decode(s) {
     const bin = atob(s.replace(/\s+/g, ""));
     const out = new Uint8Array(bin.length);
@@ -151,5 +129,5 @@
   }
 
   const ns = (root.Beamsig = root.Beamsig || {});
-  ns.wire = { Reader, Writer, concat, equal, b64decode, b64encode, hex, TE, TD };
+  ns.wire = { Reader, Writer, concat, b64decode, b64encode, hex, TE, TD };
 })(typeof globalThis !== "undefined" ? globalThis : self);

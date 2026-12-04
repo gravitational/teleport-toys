@@ -14,12 +14,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
 const lib = join(here, "..", "src", "lib");
 
-for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "ca.js", "verify.js", "discover.js", "avatar.js"]) {
+for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "verify.js", "discover.js"]) {
   // eslint-disable-next-line no-eval
   eval(readFileSync(join(lib, f), "utf8"));
 }
 
-const { wire, sshsig, sshcert, verify, ca } = globalThis.Beamsig;
+const { wire, verify } = globalThis.Beamsig;
 
 const fixture = (p) => readFileSync(join(repo, "fixtures", p));
 const text = (p) => fixture(p).toString("utf8");
@@ -59,8 +59,7 @@ async function expectFail(name, fn, wantSubstring) {
 const INSIDE_WINDOW = 1791212000;
 const EXPECTED_BEAM_ID = "3c9e1f7a-5b2d-4e8c-a61f-9d04b7e2c58a";
 
-console.log("\nshipped CAs");
-ok("no CA is shipped: Beams tenants are discovered", ca.PINNED_CAS.length === 0);
+console.log("\npinned CAs");
 ok("an empty CA set loads, so discovery can run", (await verify.loadPinnedCAs([])).length === 0);
 
 // The fixtures are synthetic (fixtures/make-fixtures.py), signed by a CA whose
@@ -78,41 +77,11 @@ await expectFail(
   "does not match its recorded"
 );
 
-console.log("\nSSHSIG envelope parsing");
-const sigText = text("sig-from-cert.sig");
-const parsed = sshsig.parse(sigText);
-ok("version is 1", parsed.version === 1);
-ok("namespace is git", parsed.namespace === "git", parsed.namespace);
-ok("hash algorithm is sha512", parsed.hashAlgorithm === "sha512", parsed.hashAlgorithm);
-ok("carries a certificate", parsed.isCertificate === true);
-ok(
-  "publickey type is an ecdsa cert",
-  parsed.publickeyType() === "ecdsa-sha2-nistp256-cert-v01@openssh.com",
-  parsed.publickeyType()
-);
-
-console.log("\ncertificate parsing");
-const cert = sshcert.parse(parsed.publickey);
-ok("key id is the owner, not the beam", cert.keyId === "owner@example.com", cert.keyId);
-ok(
-  "bot-name extension names the beam",
-  wire.TD.decode(cert.extensions.get("bot-name@goteleport.com")) ===
-    `beam-${EXPECTED_BEAM_ID}`
-);
-ok("serial is 0", cert.serial === 0, String(cert.serial));
-ok("cert type is user", cert.certType === 1);
-ok(
-  "principals are the generic logins",
-  cert.validPrincipals.join(",") === "root,beams,-teleport-internal-join",
-  cert.validPrincipals.join(",")
-);
-ok("has disallow-reissue", cert.extensions.has("disallow-reissue"));
-
 console.log("\npositive verification");
+const sigText = text("sig-from-cert.sig");
 const att = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
   namespace: "git",
   claimedTime: INSIDE_WINDOW,
-  claimedTimeSource: "test",
 });
 ok("verifies", att.ok === true);
 ok("beam id", att.beamId === EXPECTED_BEAM_ID, att.beamId);
@@ -134,6 +103,11 @@ ok(
   att.roles.join(",")
 );
 ok("login ip", att.loginIp === "203.0.113.17", att.loginIp);
+ok(
+  "principals are the generic logins",
+  att.principals.join(",") === "root,beams,-teleport-internal-join",
+  att.principals.join(",")
+);
 ok(
   "signing key fingerprint",
   att.signingKeyFp === "SHA256:9n9fPnjmPFQFPxzlp/bHtK3SFmNB1NkGAaxUdz0w/GQ",
@@ -199,24 +173,6 @@ await expectFail(
       claimedTime: att.validAfter - 1,
     }),
   "outside the certificate"
-);
-
-await expectFail(
-  "certificate from an untrusted CA",
-  () =>
-    verify.verifySSHSig(sigText, bytes("msg.txt"), cas.map((c) => ({
-      ...c,
-      // flip a byte in the pinned CA key
-      blob: (() => {
-        const b = c.blob.slice();
-        b[b.length - 1] ^= 0xff;
-        return b;
-      })(),
-    })), {
-      namespace: "git",
-      claimedTime: INSIDE_WINDOW,
-    }),
-  "not signed by any pinned"
 );
 
 await expectFail(
@@ -297,7 +253,6 @@ const back = await verify.verifySSHSig(
   {
     namespace: "beamsig.artifact.v1",
     claimedTime: 1791211047,
-    claimedTimeSource: "test",
   }
 );
 ok(
@@ -356,11 +311,6 @@ ok(
   github.parseCommitUrl("https://github.com/o/r/commit/not-a-sha-zzzz") === null
 );
 
-const l1 = github.parseListUrl("https://github.com/gravitational/teleport-toys/commits/main");
-ok("commit list page", l1 && l1.kind === "commits" && l1.repo === "teleport-toys");
-const l2 = github.parseListUrl("https://github.com/o/r/pull/7/commits");
-ok("PR commits tab", l2 && l2.kind === "pr-commits");
-
 console.log("\ngithub.js committer date");
 // The shape GitHub returns in verification.payload.
 const payload =
@@ -391,29 +341,6 @@ ok(
   github.looksLikeSSHSig("-----BEGIN PGP SIGNATURE-----\nabc\n-----END PGP SIGNATURE-----") === false
 );
 ok("a null signature is handled", github.looksLikeSSHSig(null) === false);
-
-console.log("\navatar (vs the frozen golden snapshot)");
-{
-  const { avatar } = globalThis.Beamsig;
-  const golden = JSON.parse(readFileSync(join(here, "avatar-golden.json"), "utf8"));
-  ok("version matches the snapshot", avatar.VERSION === golden.version, avatar.VERSION);
-  const bad = golden.cases.filter((c) => avatar.avatar(c.seed, 24) !== c.svg);
-  ok(
-    `${golden.cases.length} seeds render byte-identical SVG`,
-    bad.length === 0,
-    bad.length ? `first mismatch: ${JSON.stringify(bad[0].seed)}` : ""
-  );
-  const sha = avatar.sha256(new TextEncoder().encode("abc"));
-  ok(
-    "sync sha256 known-answer",
-    Buffer.from(sha).toString("hex") ===
-      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-  );
-  ok(
-    "seed is trimmed and case-folded",
-    avatar.avatar("  JEFF@Example.com ") === avatar.avatar("jeff@example.com")
-  );
-}
 
 console.log("\ndiscover: which clusters may be asked for a CA");
 {
@@ -500,7 +427,7 @@ console.log("\ndiscovered CA, and which cluster is authoritative");
     await verify.verifySSHSig(text("sig-from-cert.sig"), bytes("msg.txt"), [{ ...cas[0], blob: new Uint8Array(cas[0].blob).reverse() }], {});
     ok("untrusted CA throws", false);
   } catch (e) {
-    ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run", `${e.code} ${e.clusterHint}`);
+    ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run" && e.message.includes("not signed by any pinned"), `${e.code} ${e.clusterHint} ${e.message}`);
   }
 }
 

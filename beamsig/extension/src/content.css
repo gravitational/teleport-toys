@@ -9,10 +9,11 @@
   --bs-bg: var(--bgColor-default, var(--color-canvas-default, #ffffff));
   --bs-subtle: var(--bgColor-muted, var(--color-canvas-subtle, #f6f8fa));
   --bs-border: var(--borderColor-default, var(--color-border-default, #d1d9e0));
-  --bs-ok: var(--fgColor-success, var(--color-success-fg, #1a7f37));
   --bs-bad: var(--fgColor-danger, var(--color-danger-fg, #cf222e));
   --bs-warn: var(--fgColor-attention, var(--color-attention-fg, #9a6700));
   --bs-accent: var(--fgColor-accent, var(--color-accent-fg, #0969da));
+  --bs-mono: var(--fontStack-monospace, ui-monospace, SFMono-Regular, "SF Mono",
+    Menlo, Consolas, "Liberation Mono", monospace);
 
   margin: 12px 0;
   padding: 0;
@@ -55,35 +56,10 @@
   line-height: 1.4;
 }
 
-.beamsig-ok .beamsig-check { color: var(--bs-ok); }
 .beamsig-bad .beamsig-check { color: var(--bs-bad); }
 .beamsig-info .beamsig-check { color: var(--bs-muted); }
 
 .beamsig-head-text { min-width: 0; }
-
-/* Generated robot for the beam (see src/lib/avatar.js). */
-.beamsig-avatar {
-  display: inline-flex;
-  flex: 0 0 auto;
-  overflow: hidden;
-  line-height: 0;
-}
-
-.beamsig-avatar svg { display: block; width: 100%; height: 100%; }
-
-.beamsig-avatar-lg {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px var(--bs-border);
-}
-
-.beamsig-avatar-sm {
-  width: 14px;
-  height: 14px;
-  margin-left: -4px;
-  border-radius: 50%;
-}
 
 .beamsig-head-title {
   font-weight: 600;
@@ -91,8 +67,7 @@
 }
 
 .beamsig-cluster {
-  font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, "SF Mono",
-    Menlo, Consolas, "Liberation Mono", monospace);
+  font-family: var(--bs-mono);
   font-size: 14px;
 }
 
@@ -138,8 +113,7 @@
 }
 
 .beamsig-value {
-  font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, "SF Mono",
-    Menlo, Consolas, "Liberation Mono", monospace);
+  font-family: var(--bs-mono);
   font-size: 11px;
   word-break: break-all;
 }
@@ -170,8 +144,7 @@
   padding: 1px 0;
 }
 .beamsig-chain-link {
-  font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, "SF Mono",
-    Menlo, Consolas, "Liberation Mono", monospace);
+  font-family: var(--bs-mono);
   font-size: 12px;
   white-space: pre;
 }
@@ -204,7 +177,6 @@
   background: var(--bs-subtle);
   border-top: 1px solid var(--bs-border);
   display: flex;
-  justify-content: space-between;
   align-items: center;
 }
 
@@ -212,40 +184,4 @@
   font-size: 10px;
   color: var(--bs-muted);
   letter-spacing: 0.04em;
-}
-
-/* ---- compact badge for commit lists ---- */
-
-.beamsig-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: 6px;
-  padding: 0 6px;
-  height: 18px;
-  border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
-  border-radius: 9px;
-  font-size: 10px;
-  font-weight: 500;
-  vertical-align: middle;
-  cursor: help;
-  white-space: nowrap;
-}
-
-/* Neutral, not green: it says which cluster, not that the commit is trusted. */
-.beamsig-badge-ok {
-  color: var(--fgColor-default, var(--color-fg-default, #1f2328));
-  border-color: var(--borderColor-default, var(--color-border-default, #d0d7de));
-}
-
-.beamsig-badge-bad {
-  color: var(--fgColor-danger, var(--color-danger-fg, #cf222e));
-  border-color: var(--borderColor-danger-emphasis, rgba(207, 34, 46, 0.4));
-}
-
-.beamsig-badge-check { font-weight: 700; }
-
-.beamsig-badge-text {
-  font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, Menlo,
-    Consolas, monospace);
 }

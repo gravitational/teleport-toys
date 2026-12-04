@@ -5,7 +5,6 @@
   "description": "Detects and displays Teleport Beam signatures on GitHub commits, which GitHub itself reports as Unverified because it has no notion of an SSH certificate authority.",
   "permissions": ["storage"],
   "host_permissions": ["https://*.beams.run/*", "https://*.beams.sh/*"],
-  "optional_host_permissions": ["https://*/*"],
   "background": {
     "service_worker": "src/background.js",
     "scripts": ["src/lib/discover.js", "src/background.js"]
@@ -21,10 +20,8 @@
         "src/lib/sshcert.js",
         "src/lib/sshsig.js",
         "src/lib/sshcrypto.js",
-        "src/lib/ca.js",
         "src/lib/verify.js",
         "src/lib/discover.js",
-        "src/lib/avatar.js",
         "src/github.js",
         "src/ui.js",
         "src/content.js"

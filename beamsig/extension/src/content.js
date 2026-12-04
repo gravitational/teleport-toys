@@ -10,9 +10,8 @@
   "use strict";
 
   const ns = globalThis.Beamsig;
-  const { github, ui, verify, ca } = ns;
+  const { github, ui, verify } = ns;
 
-  const DONE = "data-beamsig-done";
   const PANEL_ID = "beamsig-panel";
 
   let lastKey = null;
@@ -22,29 +21,25 @@
 
   // ---- trust anchors --------------------------------------------------------
 
-  // Shipped pins, then the user's extra CAs, then CAs discovered earlier and
+  // The user's extra CAs, then CAs discovered earlier and
   // pinned on first use (see lib/discover.js). Order does not matter for
   // verification; it is only the set that counts.
   let casPromise = null;
 
   async function storedDiscoveredPins() {
-    try {
-      const all = await chrome.storage.local.get(null);
-      return Object.entries(all)
-        .filter(([k]) => k.startsWith(ns.discover.PIN_PREFIX))
-        .flatMap(([k, v]) =>
-          ns.discover.parseExport(v.text, k.slice(ns.discover.PIN_PREFIX.length))
-        );
-    } catch (e) {
-      return []; // no storage (e.g. console bundle): nothing was ever pinned
-    }
+    const all = await chrome.storage.local.get(null);
+    return Object.entries(all)
+      .filter(([k]) => k.startsWith(ns.discover.PIN_PREFIX))
+      .flatMap(([k, v]) =>
+        ns.discover.parseExport(v.text, k.slice(ns.discover.PIN_PREFIX.length))
+      );
   }
 
   function loadCAs(settings) {
     if (!casPromise) {
       const extra = (settings.extraCAs || []).map((e) => ({ ...e, userAdded: true }));
       casPromise = storedDiscoveredPins()
-        .then((pins) => verify.loadPinnedCAs([...ca.PINNED_CAS, ...extra, ...pins]))
+        .then((pins) => verify.loadPinnedCAs([...extra, ...pins]))
         .catch((e) => {
           casPromise = null;
           throw e;
@@ -60,29 +55,22 @@
   // cluster on the user's allowlist.
   class DiscoveryRefused extends Error {}
 
-  const discovering = new Map(); // cluster -> Promise<CAs>, so rows share one fetch
+  const discovering = new Map(); // cluster -> Promise<CAs>, so concurrent checks share one fetch
 
   function askBackground(cluster) {
     return new Promise((resolve, reject) => {
-      try {
-        chrome.runtime.sendMessage({ type: "beamsig:fetch-ca", cluster }, (res) => {
-          if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
-          if (!res || !res.ok) return reject(new Error((res && res.error) || "no answer"));
-          resolve(res.text);
-        });
-      } catch (e) {
-        reject(e); // e.g. no extension context (console bundle)
-      }
+      chrome.runtime.sendMessage({ type: "beamsig:fetch-ca", cluster }, (res) => {
+        if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+        if (!res || !res.ok) return reject(new Error((res && res.error) || "no answer"));
+        resolve(res.text);
+      });
     });
   }
 
   function discoverCluster(cluster, settings) {
     const patterns = ns.discover.effectiveAllow(settings.discoverAllow);
     if (!patterns.length) {
-      throw new DiscoveryRefused(
-        "discovery is turned off (the discovery allowlist in the extension " +
-          "options is empty)"
-      );
+      throw new DiscoveryRefused("discovery is turned off in the extension options");
     }
     if (!ns.discover.allowed(cluster, patterns)) {
       throw new DiscoveryRefused(
@@ -93,10 +81,7 @@
     if (!discovering.has(cluster)) {
       const key = ns.discover.PIN_PREFIX + cluster;
       const p = (async () => {
-        let existing = null;
-        try {
-          existing = (await chrome.storage.local.get(key))[key];
-        } catch (e) { /* no storage: nothing is pinned */ }
+        const existing = (await chrome.storage.local.get(key))[key];
         if (existing) {
           // Pinned by another tab after this one loaded its CAs. Use that pin
           // (never fetch over it), and reload the known set to include it.
@@ -114,7 +99,7 @@
         return cas;
       })();
       // Failures are not remembered (a transient network error must not stick);
-      // a success is, so concurrent rows from one tenant share the result.
+      // a success is, so concurrent checks for one tenant share the result.
       p.catch(() => discovering.delete(cluster));
       discovering.set(cluster, p);
     }
@@ -151,7 +136,6 @@
       verify.verifySSHSig(record.signature, payloadBytes, list, {
         namespace: "git",
         claimedTime: ct ? ct.timestamp : undefined,
-        claimedTimeSource: "git committer date",
       });
 
     const classify = (e) => {
@@ -222,53 +206,21 @@
   //   div.prc-PageHeader-PageHeader-YLwBQ
   //
   // The module *prefix* survives rebuilds; only the hash changes. So we match on
-  // the prefix with [class*=…] and never on a full class name. We also prefer a
-  // vertical stack container: the panel is ~800px tall and must not be dropped
-  // into the inline flex row that holds the attribution text.
+  // the prefix with [class*=…] and never on a full class name. The panel is
+  // ~800px tall and must not be dropped into the inline flex row that holds the
+  // attribution text, so it goes after that row.
   function findAnchor() {
     const badge = document.querySelector('[class*="SignedCommitBadge-module"]');
     if (badge) {
-      // Most precise: become the next sibling of the attribution row, inside
-      // the header's gap-spaced column. Ordered before the looser matches
-      // because `.flex-column` is a generic Primer utility that also matches
-      // far outer containers — anchoring on it put the panel below the diff.
+      // Become the next sibling of the attribution row, inside the header's
+      // gap-spaced column.
       const attribution = badge.closest('[class*="CommitAttribution-module"]');
       if (attribution) {
-        return { node: attribution, how: "badge→CommitAttribution", mode: "after" };
+        return { node: attribution, how: "badge→CommitAttribution" };
       }
 
       const desc = badge.closest('[class*="PageHeader-Description"]');
-      if (desc) return { node: desc, how: "badge→PageHeader-Description", mode: "after" };
-
-      // Generic, and only as a last badge-relative resort: nearest column flex
-      // container, so the panel at least stacks rather than landing in a row.
-      const column = badge.closest(".flex-column");
-      if (column) return { node: column, how: "badge→.flex-column", mode: "append" };
-    }
-
-    // Older GitHub and GitHub Enterprise markup.
-    const legacy = [
-      ".js-commit-signature-status",
-      '[data-testid="commit-signature"]',
-      '[data-testid="commit-box-header"]',
-      '[data-testid="commit-header"]',
-      ".commit.full-commit",
-      "#browser-commit",
-    ];
-    for (const sel of legacy) {
-      const node = document.querySelector(sel);
-      if (node) return { node, how: `legacy:${sel}`, mode: "after" };
-    }
-
-    // Last resort before floating: GitHub's verification pill, by its text.
-    const wanted = new Set(["Verified", "Unverified", "Partially verified"]);
-    for (const e of document.querySelectorAll("span, div, a, summary, button")) {
-      if (wanted.has((e.textContent || "").trim())) {
-        const column = e.closest(".flex-column");
-        if (column) return { node: column, how: "text→.flex-column", mode: "append" };
-        const container = e.closest("div, li, section") || e;
-        return { node: container, how: "text", mode: "after" };
-      }
+      if (desc) return { node: desc, how: "badge→PageHeader-Description" };
     }
     return null;
   }
@@ -278,20 +230,13 @@
     node.id = PANEL_ID;
     const anchor = findAnchor();
     if (anchor) {
-      log("anchored via", anchor.how, anchor.mode);
-      if (anchor.mode === "append") anchor.node.appendChild(node);
-      else anchor.node.insertAdjacentElement("afterend", node);
+      log("anchored via", anchor.how);
+      anchor.node.insertAdjacentElement("afterend", node);
     } else {
       log("no anchor found; using the floating panel");
       node.classList.add("beamsig-floating");
       document.body.appendChild(node);
     }
-    // Recorded so a check on a live page can read the anchor exactly rather
-    // than inferring it from the panel's siblings.
-    document.documentElement.setAttribute(
-      "data-beamsig-anchor",
-      anchor ? `${anchor.how} (${anchor.mode})` : "floating"
-    );
   }
 
   // ---- single commit page ---------------------------------------------------
@@ -353,117 +298,24 @@
     }
   }
 
-  // ---- commit list pages ----------------------------------------------------
-
-  // Each row needs its own API call (the list endpoint carries no verification
-  // data), so this is budgeted and cached. Signatures are immutable, so a
-  // second visit to the same page is free.
-  // Budget is per page view, not per run: GitHub streams rows in, so this
-  // function runs repeatedly for the same list and the spend has to accumulate
-  // or a long page would keep spending `listBudget` calls on every mutation.
-  let listSpend = { key: null, count: 0, shas: new Set() };
-
-  async function runListPage(ctx, key) {
-    const settings = await github.getSettings();
-    if (!settings.annotateLists) return;
-
-    if (listSpend.key !== key) listSpend = { key, count: 0, shas: new Set() };
-
-    // GitHub links the same commit with both an abbreviated and a full sha, so
-    // string equality is not enough — "1dfcd52" and "1dfcd52ab…" are the same
-    // commit and must not be fetched twice.
-    const samePrefix = (a, b) => a.startsWith(b) || b.startsWith(a);
-    const alreadySpent = (sha) => {
-      for (const s of listSpend.shas) if (samePrefix(s, sha)) return true;
-      return false;
-    };
-    const remaining = settings.listBudget - listSpend.count;
-    if (remaining <= 0) return;
-
-    // A row's own commit, by row. A title can link a commit it mentions
-    // (GitHub autolinks shas), and nothing here says which link is the row's
-    // own, so a row linking more than one commit (null) gets no badge rather
-    // than possibly another commit's.
-    // shortcut: a signed commit whose title mentions another commit gets no
-    // badge; upgrade if GitHub's row markup ever names the row's own sha.
-    const byRow = new Map();
-    for (const a of document.querySelectorAll('a[href*="/commit"]')) {
-      const parsed = github.parseCommitUrl(a.href);
-      if (!parsed) continue;
-      if (parsed.owner !== ctx.owner || parsed.repo !== ctx.repo) continue;
-      const rowNode =
-        a.closest('[data-testid="commit-row-item"], li, .js-commits-list-item') || a;
-      if (rowNode.hasAttribute(DONE)) continue;
-      const prev = byRow.get(rowNode);
-      if (prev === undefined) byRow.set(rowNode, { sha: parsed.sha, rowNode, a });
-      else if (prev && !samePrefix(prev.sha, parsed.sha)) byRow.set(rowNode, null);
-    }
-
-    const seen = new Map();
-    for (const t of byRow.values()) {
-      if (!t) continue;
-      // Also skip by sha: GitHub re-renders rows, which drops the DONE marker
-      // and would otherwise re-spend the budget on a commit already handled.
-      if (alreadySpent(t.sha)) continue;
-      // Don't double-badge if a previous pass already annotated this link.
-      if (t.a.nextElementSibling?.classList?.contains("beamsig-badge")) continue;
-      let dup = false;
-      for (const s of seen.keys()) if (samePrefix(s, t.sha)) dup = true;
-      if (!dup) seen.set(t.sha, t);
-    }
-
-    const targets = [...seen.values()].slice(0, remaining);
-    if (!targets.length) return;
-    log(`annotating ${targets.length} commit row(s)`);
-
-    for (const t of targets) {
-      t.rowNode.setAttribute(DONE, "1");
-      listSpend.shas.add(t.sha);
-      listSpend.count++;
-      let result;
-      try {
-        result = await verifyCommit(ctx.owner, ctx.repo, t.sha, settings);
-      } catch (e) {
-        if (e instanceof github.RateLimited) {
-          log("rate limited; stopping list annotation");
-          return;
-        }
-        continue;
-      }
-      if (result.state === "verified") {
-        t.a.insertAdjacentElement("afterend", ui.badge(result.att));
-      } else if (result.state === "failed") {
-        t.a.insertAdjacentElement("afterend", ui.badgeFail(result.message));
-      }
-    }
-  }
-
   // ---- dispatch and SPA navigation -----------------------------------------
 
   function run() {
     const commit = github.parseCommitUrl(location.href);
-    const list = commit ? null : github.parseListUrl(location.href);
-    if (!commit && !list) {
+    if (!commit) {
       document.getElementById(PANEL_ID)?.remove();
       lastKey = null;
       return;
     }
 
-    const key = commit
-      ? `c:${commit.owner}/${commit.repo}@${commit.sha}`
-      : `l:${list.owner}/${list.repo}${location.pathname}`;
-
-    // On a commit page one pass is enough. On a list page we re-run as rows
-    // stream in; the DONE marker and the page-view budget keep that bounded.
-    if (key === lastKey && commit) return;
+    const key = `${commit.owner}/${commit.repo}@${commit.sha}`;
+    if (key === lastKey) return;
     // A different page: the previous commit's panel must not linger on it,
     // whatever this one turns out to need (an unsigned commit draws nothing).
-    if (key !== lastKey) document.getElementById(PANEL_ID)?.remove();
+    document.getElementById(PANEL_ID)?.remove();
     lastKey = key;
 
-    (commit ? runCommitPage(commit, key) : runListPage(list, key)).catch((e) =>
-      log("unexpected failure", e)
-    );
+    runCommitPage(commit, key).catch((e) => log("unexpected failure", e));
   }
 
   function schedule() {
@@ -472,18 +324,14 @@
   }
 
   // GitHub navigates with Turbo and streams content in, so watch all of it.
-  for (const ev of ["turbo:load", "turbo:render", "pjax:end", "popstate"]) {
+  for (const ev of ["turbo:load", "turbo:render", "popstate"]) {
     window.addEventListener(ev, schedule);
   }
 
   let lastHref = location.href;
   new MutationObserver(() => {
-    // Re-run on navigation, and on any DOM change while on a list page, where
-    // rows arrive after the initial render.
     if (location.href !== lastHref) {
       lastHref = location.href;
-      schedule();
-    } else if (github.parseListUrl(location.href)) {
       schedule();
     }
   }).observe(document.documentElement, { childList: true, subtree: true });

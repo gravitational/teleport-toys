@@ -1,5 +1,4 @@
-// Rendering. The hard requirements here come from "Reading a beam signature"
-// in the top-level README:
+// Rendering. The hard requirements:
 //
 //   1. The signer is NOT the person. The owner is a human the beam acts for
 //      (the Key ID on earlier Beams, the delegation chain on current ones).
@@ -31,17 +30,6 @@
     return e;
   }
 
-  // The robot is a recognition aid seeded by the beam's identity, (cluster,
-  // beam UUID): the same beam always looks the same, and another tenant's beam
-  // with the same UUID does not. It is decoration, not evidence, and is omitted
-  // rather than breaking the panel if the generator is unavailable.
-  function avatar(att, size, cls) {
-    if (!ns.avatar || !att.beamId) return document.createDocumentFragment();
-    const a = ns.avatar.avatarElement(`${att.cluster}/${att.beamId}`, size);
-    if (cls) a.classList.add(cls);
-    return a;
-  }
-
   function row(label, value, note, tier) {
     const r = el("div", "beamsig-row");
     r.appendChild(el("span", "beamsig-label", label));
@@ -67,7 +55,6 @@
     // commit came from; a checkmark reads as "trusted", which it is not: a
     // beam of any tenant verifies just as well as one of yours.
     const head = el("div", "beamsig-head");
-    head.appendChild(avatar(att, 40, "beamsig-avatar-lg"));
     const headText = el("div", "beamsig-head-text");
     headText.appendChild(el("div", "beamsig-head-title beamsig-cluster", att.cluster));
     headText.appendChild(
@@ -81,9 +68,7 @@
     );
     const how = att.caDiscovered
       ? "discovered from the cluster on first use"
-      : att.caUserAdded
-      ? "added in the extension's options"
-      : "configured in the extension";
+      : "added in the extension's options";
     headText.appendChild(
       el(
         "div",
@@ -262,34 +247,5 @@
     return f;
   }
 
-  // ---- compact badge for commit-list rows -----------------------------------
-
-  function badge(att) {
-    // Cluster first, and no tick: see panel().
-    const b = el("span", "beamsig-badge beamsig-badge-ok");
-    b.appendChild(avatar(att, 14, "beamsig-avatar-sm"));
-    b.appendChild(
-      el("span", "beamsig-badge-text", `${att.cluster} › beam ${att.beamAlias || SHORT(att.beamId)}`)
-    );
-    b.title =
-      `beam ${att.beamId}${att.beamAlias ? ` (${att.beamAlias})` : ""}\n` +
-      `cluster ${att.cluster}\n` +
-      `roles ${att.roles.join(", ")}\n` +
-      `on behalf of ${att.owner} (not the signer)\n` +
-      `window ${iso(att.validAfter)} .. ${iso(att.validBefore)} (chosen by signer)\n` +
-      "\nChecked in-browser against the cluster's CA, not by GitHub.\n" +
-      "Says where the commit came from, not whether to trust it.\n" +
-      "Attests to a sandbox, not to a program or human intent.";
-    return b;
-  }
-
-  function badgeFail(message) {
-    const b = el("span", "beamsig-badge beamsig-badge-bad");
-    b.appendChild(el("span", "beamsig-badge-check", "✕"));
-    b.appendChild(el("span", "beamsig-badge-text", "beam?"));
-    b.title = message;
-    return b;
-  }
-
-  ns.ui = { panel, failPanel, badge, badgeFail, el, row, section, SHORT };
+  ns.ui = { panel, failPanel };
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -4,15 +4,9 @@
   "use strict";
 
   const ns = (root.Beamsig = root.Beamsig || {});
-  const { Reader, Writer, b64decode, b64encode } = ns.wire;
+  const { Reader, Writer } = ns.wire;
 
   const CERT_TYPE_USER = 1;
-  const CERT_TYPE_HOST = 2;
-
-  async function sha256Fingerprint(bytes) {
-    const d = await crypto.subtle.digest("SHA-256", bytes);
-    return "SHA256:" + b64encode(new Uint8Array(d)).replace(/=+$/, "");
-  }
 
   // critical options / extensions are a sequence of (name, data) string pairs.
   // Many Teleport extensions wrap their payload in a second string layer; peel
@@ -105,21 +99,5 @@
     };
   }
 
-  // Pull the base64 blob out of an authorized_keys / allowed_signers /
-  // known_hosts / Teleport `cert-authority ...` style line.
-  function parseLine(line) {
-    for (const tok of line.trim().split(/\s+/)) {
-      if (tok.startsWith("AAAA")) return parse(b64decode(tok));
-    }
-    throw new Error("no base64 blob found in line");
-  }
-
-  ns.sshcert = {
-    parse,
-    parseLine,
-    kvPairs,
-    sha256Fingerprint,
-    CERT_TYPE_USER,
-    CERT_TYPE_HOST,
-  };
+  ns.sshcert = { parse, CERT_TYPE_USER };
 })(typeof globalThis !== "undefined" ? globalThis : self);

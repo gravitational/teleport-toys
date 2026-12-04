@@ -38,12 +38,16 @@ const FIXTURE_CA = fx("teleport-user-ca.txt").trim();
 // The CA that signed sig-forged.sig (seeded_key("rogue CA") in make-fixtures.py).
 const ROGUE_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM5jcU426mkKpI07+WYdU8e3cBLrWxZewGOrixnPAFwdmxfQIoIrHOtquHg+fFfmfCnvMGSyxEHmddBI70rQc0E= clustername=other.beams.run&type=user";
 
-// The extension ships no CA. Each page pins the synthetic fixture CA as if it
-// were shipped, or with `pinOther` an unrelated CA, so only an on-demand fetch
-// can verify.
+// The extension ships no CA. Each page adds the synthetic fixture CA as an
+// extraCAs entry, as if pasted in the options, or with `pinOther` an unrelated
+// CA, so only an on-demand fetch can verify. A store that already has extraCAs
+// keeps them.
 // `exportFor(cluster)`: what the background worker would return for it.
 // `refs`: branch name -> sha, resolved as the API does.
 async function page(url, html, { status, store = {}, slow = [], pinOther = false, pinNone = false, exportFor, refs = {} } = {}) {
+  if (!pinNone && !store.extraCAs) {
+    store.extraCAs = [pinOther ? { cluster: "other.beams.run", line: OTHER_CA } : { cluster: "example.beams.run", line: FIXTURE_CA }];
+  }
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, "crypto", { value: globalThis.crypto });
@@ -61,8 +65,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   };
   w.chrome = { storage: { local: {
     // Like the real API: an object argument returns ONLY the keys it names (with
-    // those values as defaults). Returning the whole store here hid a bug where
-    // getSettings() silently dropped extraCAs.
+    // those values as defaults).
     get: async (k) => (k === null ? { ...store } : typeof k === "string" ? { [k]: store[k] }
       : Object.fromEntries(Object.entries(k).map(([key, d]) => [key, key in store ? store[key] : d]))),
     set: async (o) => Object.assign(store, o), remove: async () => {} } } };
@@ -75,14 +78,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
       setTimeout(() => cb(text === null ? { ok: false, error: "unreachable" } : { ok: true, text }), 5);
     },
   };
-  for (const s of scripts) {
-    w.eval(readFileSync(join(ext, s), "utf8"));
-    if (s.endsWith("/ca.js") && !pinNone) {
-      w.Beamsig.ca.PINNED_CAS.push(
-        pinOther ? { cluster: "other.beams.run", line: OTHER_CA } : { cluster: "example.beams.run", line: FIXTURE_CA }
-      );
-    }
-  }
+  for (const s of scripts) w.eval(readFileSync(join(ext, s), "utf8"));
   await sleep(700);
   return { w, d: w.document, calls, store, asked };
 }
@@ -155,19 +151,6 @@ console.log("\nnon-commit pages");
 p = await page(`https://github.com/o/r`, HEADER);
 ok("repo root: nothing", !p.d.getElementById("beamsig-panel") && p.calls.length === 0);
 
-console.log("\ncommit list");
-const rows = Object.entries(SHAS).filter(([k]) => k !== "delegated").map(([, s]) => s).map((s) => `<li><a href="/o/r/commit/${s}">msg ${s.slice(0,7)}</a></li>`).join("");
-p = await page(`https://github.com/o/r/commits/main`, `<ul>${rows}</ul>`);
-const badges = [...p.d.querySelectorAll(".beamsig-badge")];
-ok("the list badge leads with the cluster, with no checkmark", [...p.d.querySelectorAll(".beamsig-badge-ok")].every((b) => b.textContent.startsWith("example.beams.run › beam") && !b.textContent.includes("✓")),
-  [...p.d.querySelectorAll(".beamsig-badge-ok")].map((b) => b.textContent).join(" | "));
-ok("one ok badge + one fail badge", p.d.querySelectorAll(".beamsig-badge-ok").length === 1 && p.d.querySelectorAll(".beamsig-badge-bad").length === 1, `${badges.length}`);
-ok("each commit fetched once", p.calls.length === 5, `${p.calls.length}`);
-p = await page(`https://github.com/o/r/commits/main`, `<ul>${rows}</ul>`, { store: { listBudget: 2 } });
-ok("list budget respected", p.calls.length === 2, `${p.calls.length}`);
-p = await page(`https://github.com/o/r/commits/main`, `<ul>${rows}</ul>`, { store: { annotateLists: false } });
-ok("annotateLists=false => no calls", p.calls.length === 0);
-
 console.log("\nSPA navigation");
 p = await page(`https://github.com/o/r`, HEADER);
 p.w.history.pushState({}, "", `/o/r/commit/${SHAS.good}`);
@@ -213,13 +196,12 @@ ok("cluster serves a different CA => FAILED (false claim)", T(p).includes("did N
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: ["*.example.com"] } });
 ok("cluster outside the allowlist is never contacted", p.asked.length === 0 && T(p).includes("not covered by the discovery allowlist"), `${p.asked}`);
 p = await page(GOODURL, HEADER);
-ok("a matching shipped pin is preferred: no discovery", p.asked.length === 0 && !T(p).includes("discovered"));
+ok("a matching user-added CA is preferred: no discovery", p.asked.length === 0 && !T(p).includes("discovered"));
 
 console.log("\na forgery claiming a cluster whose CA we already hold");
 {
   // The real CA is pinned (as after a first discovery); a certificate from a
-  // rogue CA claims the same cluster. Before the fix this showed a grey
-  // "Not a beam signature" and no list badge.
+  // rogue CA claims the same cluster.
   const pin = { "pin:example.beams.run": { text: FIXTURE_CA, fetchedAt: 1 } };
   const forged = { signature: OTHER_SIG, payload: MSG, verified: false, reason: "unknown_signature_type" };
   COMMITS.forged = forged;
@@ -228,9 +210,6 @@ console.log("\na forgery claiming a cluster whose CA we already hold");
   p = await page(`https://github.com/o/r/commit/${SHAS.forged}`, HEADER, { pinNone: true, exportFor: () => FIXTURE_CA, store: { ...pin } });
   ok("is a red failure", T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad"), T(p));
   ok("...and nothing was fetched", p.asked.length === 0, p.asked.join());
-  const row = `<ul><li><a href="/o/r/commit/${SHAS.forged}">forged</a></li></ul>`;
-  p = await page(`https://github.com/o/r/commits/main`, row, { pinNone: true, store: { ...pin } });
-  ok("...and gets a fail badge in commit lists", p.d.querySelectorAll(".beamsig-badge-bad").length === 1);
 
   // Two tabs share storage: this tab loaded its CAs, then another tab pinned.
   const shared = {};
@@ -254,13 +233,10 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
   const rogue = { "pin:other.beams.run": { text: ROGUE_CA + "\n", fetchedAt: 1 } };
   const ours = { "pin:example.beams.run": { text: FIXTURE_CA + "\n", fetchedAt: 1 } };
   const forgedUrl = `https://github.com/o/r/commit/${SHAS.forged}`;
-  const row = `<ul><li><a href="/o/r/commit/${SHAS.forged}">forged</a></li></ul>`;
-  for (const [name, opts] of [["ours shipped, theirs discovered", { store: { ...rogue } }],
+  for (const [name, opts] of [["ours user-added, theirs discovered", { store: { ...rogue } }],
     ["ours discovered, theirs discovered", { pinNone: true, store: { ...ours, ...rogue } }]]) {
     p = await page(forgedUrl, HEADER, { ...opts, store: { ...opts.store } });
     ok(`${name}: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 120));
-    p = await page(`https://github.com/o/r/commits/main`, row, { ...opts, store: { ...opts.store } });
-    ok(`${name}: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
   }
   p = await page(forgedUrl, HEADER, { pinNone: true, store: { ...ours, extraCAs: [{ cluster: "other.beams.run", line: ROGUE_CA }] } });
   ok("ours discovered, theirs added in options: theirs, with the claim not authoritative",
@@ -271,11 +247,9 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
     COMMITS[file] = { signature: fx(file), payload: MSG, verified: false, reason: "unknown_signature_type" };
     SHAS[file] = sha.repeat(40);
     bySha[SHAS[file]] = file;
-    for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
+    for (const [name, opts] of [["user-added", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
       p = await page(`https://github.com/o/r/commit/${SHAS[file]}`, HEADER, { ...opts, store: { ...opts.store, ...rogue } });
       ok(`claim ${spelling}, ours ${name}, theirs discovered: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 160));
-      p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS[file]}">forged</a></li></ul>`, { ...opts, store: { ...opts.store, ...rogue } });
-      ok(`claim ${spelling}, ours ${name}, theirs discovered: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
     }
   }
 }
@@ -295,32 +269,6 @@ p.w.history.pushState({}, "", `/o/r/commit/${SHAS.unsigned}`);
 p.d.body.insertAdjacentHTML("beforeend", "<p>x</p>");
 await sleep(700);
 ok("the unsigned commit does not keep the previous panel", !p.d.getElementById("beamsig-panel"));
-
-console.log("\na commit mentioned in another row");
-{
-  const rows = `<ul><li><a href="/o/r/commit/${SHAS.unsigned}">Revert <a href="/o/r/commit/${SHAS.good}">aaaaaaa</a></a></li>` +
-    `<li><a href="/o/r/commit/${SHAS.good}">a beam did this</a></li></ul>`;
-  p = await page(`https://github.com/o/r/commits/main`, rows);
-  const lis = p.d.querySelectorAll("li");
-  ok("the badge lands in the signed commit's own row", lis[0].querySelectorAll(".beamsig-badge").length === 0 && lis[1].querySelectorAll(".beamsig-badge-ok").length === 1,
-    [...lis].map((l) => l.innerHTML).join(" | "));
-  // The title starts with the mention, so the row's first link is not its own.
-  p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS.good}">aaaaaaa</a><a href="/o/r/commit/${SHAS.unsigned}"> broke CI</a></li>` +
-    `<li><a href="/o/r/commit/${SHAS.good}">a beam did this</a></li></ul>`);
-  const lis2 = p.d.querySelectorAll("li");
-  ok("...also when the title starts with the mentioned sha", lis2[0].querySelectorAll(".beamsig-badge").length === 0 && lis2[1].querySelectorAll(".beamsig-badge-ok").length === 1,
-    [...lis2].map((l) => l.innerHTML).join(" | "));
-}
-
-console.log("\nrobot avatars");
-{
-  p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER);
-  const ours = p.d.querySelector(".beamsig-avatar")?.innerHTML;
-  // Another tenant's CA, added in the options, certifies a beam with our beam's UUID.
-  p = await page(`https://github.com/o/r/commit/${SHAS.forged}`, HEADER, { pinNone: true, store: { extraCAs: [{ cluster: "other.beams.run", line: ROGUE_CA }] } });
-  ok("another tenant's beam with our beam's UUID draws another robot",
-    p.d.querySelector(".beamsig-head-title")?.textContent === "other.beams.run" && T(p).includes("3c9e1f7a") && ours && p.d.querySelector(".beamsig-avatar")?.innerHTML !== ours, T(p).slice(0, 80));
-}
 
 console.log("\nstale result after navigation");
 p = await page(`https://github.com/o/r`, HEADER, { slow: ["good"] });

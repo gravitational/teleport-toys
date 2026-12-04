@@ -148,8 +148,8 @@
     for (const entry of pinned) {
       let cert;
       try {
-        // parseLine pulls the AAAA... token; for a CA line that token is a bare
-        // public key blob, not a certificate, so parse it as a key blob.
+        // For a CA line the AAAA... token is a bare public key blob, not a
+        // certificate, so parse it as a key blob.
         const tok = entry.line.trim().split(/\s+/).find((t) => t.startsWith("AAAA"));
         if (!tok) throw new Error("no base64 blob in pinned CA line");
         cert = ns.wire.b64decode(tok);
@@ -185,7 +185,6 @@
     const o = opts || {};
     const namespace = o.namespace === undefined ? "git" : o.namespace;
     const claimedTime = o.claimedTime;
-    const claimedTimeSource = o.claimedTimeSource || "caller";
     const expectBeamId = o.expectBeamId;
 
     const att = {
@@ -211,12 +210,10 @@
       clusterPinned: false,
       signingKeyFp: "",
       caFp: "",
-      certSerial: 0,
       sigAlgorithm: "",
       validAfter: 0,
       validBefore: 0,
       claimedTime: claimedTime === undefined ? null : claimedTime,
-      claimedTimeSource,
     };
 
     // ---- 1. parse the SSHSIG envelope
@@ -309,7 +306,6 @@
       );
     }
     att.signingKeyFp = await fingerprint(cert.pubkeyBlob);
-    att.certSerial = cert.serial;
 
     if (cert.certType !== sshcert.CERT_TYPE_USER) {
       throw new VerifyError(
@@ -483,15 +479,12 @@
   }
 
   ns.verify = {
-    VerifyError,
     NOT_BEAM_CODES,
     normCluster,
     loadPinnedCAs,
     verifySSHSig,
     fingerprint,
     iso,
-    BEAM_BOT_RE,
-    BOT_NAME_EXT,
     parseDelegation,
     chainLines,
   };
