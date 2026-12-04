@@ -118,6 +118,15 @@ def test_a_failed_reinstall_write_leaves_the_record_as_it_was(home):
     assert cfg("commit.gpgsign") == ""
 
 
+def test_undo_gives_back_every_value_of_a_key(home):
+    cfg("--add", "user.name", "a")
+    cfg("--add", "user.name", "b")
+    rec = str(home / "record.json")
+    gitconfig.apply(rec, {"user.name": "beam-x"})
+    gitconfig.restore(rec)
+    assert gitconfig.get_all("user.name") == ["a", "b"]
+
+
 def test_an_undo_that_cannot_write_keeps_the_record(home):
     rec = str(home / "record.json")
     gitconfig.apply(rec, {"user.name": "beam-x"})

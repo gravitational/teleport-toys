@@ -32,6 +32,8 @@ def _set_all(key: str, values: list):
         _git("--replace-all", key, values[0])
     else:
         _git("--unset-all", key)           # only called for a key that is set
+    # shortcut: several values take several writes, so a lock taken between them keeps
+    # only the first; git reads one value of each beamsig key, so fix it only if that changes.
     for v in values[1:]:
         _git("--add", key, v)
 
