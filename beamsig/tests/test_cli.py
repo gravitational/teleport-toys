@@ -317,6 +317,7 @@ def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, monkeypatch, s
     rc, _, err = run(capsys, *verify_args(sig=sig, ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
+    assert f"add it with `beamsig trust {CLUSTER}`, keeping the old one" in err
 
 
 @pytest.mark.parametrize("sig", ["sig-forged.sig", "sig-forged-dot.sig"])

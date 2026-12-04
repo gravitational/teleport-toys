@@ -317,6 +317,8 @@ def cmd_trust(a):
                   "still verifies older signatures:", file=sys.stderr)
             print(f"  curl -fsS 'https://{cluster}/webapi/auth/export?type=user' "
                   f">> {shlex.quote(dest)}", file=sys.stderr)
+            print("Then run this again to see the fingerprint it pinned.",
+                  file=sys.stderr)
             return 1
     if not old:     # a pin that holds every served key stays as it is, older keys too
         os.makedirs(store, mode=0o700, exist_ok=True)

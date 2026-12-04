@@ -132,7 +132,8 @@ def _conflict(cluster, a):
         f"the certificate claims cluster {cluster!r}, but it is not "
         f"signed by the {'cached' if a.discovered else 'pinned'} CA for "
         f"that cluster ({a.fingerprint}). If the cluster rotated its CA, "
-        "confirm the new one out of band and re-pin it")
+        f"confirm the new one out of band and add it with `beamsig trust "
+        f"{a.cluster}`, keeping the old one, which verifies older signatures")
 
 
 def discover(cluster: str, timeout: float = 10.0,

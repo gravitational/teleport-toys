@@ -310,7 +310,7 @@ def _explain_unknown_tenant(sig, payload, argv):
             print(f"  claims cluster  {e.cluster_claimed}  "
                   "(from the certificate; not checked)")
             print(f"  issuing CA      {e.ca_fp}")
-            print(f"  {why}")
+            print(f"  {with_our_path(why)}")
             return
         except Exception as why:
             print("UNTRUSTED TENANT: the signature is intact, but we have "
