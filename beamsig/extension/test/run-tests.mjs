@@ -381,11 +381,11 @@ ok(
 );
 ok("a null signature is handled", github.looksLikeSSHSig(null) === false);
 
-console.log("\navatar (JS port vs Python golden)");
+console.log("\navatar (vs the frozen golden snapshot)");
 {
   const { avatar } = globalThis.Beamsig;
   const golden = JSON.parse(readFileSync(join(here, "avatar-golden.json"), "utf8"));
-  ok("version matches the Python", avatar.VERSION === golden.version, avatar.VERSION);
+  ok("version matches the snapshot", avatar.VERSION === golden.version, avatar.VERSION);
   const bad = golden.cases.filter((c) => avatar.avatar(c.seed, 24) !== c.svg);
   ok(
     `${golden.cases.length} seeds render byte-identical SVG`,

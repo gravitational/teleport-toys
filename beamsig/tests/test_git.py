@@ -29,7 +29,7 @@ def repo(tmp_path, mint, monkeypatch):
         "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
         "BEAMSIG_CA": fixture_path("teleport-user-ca.txt"),
         "BEAMSIG_CONFIG_DIR": str(tmp_path / "config"), "BEAMSIG_OFFLINE": "1",
-        "BEAMSIG_PLAIN": "1", "BEAMSIG_AVATAR": "off",
+        "BEAMSIG_PLAIN": "1",
         # the hook is run with whatever python3 is first on PATH
         "PATH": os.path.dirname(sys.executable) + os.pathsep + env["PATH"],
     })
@@ -163,64 +163,3 @@ def test_git_log_leads_with_the_delegation_chain(repo):
     assert "NOT the signer" in out[good + 2]
     assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"
 
-
-def seed_recorder(tmp_path):
-    """An avatar module that records each seed; a fake cairosvg makes it draw nothing."""
-    seeds = tmp_path / "seeds"
-    stub = tmp_path / "stub_avatar.py"
-    stub.write_text(
-        "import sys, types\n"
-        "sys.modules['cairosvg'] = types.SimpleNamespace(svg2png=lambda **k: b'')\n"
-        "def choices_for(seed, version=None):\n"
-        f"    open({str(seeds)!r}, 'a').write(seed + '\\n')\n"
-        "def render(c, size=None, background=True):\n"
-        "    return ''\n")
-    return stub, seeds
-
-
-def test_git_log_robot_is_seeded_by_cluster_and_beam_id(repo, tmp_path):
-    """Another tenant can mint our beam id, so the robot is seeded by (cluster, beam id)."""
-    stub, seeds = seed_recorder(tmp_path)
-    repo("log", "-1", "--show-signature", repo.commit_at(INSIDE),
-         extra={"BEAMSIG_AVATAR": "blocks", "BEAMSIG_AVATAR_MODULE": str(stub)})
-    assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}
-
-
-def test_verify_robot_is_seeded_by_cluster_and_beam_id(tmp_path, monkeypatch, capsys):
-    from beamsig import cli
-    stub, seeds = seed_recorder(tmp_path)
-    monkeypatch.setenv("BEAMSIG_AVATAR_MODULE", str(stub))
-    assert cli.main(["verify", fixture_path("msg.txt"), "-s", fixture_path("sig-from-cert.sig"),
-                     "-n", "git", "--claimed-time", str(INSIDE),
-                     "--ca", fixture_path("teleport-user-ca.txt")]) == 0
-    assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}
-
-
-@pytest.mark.parametrize("ca, cluster", [("user CA", CLUSTER), ("tenant B CA", "other.beams.run")])
-def test_avatar_command_draws_the_same_robot_as_git_log(repo, tmp_path, mint, monkeypatch, capsys, ca, cluster):
-    """Tenant B's CA can sign a cert with our beam id that claims our cluster."""
-    from beamsig import cli
-    store = tmp_path / "config" / "trusted"
-    store.mkdir(parents=True)
-    shutil.copy(fixture_path("teleport-user-ca.txt"), store / f"{CLUSTER}.ca")
-    theirs = write_ca(store / "other.beams.run.ca", mint, "tenant B CA")
-    with open(tmp_path / "allowed_signers", "a") as f:
-        f.write("* " + theirs.read_text())
-    sha = repo.commit_at(INSIDE, ca=ca)
-    stub, seeds = seed_recorder(tmp_path)
-    repo("log", "-1", "--show-signature", sha,
-         extra={"BEAMSIG_CA": "", "BEAMSIG_AVATAR": "blocks", "BEAMSIG_AVATAR_MODULE": str(stub)})
-    in_git_log = set(seeds.read_text().split())
-    seeds.unlink()
-    monkeypatch.setenv("BEAMSIG_AVATAR_MODULE", str(stub))
-    cli.main(["avatar", sha, "-C", str(tmp_path / "repo")])
-    assert set(seeds.read_text().split()) == in_git_log == {f"{cluster}/{BEAM_ID}"}
-
-
-def test_avatar_command_draws_nothing_for_a_commit_that_fails(repo, tmp_path, capsys):
-    from beamsig import cli
-    stub, seeds = seed_recorder(tmp_path)
-    sha = repo.commit_at(INSIDE, ca="rogue CA")
-    assert cli.main(["avatar", sha, "-C", str(tmp_path / "repo"),
-                     "--ca", fixture_path("teleport-user-ca.txt")]) == 2
-    assert not seeds.exists()

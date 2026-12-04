@@ -323,16 +323,6 @@ def do_verify(argv):
                 + ("  in window" if ct else ""))
     body.append(f"  teleport CA   {att.ca_fp}")
 
-    # The robot goes beside the identity block. detect() returns "blocks" here
-    # because git has a pager open, so this is colour codes only -- an inline
-    # image would be eaten by less and its base64 sprayed across the screen.
-    try:
-        from beamsig import termavatar
-        # Seeded like the extension: a beam is (cluster, beam id).
-        robot = termavatar.render(f"{att.cluster}/{att.beam_id}", cols=12)
-        body = termavatar.side_by_side(robot, body)
-    except Exception:
-        pass
     for line in body:
         print(line)
 

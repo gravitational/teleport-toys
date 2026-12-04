@@ -1,11 +1,10 @@
-// Robot generator: designed and written by Jeff as
-// tools/avatar/teleport_avatar.py. This file is its JS port.
+// Robot generator: designed and written by Jeff.
 //
 // Deterministic seed -> robot avatar SVG (a Teleport-mascot-flavoured
-// "gravatar"). Faithful JS port of tools/avatar/teleport_avatar.py (VERSION
-// v2); that file is the source of truth. test/avatar-golden.json holds SVGs
-// rendered by the Python and test/run-tests.mjs checks this port byte-for-byte,
-// so edit both together and regenerate with tools/avatar/make-golden.py.
+// "gravatar"), VERSION v2. test/avatar-golden.json is a frozen snapshot of its
+// output and test/run-tests.mjs checks this file against it byte-for-byte. A
+// change to the drawing reshuffles every beam's robot: bump VERSION and
+// replace the snapshot along with it.
 //
 // Used to give each beam a recognisable face, seeded by `<cluster>/<beam UUID>`. It is
 // decoration for recognition only: it carries no information and attests to
@@ -252,7 +251,7 @@
     P("none", () => ""),
   ];
 
-  // Order matters: axis i reads hash byte i. Must match AXES in the Python.
+  // Order matters: axis i reads hash byte i, so reordering redraws every robot.
   const SLOTS = {
     body: BODIES, antenna: ANTENNAE, ears: EARS, head: HEADS,
     detail: DETAILS, face: FACES, eyes: EYES, mouth: MOUTHS,
