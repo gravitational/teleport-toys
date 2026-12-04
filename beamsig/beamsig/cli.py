@@ -72,7 +72,7 @@ def _verify_with_discovery(a, fn):
         try:
             new = disc_mod.discover(e.cluster_claimed,
                                     offline=offline, ca_fp=e.ca_fp,
-                                    known=anchors + disc_mod.store_pins())
+                                    known=anchors)
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2

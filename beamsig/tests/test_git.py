@@ -112,6 +112,15 @@ def test_another_tenant_reusing_our_beam_id_gets_another_signer(repo, tmp_path, 
     assert gs == [f"beam-{BEAM_ID}@{CLUSTER}", f"beam-{BEAM_ID}@other.beams.run"]
 
 
+def test_git_log_catches_up_with_a_pin_allowed_signers_lacks(repo, tmp_path):
+    """The CA is pinned but allowed_signers is gone: git log rewrites it, then verifies."""
+    (tmp_path / "allowed_signers").unlink()
+    sha = repo.commit_at(INSIDE)
+    out = repo("log", "-1", "--show-signature", sha).stdout.decode()
+    assert f"Regenerated {tmp_path / 'allowed_signers'} (1 CAs). Re-run git to verify." in out, out
+    assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "G"
+
+
 def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):
     """With no label on the CA, the only cluster name is the certificate's claim."""
     trusted = tmp_path / "config" / "trusted"

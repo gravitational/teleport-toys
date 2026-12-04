@@ -135,8 +135,9 @@ def discover(cluster: str, timeout: float = 10.0,
              offline: bool = False, cache=None, known=(), ca_fp="") -> list:
     """Fetch, cache and return the trust anchors for `cluster`.
 
-    `known` is the anchors already in use. If any of them is labelled with
-    this cluster, nothing is fetched: a pin always wins. A CA already cached
+    `known` is the anchors already in use; the store's pins are added here.
+    If any of them is labelled with this cluster, nothing is fetched: a pin
+    always wins. A CA already cached
     for the cluster is returned as it is, never replaced.
 
     Raises DiscoveryRefused with a usable explanation on any refusal, and
@@ -145,7 +146,7 @@ def discover(cluster: str, timeout: float = 10.0,
     """
     c = norm_cluster(cluster)
     cache = cache or cache_dir()
-    for a in known:
+    for a in [*known, *store_pins()]:
         if a.cluster and norm_cluster(a.cluster) == c:
             raise _conflict(cluster, a)
     if not valid_cluster(c):

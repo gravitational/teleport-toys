@@ -22,10 +22,6 @@ if os.path.exists(_venv) and not os.environ.get("_BEAMSIG_REEXEC"):
 
 REAL = shutil.which("ssh-keygen") or "/usr/bin/ssh-keygen"
 
-def store_pins():
-    from beamsig import discover
-    return discover.store_pins()
-
 
 def trust_anchors():
     from beamsig import discover
@@ -128,7 +124,7 @@ def false_claim(e):
         return None
     try:
         disc_mod.discover(e.cluster_claimed, offline=True, ca_fp=e.ca_fp,
-                          known=trust_anchors() + store_pins())
+                          known=trust_anchors())
     except disc_mod.PinConflict as why:
         return f"FALSE CLUSTER CLAIM: {why}"
     except Exception:
@@ -284,7 +280,7 @@ def do_check_novalidate(argv):
 def _explain_unknown_tenant(sig, payload, argv):
     """Say who the certificate claims to be, clearly marked unverified."""
     try:
-        from beamsig import verify as vmod
+        from beamsig import allowedsigners, verify as vmod
         from beamsig import discover as disc_mod
     except Exception:
         return
@@ -293,70 +289,53 @@ def _explain_unknown_tenant(sig, payload, argv):
         att = vmod.verify_sshsig(sig, payload, trust_anchors(),
                                  namespace="git",
                                  claimed_time=claimed_time(payload, argv))
-        # ssh-keygen failed where we pass, so allowed_signers is behind the store.
-        try:
-            from beamsig import allowedsigners
-            target = git_allowed_signers() or allowedsigners.default_path()
-            n = allowedsigners.sync(target)
-            if n >= 0:
-                print(f"allowed_signers was out of step with the trust "
-                      f"store for {att.cluster}; regenerated it "
-                      f"({n} CAs). Re-run git to verify.")
-            else:
-                print(f"{target} is hand-maintained and lacks the CA "
-                      f"for {att.cluster}; add it to verify this.")
-        except Exception:
-            pass
-        return
     except vmod.UnknownTenant as exc:
         unknown = exc                     # `except ... as e` unbinds e on exit
     except Exception:
         return
     e = unknown
+    if e is None:
+        # ssh-keygen failed where we pass, so allowed_signers is behind the store.
+        cluster = att.cluster
+        print(f"allowed_signers was out of step with the trust store for {cluster}.")
+    else:
+        cluster = e.cluster_claimed
+        try:
+            new = disc_mod.discover(
+                e.cluster_claimed,
+                offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
+                known=trust_anchors())
+        except disc_mod.PinConflict as why:
+            print("FALSE CLUSTER CLAIM: the signature is intact, but the "
+                  "cluster it names has a different CA here.")
+            print(f"  claims cluster  {e.cluster_claimed}  "
+                  "(from the certificate; not checked)")
+            print(f"  issuing CA      {e.ca_fp}")
+            print(f"  {why}")
+            return
+        except Exception as why:
+            print("UNTRUSTED TENANT: the signature is intact, but we have "
+                  "no CA for the cluster it names.")
+            print(f"  claims cluster  {e.cluster_claimed or '(unstated)'}  "
+                  "(from the certificate; not checked)")
+            if e.beam_id:
+                print(f"  claims beam     {e.beam_id}  (not checked)")
+            print(f"  issuing CA      {e.ca_fp}")
+            print(f"  {why}")
+            return
+        print(f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
+              f"({', '.join(a.fingerprint for a in new)}) and cached it.")
+    # git passes no -f to check-novalidate, so ask git which file it reads.
+    target = git_allowed_signers() or allowedsigners.default_path()
     try:
-        new = disc_mod.discover(
-            e.cluster_claimed,
-            offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
-            known=trust_anchors() + store_pins())
-    except disc_mod.PinConflict as why:
-        print("FALSE CLUSTER CLAIM: the signature is intact, but the "
-              "cluster it names has a different CA here.")
-        print(f"  claims cluster  {e.cluster_claimed}  "
-              "(from the certificate; not checked)")
-        print(f"  issuing CA      {e.ca_fp}")
-        print(f"  {why}")
-        return
-    except Exception as why:
-        print("UNTRUSTED TENANT: the signature is intact, but we have "
-              "no CA for the cluster it names.")
-        print(f"  claims cluster  {e.cluster_claimed or '(unstated)'}  "
-              "(from the certificate; not checked)")
-        if e.beam_id:
-            print(f"  claims beam     {e.beam_id}  (not checked)")
-        print(f"  issuing CA      {e.ca_fp}")
-        print(f"  {why}")
-        return
-    # discover() regenerates the default allowed_signers. git may be pointed at
-    # a different one, so sync that too -- otherwise find-principals keeps
-    # failing and git reports U forever.
-    #
-    # The path cannot be taken from argv here: git does not pass -f to
-    # check-novalidate (only to find-principals and verify), so ask git.
-    note = ""
-    try:
-        from beamsig import allowedsigners
-        target = git_allowed_signers()
-        if target and os.path.realpath(target) != os.path.realpath(
-                allowedsigners.default_path()):
-            if allowedsigners.sync(target) < 0:
-                note = (f" {target} is hand-maintained and was left alone; add "
-                        "the CA there to make git log verify this.")
+        n = allowedsigners.sync(target)
     except Exception:
-        pass
-    print(f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
-          f"({', '.join(a.fingerprint for a in new)}) and cached it, "
-          "and updated allowed_signers.")
-    print("Re-run git to verify it." + note)
+        return
+    if n >= 0:
+        print(f"Regenerated {target} ({n} CAs). Re-run git to verify.")
+    else:
+        print(f"{target} is hand-maintained and lacks the CA for {cluster}; "
+              "add it there to verify this.")
 
 
 def main():
