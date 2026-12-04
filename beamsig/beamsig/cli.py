@@ -237,20 +237,20 @@ def _finish_attestation(a, att, stmt):
 
 
 def cmd_inspect(a):
+    from . import sshcert
     sig = open(a.signature, "rb").read()
-    s = sshsig.parse(sig)
+    try:
+        s = sshsig.parse(sig)
+        c = sshcert.parse(s.publickey) if s.is_certificate else None
+    except ValueError as e:
+        print(f"beamsig inspect: {e}", file=sys.stderr)
+        return 1
     print(f"version        : {s.version}")
     print(f"namespace      : {vmod.printable(s.namespace)}")
     print(f"hash algorithm : {vmod.printable(s.hash_algorithm)}")
     print(f"publickey type : {vmod.printable(s.publickey_type)}")
     print(f"is certificate : {s.is_certificate}")
-    if s.is_certificate:
-        from . import sshcert
-        try:
-            c = sshcert.parse(s.publickey)
-        except ValueError as e:
-            print(f"beamsig inspect: {e}", file=sys.stderr)
-            return 1
+    if c:
         print(f"key id         : {vmod.printable(c.key_id)}")
         print(f"principals     : {[vmod.printable(x) for x in c.valid_principals]}")
         print(f"valid          : {c.valid_after} .. {c.valid_before}")

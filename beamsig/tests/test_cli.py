@@ -199,6 +199,12 @@ def test_inspect_an_ed25519_certificate(capsys, tmp_path):
     assert err == "beamsig inspect: unsupported cert key type ssh-ed25519-cert-v01@openssh.com\n"
 
 
+def test_inspect_a_file_that_is_not_a_signature(capsys):
+    rc, _, err = run(capsys, "inspect", "-s", fixture_path("msg.txt"))
+    assert rc == 1
+    assert err == "beamsig inspect: bad SSHSIG magic\n"
+
+
 def test_a_cached_ca_is_not_replaced(capsys, monkeypatch, mint):
     cache = discover.cache_dir()
     os.makedirs(cache)
