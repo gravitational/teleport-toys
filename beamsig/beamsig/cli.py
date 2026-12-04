@@ -98,7 +98,7 @@ def _emit(att, as_json, **extra):
         print(json.dumps({**dataclasses.asdict(att), **extra}, indent=2, sort_keys=True))
     else:
         for k, v in extra.items():
-            print(f"{k:21s}: {v}")
+            print(f"{k:21s}: {vmod.printable(v)}")
         print(vmod.render(att))
 
 
