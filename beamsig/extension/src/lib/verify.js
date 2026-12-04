@@ -272,13 +272,28 @@
       }
     }
     if (!matched) {
+      // As verify.py: only an intact signature is somebody else's (untrusted-ca).
+      // The CA the certificate names must have signed it, and its key the
+      // payload; otherwise this is a plain failure, not a reason to discover.
+      let intact = true;
+      try {
+        await sshcrypto.verify(cert.signatureKey, cert.signature, cert.signedBytes);
+        await sshcrypto.verify(
+          cert.pubkeyBlob,
+          s.signature,
+          await sshsig.signedData(s.namespace, s.hashAlgorithm, payload, s.reserved)
+        );
+      } catch (e) {
+        intact = false;
+      }
       const certCaFp = await fingerprint(cert.signatureKey);
       const err = new VerifyError(
         "certificate is not signed by any pinned Teleport user CA " +
           `(certificate says CA=${certCaFp}; pinned=${cas
             .map((c) => c.fingerprint)
-            .join(", ")})`,
-        "untrusted-ca"
+            .join(", ")})` +
+          (intact ? "" : ", and the signature is not intact (tampered, or not made for this payload)"),
+        intact ? "untrusted-ca" : undefined
       );
       // UNAUTHENTICATED: the cluster the cert claims, read before its chain is
       // checked. It may only be used to decide where to fetch a CA from (and

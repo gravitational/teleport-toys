@@ -411,6 +411,21 @@ console.log("\ndiscovered CA, and which cluster is authoritative");
   } catch (e) {
     ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run" && e.message.includes("not signed by any pinned"), `${e.code} ${e.clusterHint} ${e.message}`);
   }
+  // As verify.py: an unknown CA is untrusted-ca only when the signature is
+  // intact. A tampered one is a plain failure (the CLI's VERIFY FAILED).
+  const badCert = Buffer.from(wire.b64decode(sigText.split("-----")[2]));
+  badCert[badCert.indexOf("bot-beam-")] ^= 1; // the key id, inside the part the CA signed
+  for (const [name, sig, msg] of [
+    ["payload changed", sigText, wire.TE.encode("tampered")],
+    ["certificate changed", badCert, bytes("msg.txt")],
+  ]) {
+    try {
+      await verify.verifySSHSig(sig, msg, [], {});
+      ok(`unknown CA, ${name}: fails`, false, "it verified");
+    } catch (e) {
+      ok(`unknown CA, ${name}: fails, not untrusted-ca`, e.code === undefined && e.message.includes("signature is not intact"), `${e.code} ${e.message}`);
+    }
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

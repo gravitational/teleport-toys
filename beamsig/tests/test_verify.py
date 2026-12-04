@@ -94,10 +94,16 @@ def test_unknown_ca_is_an_untrusted_tenant_not_a_bad_signature(mint):
     assert e.value.beam_id == BEAM_ID
 
 
-def test_unknown_ca_and_tampered_is_a_bad_signature(mint):
+@pytest.mark.parametrize("tamper", ["payload", "certificate"])
+def test_unknown_ca_and_tampered_is_a_bad_signature(mint, tamper):
     other = verify.TrustAnchor(blob=mint.pubkey_blob(mint.seeded_key("other CA")))
-    with pytest.raises(verify.VerifyError) as e:
-        check([other], msg=b"tampered")
+    sig, msg = SIG, b"tampered"
+    if tamper == "certificate":
+        raw = bytearray(sshsig.parse(SIG).raw)
+        raw[raw.index(b"bot-beam-")] ^= 1  # the key id, inside the part the CA signed
+        sig, msg = bytes(raw), MSG
+    with pytest.raises(verify.VerifyError, match="signature is not intact") as e:
+        check([other], sig=sig, msg=msg)
     assert not isinstance(e.value, verify.UnknownTenant)
 
 
