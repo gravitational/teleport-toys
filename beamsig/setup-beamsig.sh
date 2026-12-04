@@ -1,29 +1,9 @@
 #!/usr/bin/env bash
-# Install and configure beamsig on a Beam.
-#
-# Makes every git repository on this Beam sign its commits with the Beam's own
-# Teleport identity, and makes `git log` report which Beam signed. Verification
-# chains to the cluster's SSH user CA, so a signature stays checkable offline
-# after the Beam and its certificates are gone.
-#
-# This runs ON the Beam and assumes beamsig has been copied here already: it
-# never clones, fetches or reaches any git remote, because a Beam is not
-# guaranteed to have credentials for one. Use ./main.sh <beam> from a machine
-# that has the checkout; it copies this script plus a tarball of the tree.
-#
-# Source is beamsig.tar.gz sitting next to this script.
-#
-# Usage:
-#   setup-beamsig.sh                 install
-#   setup-beamsig.sh --no-autosign   install, but don't sign by default
-#   setup-beamsig.sh --uninstall     remove what this installed
-#
-# Environment:
-#   BEAMSIG_DIR      install location  (default $HOME/.beamsig)
-#
-# Everything it writes lives in $BEAMSIG_DIR, ~/.config/beamsig and the beamsig
-# keys in ~/.gitconfig. Uninstall removes a ~/.gitconfig key only while it still
-# holds the value beamsig set. Nothing persists beyond the Beam.
+# Install beamsig on this Beam, or remove it. Runs on the Beam from the copy
+# main.sh makes, with beamsig.tar.gz beside it; nothing is fetched from git.
+# Usage: setup-beamsig.sh [--no-autosign | --uninstall]
+# Installs into $BEAMSIG_DIR (default ~/.beamsig). Uninstall puts back each
+# ~/.gitconfig key that still holds the value beamsig set.
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

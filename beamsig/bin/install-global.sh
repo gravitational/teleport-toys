@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# Turn on beam-attributable git signing for the whole beam, via ~/.gitconfig.
-#
-#   bin/install-global.sh              install
-#   bin/install-global.sh --no-autosign    install, but don't sign by default
-#
-# After this, `git commit` in ANY repository in this beam is signed by the beam,
-# and `git log --show-signature` shows who signed it. No ssh-agent and no
-# SSH_AUTH_SOCK are needed: bin/git-beamsig-keygen talks to Teleport's hardware
-# key agent directly and re-reads the certificate on every signature, so the
-# ~20 minute certificate rotation is invisible.
+# Make every git repository on this Beam sign as the Beam, via ~/.gitconfig.
+# Usage: bin/install-global.sh [--no-autosign]
 set -euo pipefail
 LAB="${BEAMSIG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
@@ -35,15 +27,8 @@ chmod 700 "$CFG"
 [ -n "$(ls -A "$CFG")" ] || touch "$CFG/.beamsig-config"
 
 echo "== pinning Teleport SSH user CAs =="
-# Pin by value, not by URL: a verifier that re-fetches its own trust anchor is
-# trusting the network, not the pin.
-#
-# The store is a directory of <cluster>.ca files. The filename is the cluster
-# label, and verification takes the authoritative cluster from the pin rather
-# than from the certificate -- which matters as soon as more than one tenant is
-# trusted, because the certificate's cluster extension is only a claim made by
-# whoever signed it. Nothing here is specific to this tenant: `beamsig trust
-# <cluster>` adds another, or drop a <cluster>.ca file in by hand.
+# Pin by value in trusted/<cluster>.ca: verification trusts the pin, not the
+# network, and takes the cluster name from the file name, not the certificate.
 STORE="$CFG/trusted"
 mkdir -p "$STORE"
 chmod 700 "$STORE"
@@ -72,12 +57,7 @@ pin_cluster() { # pin_cluster <cluster>
 
 pin_cluster "$TELEPORT_CLUSTER"
 
-# allowed_signers is what stock ssh-keygen consults, and it has no notion of
-# which cluster a CA belongs to; list every trusted cluster's CA.
-#
-# Build it from the store rather than from the clusters we just pinned, so that
-# anything already discovered survives. Writing only the pinned set clobbered
-# previously discovered CAs, which left cross-tenant commits stuck at %G?=U.
+# allowed_signers, which stock ssh-keygen reads, lists every CA in the store.
 BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I -c '
 import sys, os
 sys.path.insert(0, os.environ["BEAMSIG_HOME"])
@@ -86,10 +66,8 @@ allowedsigners.sync()
 ' || { echo "   error: could not write $CFG/allowed_signers" >&2; exit 1; }
 echo "   CA fingerprint: $(fingerprints "$STORE/$TELEPORT_CLUSTER.ca")"
 
-# A current copy of the certificate. The shim ignores user.signingkey and
-# refreshes this file itself on every signature, so it never goes stale; it is
-# here so that manual `ssh-keygen -Y sign` and other tools have something real.
-# Works with either credential layout (tbot identity file or tsh profile).
+# user.signingkey points at this copy of the certificate. git-beamsig-keygen
+# takes it as the Beam's key, signs with the current certificate, and refreshes it.
 OWNER_EMAIL="$(BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I - "$CFG/beam-cert.pub" <<'PY'
 import os, sys
 sys.path.insert(0, os.environ["BEAMSIG_HOME"])

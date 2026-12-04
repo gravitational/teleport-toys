@@ -3,7 +3,6 @@
 # Everything beamsig needs to run from a fresh clone.
 set -euo pipefail
 LAB="${BEAMSIG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-export BEAMSIG_HOME="$LAB"
 cd "$LAB"
 
 if ! python3 -c 'import ensurepip' 2>/dev/null; then
