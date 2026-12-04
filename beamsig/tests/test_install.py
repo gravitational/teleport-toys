@@ -236,6 +236,17 @@ def test_installer_refuses_to_replace_a_pin(install, mint):
     assert open(pin).read() == before
 
 
+def test_installer_keeps_an_old_ca_pinned_next_to_the_served_one(install, mint):
+    """After a rotation the user adds the new CA under the old one; setup keeps both."""
+    pin = os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "trusted", f"{CLUSTER}.ca")
+    os.makedirs(os.path.dirname(pin))
+    with open(pin, "w") as f:
+        f.write(mint.ca_line("other CA", CLUSTER) + open(fixture_path("teleport-user-ca.txt")).read())
+    before = open(pin).read()
+    install()
+    assert open(pin).read() == before
+
+
 def test_nothing_is_imported_from_the_current_folder(home, install):
     """Python started from a repo full of planted stdlib names runs none of them:
     not when verifying that repo, nor when installing or uninstalling there."""

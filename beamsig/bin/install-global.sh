@@ -41,16 +41,22 @@ pin_cluster() { # pin_cluster <cluster>
     rm -f "$pin.new"
     return 1
   }
-  # Like `beamsig trust`, never replace a pin that holds other keys.
+  # Like `beamsig trust`, never replace a pin, and accept it only if it holds
+  # every key the cluster serves. Older keys stay: they verify older signatures.
   old="$(fingerprints "$pin")" new="$(fingerprints "$pin.new")"
-  if [ -n "$old" ] && [ "$old" != "$new" ]; then
-    echo "   error: $pin already pins other keys for $c; refusing to replace them" >&2
-    echo "     pinned : $old" >&2
-    echo "     served : ${new:-(no keys)}" >&2
-    echo "   If the cluster rotated its CA, confirm the new fingerprint out of" \
-      "band, then remove $pin and run this again." >&2
+  if [ -n "$old" ]; then
     rm -f "$pin.new"
-    return 1
+    if [ -n "$(comm -13 <(tr ' ' '\n' <<<"$old") <(tr ' ' '\n' <<<"$new"))" ]; then
+      echo "   error: $pin already pins other keys for $c; refusing to replace them" >&2
+      echo "     pinned : $old" >&2
+      echo "     served : ${new:-(no keys)}" >&2
+      echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \
+        "then add it next to the pinned one, which still verifies older signatures:" >&2
+      echo "     curl -fsS 'https://$c/webapi/auth/export?type=user' >> $pin" >&2
+      echo "   Then run this again." >&2
+      return 1
+    fi
+    return 0
   fi
   mv -f "$pin.new" "$pin"
 }
