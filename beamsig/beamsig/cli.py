@@ -64,14 +64,13 @@ def _verify_with_discovery(a, fn):
     except vmod.VerifyError as e:
         print(f"BEAMSIG VERIFY FAILED: {e}", file=sys.stderr)
         return 2
-    patterns = disc_mod.allow_patterns(getattr(a, "discover_allow", None))
     offline = disc_mod.is_offline(getattr(a, "offline", False))
     try:
         return fn(anchors)
     except vmod.UnknownTenant as e:
         # Fetch the CA of the cluster the certificate names, unless it is pinned.
         try:
-            new = disc_mod.discover(e.cluster_claimed, patterns=patterns,
+            new = disc_mod.discover(e.cluster_claimed,
                                     offline=offline, ca_fp=e.ca_fp,
                                     known=anchors + disc_mod.store_pins(a.trust_store))
         except disc_mod.PinConflict as conflict:
@@ -353,12 +352,6 @@ def main(argv=None):
                        help="directory of operator pins (default "
                             f"{disc_mod.default_store()}); with --ca, used only "
                             "to refuse discovery for a pinned cluster")
-        q.add_argument("--discover-allow", action="append", metavar="GLOB",
-                       help="restrict CA discovery to clusters matching GLOB, "
-                            "e.g. '*.example.com', or '*' for any. Repeatable. "
-                            "Defaults to "
-                            f"{', '.join(disc_mod.DEFAULT_ALLOW)}; the cluster "
-                            "is reported either way.")
         q.add_argument("--offline", action="store_true",
                        help="never fetch a CA; only use local pins and cache")
         q.add_argument("--beam-id", help="require this exact beam id")

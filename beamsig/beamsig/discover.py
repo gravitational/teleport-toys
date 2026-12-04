@@ -13,8 +13,8 @@ import urllib.request
 from .verify import load_trust_anchors, norm_cluster, parse_anchors
 
 # Every Beams tenant, production and staging. Discovery is hands-free inside
-# this, and refused outside it unless the caller widens it. Mirrors
-# DEFAULT_ALLOW in the browser extension's discover.js so the two agree.
+# this, and refused outside it. Mirrors DEFAULT_ALLOW in the browser
+# extension's discover.js so the two agree.
 DEFAULT_ALLOW = ("*.beams.run", "*.beams.sh")
 
 # A bare lowercase hostname, never an IP literal; the extension's HOSTNAME_RE.
@@ -41,19 +41,11 @@ def valid_cluster(cluster: str) -> bool:
     return bool(CLUSTER_RE.match(cluster.strip().lower()))
 
 
-def allowed(cluster: str, patterns) -> bool:
-    """A cluster is allowed only if it matches at least one pattern.
-
-    There is deliberately no "empty means everything" case: `allow_patterns()`
-    supplies DEFAULT_ALLOW when nothing is configured, and `--discover-allow
-    '*'` is how you ask for everything. `--offline` is how you turn discovery
-    off.
-    """
+def allowed(cluster: str) -> bool:
     if not valid_cluster(cluster):
         return False
-    pats = [p for p in (patterns or ()) if p.strip()]
     c = cluster.strip().lower()
-    return any(fnmatch.fnmatch(c, p.strip().lower()) for p in pats)
+    return any(fnmatch.fnmatch(c, p) for p in DEFAULT_ALLOW)
 
 
 def config_dir() -> str:
@@ -139,7 +131,7 @@ def _conflict(cluster, a):
         "confirm the new one out of band and re-pin it")
 
 
-def discover(cluster: str, patterns=None, timeout: float = 10.0,
+def discover(cluster: str, timeout: float = 10.0,
              offline: bool = False, cache=None, known=(), ca_fp="") -> list:
     """Fetch, cache and return the trust anchors for `cluster`.
 
@@ -173,10 +165,10 @@ def discover(cluster: str, patterns=None, timeout: float = 10.0,
         raise DiscoveryRefused(
             f"offline: cluster {cluster!r} is not pinned locally. Pin it with "
             f"`beamsig trust {cluster}` on a machine with network access")
-    if not allowed(c, patterns):
+    if not allowed(c):
         raise DiscoveryRefused(
             f"cluster {cluster!r} is outside the discovery allowlist "
-            f"{list(patterns)}; pin it explicitly with `beamsig trust "
+            f"{list(DEFAULT_ALLOW)}; pin it explicitly with `beamsig trust "
             f"{cluster}` if you mean to accept it")
 
     cluster = c
@@ -210,18 +202,6 @@ def discover(cluster: str, patterns=None, timeout: float = 10.0,
     if ca_fp and ca_fp not in {a.fingerprint for a in anchors}:
         raise _conflict(cluster, anchors[0])
     return anchors
-
-
-def allow_patterns(explicit=None):
-    """Patterns from flags and/or $BEAMSIG_DISCOVER_ALLOW, else DEFAULT_ALLOW.
-
-    Use `*` to permit any cluster; `--offline` to permit none. Anything given
-    explicitly replaces the default entirely.
-    """
-    pats = list(explicit or [])
-    env = os.environ.get("BEAMSIG_DISCOVER_ALLOW", "")
-    pats += [p.strip() for p in env.split(",") if p.strip()]
-    return pats or list(DEFAULT_ALLOW)
 
 
 def is_offline(explicit=False) -> bool:
