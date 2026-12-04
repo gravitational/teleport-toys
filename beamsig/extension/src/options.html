@@ -38,7 +38,7 @@
       p.lede { color: var(--muted); margin: 0 0 8px; font-size: 13px; }
       label { display: block; margin: 8px 0 2px; font-weight: 600; font-size: 13px; }
       .hint { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
-      input[type="text"], input[type="password"], input[type="number"], textarea {
+      input[type="text"], input[type="password"], textarea {
         width: 100%;
         padding: 6px 8px;
         border: 1px solid var(--border);
@@ -144,19 +144,6 @@
       any code running in the extension can read. Use a scoped, short-lived
       token, or leave it empty and accept the lower rate limit.
     </div>
-
-    <h2>Commit lists</h2>
-    <div class="check">
-      <input type="checkbox" id="annotateLists" />
-      <label for="annotateLists">Annotate rows on commit-list and PR pages</label>
-    </div>
-    <div class="hint">
-      Each row costs one API call, because GitHub's list endpoint carries no
-      signature data. Results are cached permanently (a commit's signature never
-      changes), so revisiting a page is free.
-    </div>
-    <label for="listBudget">Maximum rows to check per page view</label>
-    <input type="number" id="listBudget" min="0" max="100" step="1" />
 
     <div>
       <button id="save">Save</button>

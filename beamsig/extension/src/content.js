@@ -12,7 +12,6 @@
   const ns = globalThis.Beamsig;
   const { github, ui, verify, ca } = ns;
 
-  const DONE = "data-beamsig-done";
   const PANEL_ID = "beamsig-panel";
 
   let lastKey = null;
@@ -60,7 +59,7 @@
   // cluster on the user's allowlist.
   class DiscoveryRefused extends Error {}
 
-  const discovering = new Map(); // cluster -> Promise<CAs>, so rows share one fetch
+  const discovering = new Map(); // cluster -> Promise<CAs>, so concurrent checks share one fetch
 
   function askBackground(cluster) {
     return new Promise((resolve, reject) => {
@@ -114,7 +113,7 @@
         return cas;
       })();
       // Failures are not remembered (a transient network error must not stick);
-      // a success is, so concurrent rows from one tenant share the result.
+      // a success is, so concurrent checks for one tenant share the result.
       p.catch(() => discovering.delete(cluster));
       discovering.set(cluster, p);
     }
@@ -353,117 +352,24 @@
     }
   }
 
-  // ---- commit list pages ----------------------------------------------------
-
-  // Each row needs its own API call (the list endpoint carries no verification
-  // data), so this is budgeted and cached. Signatures are immutable, so a
-  // second visit to the same page is free.
-  // Budget is per page view, not per run: GitHub streams rows in, so this
-  // function runs repeatedly for the same list and the spend has to accumulate
-  // or a long page would keep spending `listBudget` calls on every mutation.
-  let listSpend = { key: null, count: 0, shas: new Set() };
-
-  async function runListPage(ctx, key) {
-    const settings = await github.getSettings();
-    if (!settings.annotateLists) return;
-
-    if (listSpend.key !== key) listSpend = { key, count: 0, shas: new Set() };
-
-    // GitHub links the same commit with both an abbreviated and a full sha, so
-    // string equality is not enough — "1dfcd52" and "1dfcd52ab…" are the same
-    // commit and must not be fetched twice.
-    const samePrefix = (a, b) => a.startsWith(b) || b.startsWith(a);
-    const alreadySpent = (sha) => {
-      for (const s of listSpend.shas) if (samePrefix(s, sha)) return true;
-      return false;
-    };
-    const remaining = settings.listBudget - listSpend.count;
-    if (remaining <= 0) return;
-
-    // A row's own commit, by row. A title can link a commit it mentions
-    // (GitHub autolinks shas), and nothing here says which link is the row's
-    // own, so a row linking more than one commit (null) gets no badge rather
-    // than possibly another commit's.
-    // shortcut: a signed commit whose title mentions another commit gets no
-    // badge; upgrade if GitHub's row markup ever names the row's own sha.
-    const byRow = new Map();
-    for (const a of document.querySelectorAll('a[href*="/commit"]')) {
-      const parsed = github.parseCommitUrl(a.href);
-      if (!parsed) continue;
-      if (parsed.owner !== ctx.owner || parsed.repo !== ctx.repo) continue;
-      const rowNode =
-        a.closest('[data-testid="commit-row-item"], li, .js-commits-list-item') || a;
-      if (rowNode.hasAttribute(DONE)) continue;
-      const prev = byRow.get(rowNode);
-      if (prev === undefined) byRow.set(rowNode, { sha: parsed.sha, rowNode, a });
-      else if (prev && !samePrefix(prev.sha, parsed.sha)) byRow.set(rowNode, null);
-    }
-
-    const seen = new Map();
-    for (const t of byRow.values()) {
-      if (!t) continue;
-      // Also skip by sha: GitHub re-renders rows, which drops the DONE marker
-      // and would otherwise re-spend the budget on a commit already handled.
-      if (alreadySpent(t.sha)) continue;
-      // Don't double-badge if a previous pass already annotated this link.
-      if (t.a.nextElementSibling?.classList?.contains("beamsig-badge")) continue;
-      let dup = false;
-      for (const s of seen.keys()) if (samePrefix(s, t.sha)) dup = true;
-      if (!dup) seen.set(t.sha, t);
-    }
-
-    const targets = [...seen.values()].slice(0, remaining);
-    if (!targets.length) return;
-    log(`annotating ${targets.length} commit row(s)`);
-
-    for (const t of targets) {
-      t.rowNode.setAttribute(DONE, "1");
-      listSpend.shas.add(t.sha);
-      listSpend.count++;
-      let result;
-      try {
-        result = await verifyCommit(ctx.owner, ctx.repo, t.sha, settings);
-      } catch (e) {
-        if (e instanceof github.RateLimited) {
-          log("rate limited; stopping list annotation");
-          return;
-        }
-        continue;
-      }
-      if (result.state === "verified") {
-        t.a.insertAdjacentElement("afterend", ui.badge(result.att));
-      } else if (result.state === "failed") {
-        t.a.insertAdjacentElement("afterend", ui.badgeFail(result.message));
-      }
-    }
-  }
-
   // ---- dispatch and SPA navigation -----------------------------------------
 
   function run() {
     const commit = github.parseCommitUrl(location.href);
-    const list = commit ? null : github.parseListUrl(location.href);
-    if (!commit && !list) {
+    if (!commit) {
       document.getElementById(PANEL_ID)?.remove();
       lastKey = null;
       return;
     }
 
-    const key = commit
-      ? `c:${commit.owner}/${commit.repo}@${commit.sha}`
-      : `l:${list.owner}/${list.repo}${location.pathname}`;
-
-    // On a commit page one pass is enough. On a list page we re-run as rows
-    // stream in; the DONE marker and the page-view budget keep that bounded.
-    if (key === lastKey && commit) return;
+    const key = `${commit.owner}/${commit.repo}@${commit.sha}`;
+    if (key === lastKey) return;
     // A different page: the previous commit's panel must not linger on it,
     // whatever this one turns out to need (an unsigned commit draws nothing).
-    if (key !== lastKey) document.getElementById(PANEL_ID)?.remove();
+    document.getElementById(PANEL_ID)?.remove();
     lastKey = key;
 
-    (commit ? runCommitPage(commit, key) : runListPage(list, key)).catch((e) =>
-      log("unexpected failure", e)
-    );
+    runCommitPage(commit, key).catch((e) => log("unexpected failure", e));
   }
 
   function schedule() {
@@ -478,12 +384,8 @@
 
   let lastHref = location.href;
   new MutationObserver(() => {
-    // Re-run on navigation, and on any DOM change while on a list page, where
-    // rows arrive after the initial render.
     if (location.href !== lastHref) {
       lastHref = location.href;
-      schedule();
-    } else if (github.parseListUrl(location.href)) {
       schedule();
     }
   }).observe(document.documentElement, { childList: true, subtree: true });

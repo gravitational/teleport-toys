@@ -189,39 +189,3 @@
   color: var(--bs-muted);
   letter-spacing: 0.04em;
 }
-
-/* ---- compact badge for commit lists ---- */
-
-.beamsig-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: 6px;
-  padding: 0 6px;
-  height: 18px;
-  border: 1px solid var(--borderColor-default, var(--color-border-default, #d1d9e0));
-  border-radius: 9px;
-  font-size: 10px;
-  font-weight: 500;
-  vertical-align: middle;
-  cursor: help;
-  white-space: nowrap;
-}
-
-/* Neutral, not green: it says which cluster, not that the commit is trusted. */
-.beamsig-badge-ok {
-  color: var(--fgColor-default, var(--color-fg-default, #1f2328));
-  border-color: var(--borderColor-default, var(--color-border-default, #d0d7de));
-}
-
-.beamsig-badge-bad {
-  color: var(--fgColor-danger, var(--color-danger-fg, #cf222e));
-  border-color: var(--borderColor-danger-emphasis, rgba(207, 34, 46, 0.4));
-}
-
-.beamsig-badge-check { font-weight: 700; }
-
-.beamsig-badge-text {
-  font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, Menlo,
-    Consolas, monospace);
-}

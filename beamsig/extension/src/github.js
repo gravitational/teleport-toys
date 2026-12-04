@@ -46,25 +46,11 @@
     return null;
   }
 
-  // Pages that list many commits, where we annotate rows instead.
-  function parseListUrl(url) {
-    const u = new URL(url, location.origin);
-    if (u.hostname !== "github.com") return null;
-    const p = u.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
-    if (p.length < 3) return null;
-    const [owner, repo] = p;
-    if (p[2] === "commits") return { owner, repo, kind: "commits" };
-    if (p[2] === "pull" && p[4] === "commits") return { owner, repo, kind: "pr-commits" };
-    return null;
-  }
-
   // ---- settings and cache ---------------------------------------------------
 
   async function getSettings() {
     const defaults = {
       githubToken: "",
-      annotateLists: true,
-      listBudget: 10,
       // User-added trust anchors (options page); loadCAs() in content.js reads them.
       extraCAs: [],
       // Discovery allowlist (globs), or null for the default: every Beams
@@ -200,7 +186,6 @@
     API,
     RateLimited,
     parseCommitUrl,
-    parseListUrl,
     getSettings,
     fetchCommitVerification,
     committerTime,

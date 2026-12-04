@@ -155,19 +155,6 @@ console.log("\nnon-commit pages");
 p = await page(`https://github.com/o/r`, HEADER);
 ok("repo root: nothing", !p.d.getElementById("beamsig-panel") && p.calls.length === 0);
 
-console.log("\ncommit list");
-const rows = Object.entries(SHAS).filter(([k]) => k !== "delegated").map(([, s]) => s).map((s) => `<li><a href="/o/r/commit/${s}">msg ${s.slice(0,7)}</a></li>`).join("");
-p = await page(`https://github.com/o/r/commits/main`, `<ul>${rows}</ul>`);
-const badges = [...p.d.querySelectorAll(".beamsig-badge")];
-ok("the list badge leads with the cluster, with no checkmark", [...p.d.querySelectorAll(".beamsig-badge-ok")].every((b) => b.textContent.startsWith("example.beams.run › beam") && !b.textContent.includes("✓")),
-  [...p.d.querySelectorAll(".beamsig-badge-ok")].map((b) => b.textContent).join(" | "));
-ok("one ok badge + one fail badge", p.d.querySelectorAll(".beamsig-badge-ok").length === 1 && p.d.querySelectorAll(".beamsig-badge-bad").length === 1, `${badges.length}`);
-ok("each commit fetched once", p.calls.length === 5, `${p.calls.length}`);
-p = await page(`https://github.com/o/r/commits/main`, `<ul>${rows}</ul>`, { store: { listBudget: 2 } });
-ok("list budget respected", p.calls.length === 2, `${p.calls.length}`);
-p = await page(`https://github.com/o/r/commits/main`, `<ul>${rows}</ul>`, { store: { annotateLists: false } });
-ok("annotateLists=false => no calls", p.calls.length === 0);
-
 console.log("\nSPA navigation");
 p = await page(`https://github.com/o/r`, HEADER);
 p.w.history.pushState({}, "", `/o/r/commit/${SHAS.good}`);
@@ -228,9 +215,6 @@ console.log("\na forgery claiming a cluster whose CA we already hold");
   p = await page(`https://github.com/o/r/commit/${SHAS.forged}`, HEADER, { pinNone: true, exportFor: () => FIXTURE_CA, store: { ...pin } });
   ok("is a red failure", T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad"), T(p));
   ok("...and nothing was fetched", p.asked.length === 0, p.asked.join());
-  const row = `<ul><li><a href="/o/r/commit/${SHAS.forged}">forged</a></li></ul>`;
-  p = await page(`https://github.com/o/r/commits/main`, row, { pinNone: true, store: { ...pin } });
-  ok("...and gets a fail badge in commit lists", p.d.querySelectorAll(".beamsig-badge-bad").length === 1);
 
   // Two tabs share storage: this tab loaded its CAs, then another tab pinned.
   const shared = {};
@@ -254,13 +238,10 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
   const rogue = { "pin:other.beams.run": { text: ROGUE_CA + "\n", fetchedAt: 1 } };
   const ours = { "pin:example.beams.run": { text: FIXTURE_CA + "\n", fetchedAt: 1 } };
   const forgedUrl = `https://github.com/o/r/commit/${SHAS.forged}`;
-  const row = `<ul><li><a href="/o/r/commit/${SHAS.forged}">forged</a></li></ul>`;
   for (const [name, opts] of [["ours shipped, theirs discovered", { store: { ...rogue } }],
     ["ours discovered, theirs discovered", { pinNone: true, store: { ...ours, ...rogue } }]]) {
     p = await page(forgedUrl, HEADER, { ...opts, store: { ...opts.store } });
     ok(`${name}: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 120));
-    p = await page(`https://github.com/o/r/commits/main`, row, { ...opts, store: { ...opts.store } });
-    ok(`${name}: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
   }
   p = await page(forgedUrl, HEADER, { pinNone: true, store: { ...ours, extraCAs: [{ cluster: "other.beams.run", line: ROGUE_CA }] } });
   ok("ours discovered, theirs added in options: theirs, with the claim not authoritative",
@@ -274,8 +255,6 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
     for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
       p = await page(`https://github.com/o/r/commit/${SHAS[file]}`, HEADER, { ...opts, store: { ...opts.store, ...rogue } });
       ok(`claim ${spelling}, ours ${name}, theirs discovered: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 160));
-      p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS[file]}">forged</a></li></ul>`, { ...opts, store: { ...opts.store, ...rogue } });
-      ok(`claim ${spelling}, ours ${name}, theirs discovered: a fail badge in commit lists`, p.d.querySelectorAll(".beamsig-badge-bad").length === 1, p.d.querySelector(".beamsig-badge")?.textContent);
     }
   }
 }
@@ -295,22 +274,6 @@ p.w.history.pushState({}, "", `/o/r/commit/${SHAS.unsigned}`);
 p.d.body.insertAdjacentHTML("beforeend", "<p>x</p>");
 await sleep(700);
 ok("the unsigned commit does not keep the previous panel", !p.d.getElementById("beamsig-panel"));
-
-console.log("\na commit mentioned in another row");
-{
-  const rows = `<ul><li><a href="/o/r/commit/${SHAS.unsigned}">Revert <a href="/o/r/commit/${SHAS.good}">aaaaaaa</a></a></li>` +
-    `<li><a href="/o/r/commit/${SHAS.good}">a beam did this</a></li></ul>`;
-  p = await page(`https://github.com/o/r/commits/main`, rows);
-  const lis = p.d.querySelectorAll("li");
-  ok("the badge lands in the signed commit's own row", lis[0].querySelectorAll(".beamsig-badge").length === 0 && lis[1].querySelectorAll(".beamsig-badge-ok").length === 1,
-    [...lis].map((l) => l.innerHTML).join(" | "));
-  // The title starts with the mention, so the row's first link is not its own.
-  p = await page(`https://github.com/o/r/commits/main`, `<ul><li><a href="/o/r/commit/${SHAS.good}">aaaaaaa</a><a href="/o/r/commit/${SHAS.unsigned}"> broke CI</a></li>` +
-    `<li><a href="/o/r/commit/${SHAS.good}">a beam did this</a></li></ul>`);
-  const lis2 = p.d.querySelectorAll("li");
-  ok("...also when the title starts with the mentioned sha", lis2[0].querySelectorAll(".beamsig-badge").length === 0 && lis2[1].querySelectorAll(".beamsig-badge-ok").length === 1,
-    [...lis2].map((l) => l.innerHTML).join(" | "));
-}
 
 console.log("\nstale result after navigation");
 p = await page(`https://github.com/o/r`, HEADER, { slow: ["good"] });

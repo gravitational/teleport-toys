@@ -250,33 +250,5 @@
     return f;
   }
 
-  // ---- compact badge for commit-list rows -----------------------------------
-
-  function badge(att) {
-    // Cluster first, and no tick: see panel().
-    const b = el("span", "beamsig-badge beamsig-badge-ok");
-    b.appendChild(
-      el("span", "beamsig-badge-text", `${att.cluster} › beam ${att.beamAlias || SHORT(att.beamId)}`)
-    );
-    b.title =
-      `beam ${att.beamId}${att.beamAlias ? ` (${att.beamAlias})` : ""}\n` +
-      `cluster ${att.cluster}\n` +
-      `roles ${att.roles.join(", ")}\n` +
-      `on behalf of ${att.owner} (not the signer)\n` +
-      `window ${iso(att.validAfter)} .. ${iso(att.validBefore)} (chosen by signer)\n` +
-      "\nChecked in-browser against the cluster's CA, not by GitHub.\n" +
-      "Says where the commit came from, not whether to trust it.\n" +
-      "Attests to a sandbox, not to a program or human intent.";
-    return b;
-  }
-
-  function badgeFail(message) {
-    const b = el("span", "beamsig-badge beamsig-badge-bad");
-    b.appendChild(el("span", "beamsig-badge-check", "✕"));
-    b.appendChild(el("span", "beamsig-badge-text", "beam?"));
-    b.title = message;
-    return b;
-  }
-
-  ns.ui = { panel, failPanel, badge, badgeFail, el, row, section, SHORT };
+  ns.ui = { panel, failPanel, el, row, section, SHORT };
 })(typeof globalThis !== "undefined" ? globalThis : self);

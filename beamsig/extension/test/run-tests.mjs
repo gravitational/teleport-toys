@@ -356,11 +356,6 @@ ok(
   github.parseCommitUrl("https://github.com/o/r/commit/not-a-sha-zzzz") === null
 );
 
-const l1 = github.parseListUrl("https://github.com/gravitational/teleport-toys/commits/main");
-ok("commit list page", l1 && l1.kind === "commits" && l1.repo === "teleport-toys");
-const l2 = github.parseListUrl("https://github.com/o/r/pull/7/commits");
-ok("PR commits tab", l2 && l2.kind === "pr-commits");
-
 console.log("\ngithub.js committer date");
 // The shape GitHub returns in verification.payload.
 const payload =
