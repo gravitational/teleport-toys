@@ -3,6 +3,7 @@ gpg.ssh.program, and `beamsig verify-commit`."""
 import datetime
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -146,7 +147,7 @@ def test_the_trust_hint_gives_the_path_to_beamsig(repo, tmp_path, signers, says)
         (tmp_path / "allowed_signers").unlink()
     out = repo("log", "-1", "--show-signature", repo.commit_at(INSIDE)).stdout.decode()
     assert says in out, out
-    assert f"`{os.path.join(ROOT, 'bin', 'beamsig')} trust {CLUSTER}`" in out, out
+    assert f"`{shlex.quote(os.path.join(ROOT, 'bin', 'beamsig'))} trust {CLUSTER}`" in out, out
 
 
 def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):

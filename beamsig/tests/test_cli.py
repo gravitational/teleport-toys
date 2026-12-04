@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 
@@ -55,7 +56,16 @@ def test_verify_untrusted_tenant(capsys):
     rc, _, err = run(capsys, *verify_args(ca=None))
     assert rc == 3
     assert "UNTRUSTED CLUSTER" in err and "offline" in err
-    assert f"`{ROOT}/bin/beamsig trust {CLUSTER}`" in err
+    assert f"`{shlex.quote(os.path.join(ROOT, 'bin', 'beamsig'))} trust {CLUSTER}`" in err
+
+
+def test_the_trust_hint_quotes_a_cluster_name_the_signer_chose(capsys, tmp_path, mint):
+    key = mint.seeded_key("beam key")
+    cert = mint.beam_certificate(mint.seeded_key("user CA"), key, cluster="x.beams.run;touch y")
+    (tmp_path / "evil.sig").write_bytes(mint.sshsig_over(key, cert, fixture("msg.txt"), "git"))
+    rc, _, err = run(capsys, *verify_args(sig=str(tmp_path / "evil.sig"), ca=None))
+    assert rc == 3
+    assert f"`{verify.BEAMSIG} trust 'x.beams.run;touch y'`" in err
 
 
 def test_default_trust_store_is_inside_the_config_dir(capsys, tmp_path):
@@ -253,7 +263,7 @@ def test_missing_file_is_a_clean_error(capsys, tmp_path):
 def test_ca_refuses_a_url(capsys):
     rc, _, err = run(capsys, *verify_args(ca=f"https://{CLUSTER}/webapi/auth/export?type=user"))
     assert rc == 2
-    assert "beamsig trust" in err
+    assert f"{verify.BEAMSIG} trust" in err
 
 
 def test_inspect_an_ed25519_certificate(capsys, tmp_path):
@@ -332,7 +342,7 @@ def test_a_pinned_signer_left_out_by_ca_is_untrusted_not_forged(capsys, tmp_path
     assert rc == 3
     assert "--ca leaves that pin out" in err and "not signed by" not in err
     assert len(err.splitlines()) == 1
-    assert "is not pinned" not in err and "beamsig trust" not in err
+    assert "is not pinned" not in err and f"{verify.BEAMSIG} trust" not in err
 
 
 def test_a_certificate_naming_the_pinned_ca_but_signed_by_another_is_invalid(capsys, tmp_path, mint):
@@ -355,7 +365,7 @@ def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, monkeypatch, s
     rc, _, err = run(capsys, *verify_args(sig=sig, ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
-    assert f"add it with `{verify.TRUST} {CLUSTER}`, keeping the old one" in err
+    assert f"add it with `{verify.BEAMSIG} trust {CLUSTER}`, keeping the old one" in err
 
 
 @pytest.mark.parametrize("sig", ["sig-forged.sig", "sig-forged-dot.sig"])

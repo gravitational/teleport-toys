@@ -27,8 +27,8 @@ from . import sshcert, sshcrypto, sshsig
 from .wire import Reader
 
 # Hints give beamsig by its path: it is not on PATH, in a beam or on a laptop.
-TRUST = shlex.quote(os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "beamsig")) + " trust"
+BEAMSIG = shlex.quote(os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "beamsig"))
 
 BOT_NAME_EXT = "bot-name@goteleport.com"
 BOT_INSTANCE_EXT = "bot-instance-id@goteleport.com"
@@ -321,7 +321,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
         if "://" in src:
             raise VerifyError(
                 f"--ca takes a file or a directory, not a URL ({src}); pin the "
-                f"cluster's CA with `{TRUST} <cluster>` instead")
+                f"cluster's CA with `{BEAMSIG} trust <cluster>` instead")
         if os.path.isdir(src):
             for name in sorted(os.listdir(src)):
                 path = os.path.join(src, name)
@@ -419,12 +419,13 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         m0 = BEAM_BOT_RE.match(bot or "")
         trusted = [(a.cluster or "?", a.fingerprint) for a in trust]
         if self_ok:
+            # The signer picks the claimed cluster: quote it, so pasting the hint runs nothing else.
             raise UnknownTenant(
                 "the signature is intact, but its issuing Teleport user CA "
                 f"({fp(cert.signature_key)}) is not pinned. The certificate says "
                 f"it came from cluster {claimed or '(unstated)'!r}. Pin that "
-                f"cluster to verify it, e.g. `{TRUST} "
-                f"{claimed or '<cluster>'}`. Currently trusted: {trusted}",
+                f"cluster to verify it, e.g. `{BEAMSIG} trust "
+                f"{shlex.quote(claimed) if claimed else '<cluster>'}`. Currently trusted: {trusted}",
                 cluster_claimed=claimed, beam_id=(m0.group(1) if m0 else ""),
                 ca_fp=fp(cert.signature_key))
         raise VerifyError(
