@@ -484,10 +484,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                          else "pinned" if matched.cluster else "unlabelled")
     if matched.discovered:
         att.warnings.append(
-            f"the CA for {att.cluster!r} was discovered over HTTPS, not pinned "
-            "by an operator. WebPKI authenticates that hostname, so the "
-            "cluster name is sound -- but deciding whether you accept that "
-            "cluster is your policy call; use --cluster to enforce one")
+            f"the CA for {att.cluster!r} was discovered over HTTPS, not pinned")
     if not matched.cluster:
         att.warnings.append(
             "the trust anchor carries no cluster label, so the cluster name "

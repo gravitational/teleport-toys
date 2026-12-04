@@ -1,45 +1,8 @@
 #!/usr/bin/env python3
-"""A drop-in `gpg.ssh.program` for git that makes signatures beam-aware.
+"""git's gpg.ssh.program: sign as this beam, and add beam checks to verify.
 
-Git drives `gpg.ssh.program` like this:
-
-    sign  : <prog> -Y sign -n git -f <user.signingkey> <payloadfile>
-            (writes <payloadfile>.sig)
-    verify: <prog> -Y find-principals -f <allowed_signers> -s <sig> -Overify-time=<date>
-            <prog> -Y verify -n git -f <allowed_signers> -I <first line of the above>
-                   -s <sig> -Overify-time=<date>                 payload on stdin
-
-Git uses the first line of `find-principals` as the signer it reports in `%GS`,
-and prints whatever `verify` writes as the body of `git log --show-signature`.
-Git reads `%GS` from the first line of the `verify` output, not from
-`find-principals`. So:
-
-  * find-principals -> passed through (retried in the hour DST ends, see
-                       later_fold), so git feeds a genuine cert principal
-                       back to us as -I
-  * verify          -> hand the real work to ssh-keygen, THEN additionally run
-                       beamsig's beam checks, and print a first line naming
-                       `beam-<uuid>@<cluster>` followed by a beam-aware report.
-
-This is not cosmetic. ssh-keygen still does the certificate-chain and
-time-window check, and on top of that we require the certificate to chain to a
-*pinned* Teleport user CA and to carry bot-name@goteleport.com = beam-<uuid>.
-If either fails we exit non-zero and git reports the signature as bad.
-
-Signing is also intercepted, for a practical reason: the beam's certificate is
-replaced every ~20 minutes, so any `user.signingkey` file goes stale and git
-starts failing with "agent refused operation". We therefore ignore the -f value
-entirely, read the *current* certificate out of the identity file on every
-signature, and talk to Teleport's hardware key agent directly. That means no
-ssh-agent daemon and no SSH_AUTH_SOCK are needed, which is what makes a global
-~/.gitconfig setup viable.
-
-Configure per-repo with:
-
-    git config gpg.ssh.program  "$PWD/bin/git-beamsig-keygen"
-    git config log.showSignature true
-
-or beam-wide with `bin/install-global.sh`.
+Signing reads the current certificate every time, because a user.signingkey
+file goes stale once the beam's certificate is replaced.
 
 Environment:
     BEAMSIG_CA          single-file CA override
@@ -328,19 +291,12 @@ def do_verify(argv):
 
     for w in att.warnings:
         print("  " + c("33", "! " + w))
-    if ct is None:
-        print("  " + c("33", "! no commit time supplied; window not checked"))
     return 0
 
 
 def _is_beam_signingkey(path):
-    """Should we take over signing, or hand back to the real ssh-keygen?
-
-    Taking over unconditionally was wrong: installed globally, it hijacked
-    every signature in every repository, so a user could not sign with their
-    own key, and `user.signingkey` was silently ignored. Only claim the
-    signature when the configured key really is meant to be the beam.
-    """
+    """Is user.signingkey the beam? If not, the real ssh-keygen signs, so a
+    user's own key still works."""
     if os.environ.get("BEAMSIG_FORCE_SIGN"):
         return True
     if not path:
@@ -369,12 +325,7 @@ def _is_beam_signingkey(path):
 
 
 def do_sign(argv):
-    """Sign with the CURRENT beam certificate, via the hardware key agent.
-
-    The -f value is ignored once we have decided this is a beam signature: a
-    file written even 20 minutes ago holds a superseded certificate, and
-    offering that to the agent fails with "agent refused operation".
-    """
+    """Sign with the current beam certificate: the -f file may hold a replaced one."""
     if not _is_beam_signingkey(opt_value(argv, "-f")):
         os.execv(REAL, [REAL] + argv)   # not ours; let OpenSSH handle it
     namespace = opt_value(argv, "-n") or "git"
@@ -462,11 +413,7 @@ def _explain_unknown_tenant(sig, payload, argv):
         att = vmod.verify_sshsig(sig, payload, trust_anchors(),
                                  namespace="git",
                                  claimed_time=claimed_time(payload, argv))
-        # We can verify it but stock ssh-keygen could not, which means
-        # allowed_signers has fallen behind the trust store -- e.g. after
-        # install-global.sh rewrote it, or a CA was pinned by hand. Without
-        # this the commit stays at %G?=U forever, because the discovery path
-        # that normally rewrites the file is never reached.
+        # ssh-keygen failed where we pass, so allowed_signers is behind the store.
         try:
             from beamsig import allowedsigners
             target = git_allowed_signers() or allowedsigners.default_path()
@@ -486,9 +433,6 @@ def _explain_unknown_tenant(sig, payload, argv):
     except Exception:
         return
     e = unknown
-    # Fetch the CA for the cluster named by the certificate. Verified HTTPS, so
-    # the hostname is authenticated; the cluster becomes part of the identity we
-    # report rather than a trust decision taken silently here.
     try:
         new = disc_mod.discover(
             e.cluster_claimed,

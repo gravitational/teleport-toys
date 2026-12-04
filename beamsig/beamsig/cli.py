@@ -69,11 +69,7 @@ def _verify_with_discovery(a, fn):
     try:
         return fn(anchors)
     except vmod.UnknownTenant as e:
-        # Fetch the CA for the cluster the certificate names. The request is
-        # verified HTTPS, so WebPKI authenticates that hostname; the cluster
-        # then forms part of the reported identity rather than being a trust
-        # decision made here. Pins are loaded first and are never replaced,
-        # store pins included when --ca replaced them as anchors.
+        # Fetch the CA of the cluster the certificate names, unless it is pinned.
         try:
             new = disc_mod.discover(e.cluster_claimed, patterns=patterns,
                                     offline=offline, ca_fp=e.ca_fp,
@@ -86,9 +82,8 @@ def _verify_with_discovery(a, fn):
             print(f"  {refused}", file=sys.stderr)
             return 3
         print(f"NOTE: using the user CA for {e.cluster_claimed} discovered over "
-              f"HTTPS ({', '.join(x.fingerprint for x in new)}) and cached. "
-              "The cluster name is authenticated by TLS; whether you accept "
-              "that cluster is policy -- see --cluster.", file=sys.stderr)
+              f"HTTPS ({', '.join(x.fingerprint for x in new)}) and cached.",
+              file=sys.stderr)
         try:
             return fn(anchors + new)
         except vmod.VerifyError as e2:
