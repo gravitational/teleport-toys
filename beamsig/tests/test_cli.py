@@ -189,22 +189,30 @@ def test_trust_refuses_a_pin_that_lacks_a_served_key(capsys, monkeypatch, mint):
 NEW_CA_SIG = "sig-forged.sig"
 
 
-def test_a_rotated_pin_keeps_the_old_ca_next_to_the_new_one(capsys, monkeypatch, mint):
-    """trust refuses the new CA, and prints how to add it next to the old one."""
+@pytest.mark.parametrize("end", ["\n", ""])
+def test_a_rotated_pin_keeps_the_old_ca_next_to_the_new_one(capsys, monkeypatch, mint, tmp_path, end):
+    """trust refuses the new CA, and prints how to add it next to the old one,
+    which also works on a pin with no final newline."""
     served = mint.ca_line("rogue CA", CLUSTER)
     pin = store() / f"{CLUSTER}.ca"
-    shutil.copy(CA, pin)
+    old = open(CA).read().rstrip("\n") + end
+    pin.write_text(old)
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: served.encode())
     rc, _, err = run(capsys, "trust", CLUSTER)
     assert rc == 1
-    assert f"curl -fsS 'https://{CLUSTER}/webapi/auth/export?type=user' >> {pin}\n" in err
-    with open(pin, "a") as f:       # what that command does
-        f.write(served)
+    line = f"(echo; curl -fsS 'https://{CLUSTER}/webapi/auth/export?type=user') >> {pin}"
+    assert f"  {line}\n" in err
+    (tmp_path / "served").write_text(served)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "curl").write_text(f"#!/bin/sh\ncat {tmp_path / 'served'}\n")
+    (tmp_path / "bin" / "curl").chmod(0o755)
+    subprocess.run(["bash", "-c", line], check=True,
+                   env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
     for sig in ("sig-from-cert.sig", NEW_CA_SIG):
         assert run(capsys, *verify_args("--cluster", CLUSTER, sig=sig, ca=None))[0] == 0
     rc, out, _ = run(capsys, "trust", CLUSTER)
     assert rc == 0 and verify.fp(mint.pubkey_blob(mint.seeded_key("rogue CA"))) in out
-    assert pin.read_text() == open(CA).read() + served
+    assert pin.read_text() == old + "\n" + served
 
 
 def test_a_rotated_cached_ca_keeps_verifying_older_signatures(capsys, mint):

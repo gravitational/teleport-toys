@@ -52,9 +52,10 @@ pin_cluster() { # pin_cluster <cluster>
       echo "     pinned : ${old:-(no keys ssh-keygen can read)}" >&2
       echo "     served : $new" >&2
       echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \
-        "then add it next to the pinned one, which still verifies older signatures:" >&2
-      echo "     curl -fsS 'https://$c/webapi/auth/export?type=user' >> $pin" >&2
-      echo "   Then run this again." >&2
+        "then add it next to the pinned one, which still verifies older signatures." \
+        "In the beam (tsh beams ssh $BEAM_ALIAS), run:" >&2
+      echo "     (echo; curl -fsS 'https://$c/webapi/auth/export?type=user') >> $pin" >&2
+      echo "   Then run setup again. Do not uninstall: that deletes the old pin." >&2
       return 1
     fi
     return 0

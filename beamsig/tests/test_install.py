@@ -173,8 +173,8 @@ def test_undo_removes_the_gitconfig_it_left_empty(home):
 def install(home, tsh_home):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
     interpreter, with a curl that serves home/served, the fixture CA unless a
-    test changes it (install-global.sh calls it as curl -fsS URL -o FILE).
-    --uninstall runs setup-beamsig.sh."""
+    test changes it (install-global.sh calls it as curl -fsS URL -o FILE, and
+    prints a line that calls it without -o). --uninstall runs setup-beamsig.sh."""
     lab, stub = home / "lab", home / "stub"
     (lab / "venv" / "bin").mkdir(parents=True)
     stub.mkdir()
@@ -182,12 +182,13 @@ def install(home, tsh_home):
         (lab / d).symlink_to(os.path.join(ROOT, d))
     (lab / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
     shutil.copy(fixture_path("teleport-user-ca.txt"), home / "served")
-    (stub / "curl").write_text(f'#!/bin/sh\ncp {home / "served"} "$4"\n')
+    (stub / "curl").write_text(f'#!/bin/sh\n[ -n "$4" ] || exec cat {home / "served"}\n'
+                               f'cp {home / "served"} "$4"\n')
     for f in (lab / "venv" / "bin" / "python", stub / "curl"):
         f.chmod(0o755)
     (lab / ".beamsig-install").touch()
     env = {**os.environ, "BEAMSIG_HOME": str(lab), "BEAMSIG_DIR": str(lab), "BEAM_ID": BEAM_ID,
-           "TELEPORT_CLUSTER": CLUSTER,
+           "BEAM_ALIAS": "copper-kite", "TELEPORT_CLUSTER": CLUSTER,
            "PATH": f"{stub}:{os.environ['PATH']}"}
 
     def run(*a, check=True, cwd=None):
@@ -244,6 +245,9 @@ def test_installer_refuses_to_replace_a_pin(install, mint):
     p = install(check=False)
     assert p.returncode != 0
     assert CA_FP in p.stderr and verify.fp(other) in p.stderr
+    # main.sh shows this on the laptop, above its own advice to uninstall.
+    assert "In the beam (tsh beams ssh copper-kite), run:" in p.stderr, p.stderr
+    assert "Do not uninstall: that deletes the old pin." in p.stderr, p.stderr
     assert open(pin).read() == before
 
 
@@ -265,6 +269,21 @@ def test_installer_refuses_a_pin_that_lacks_a_served_key(home, install, mint):
     p = install(check=False)
     assert p.returncode != 0 and "refusing to replace" in p.stderr, p.stderr
     assert open(pin).read() == old
+
+
+@pytest.mark.parametrize("end", ["\n", ""])
+def test_the_printed_line_adds_the_served_ca_next_to_the_old_one(install, mint, end):
+    """Run as printed, also on a pin with no final newline, it gives a pin setup accepts."""
+    old = mint.ca_line("other CA", CLUSTER).rstrip("\n") + end
+    pin = write_pin(old)
+    p = install(check=False)
+    line = next(x for x in p.stderr.splitlines() if "curl" in x)
+    subprocess.run(["bash", "-c", line], env=install.env, check=True)
+    install()
+    text = open(pin).read()
+    assert text.startswith(old)
+    other = mint.pubkey_blob(mint.seeded_key("other CA"))
+    assert {a.fingerprint for a in verify.parse_anchors(text, pin)} == {CA_FP, verify.fp(other)}
 
 
 def test_installer_keeps_an_old_ca_pinned_next_to_the_served_one(install, mint):

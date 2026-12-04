@@ -315,7 +315,7 @@ def cmd_trust(a):
             print("If the cluster rotated its CA, confirm the new fingerprint "
                   "out of band, then add it next to the pinned one, which "
                   "still verifies older signatures:", file=sys.stderr)
-            print(f"  curl -fsS 'https://{cluster}/webapi/auth/export?type=user' "
+            print(f"  (echo; curl -fsS 'https://{cluster}/webapi/auth/export?type=user') "
                   f">> {shlex.quote(dest)}", file=sys.stderr)
             print("Then run this again to see the fingerprint it pinned.",
                   file=sys.stderr)
