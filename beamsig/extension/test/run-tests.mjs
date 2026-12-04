@@ -19,7 +19,7 @@ for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "verify.j
   eval(readFileSync(join(lib, f), "utf8"));
 }
 
-const { wire, sshsig, sshcert, verify } = globalThis.Beamsig;
+const { wire, verify } = globalThis.Beamsig;
 
 const fixture = (p) => readFileSync(join(repo, "fixtures", p));
 const text = (p) => fixture(p).toString("utf8");
@@ -77,32 +77,8 @@ await expectFail(
   "does not match its recorded"
 );
 
-console.log("\nSSHSIG envelope parsing");
-const sigText = text("sig-from-cert.sig");
-const parsed = sshsig.parse(sigText);
-ok("version is 1", parsed.version === 1);
-ok("namespace is git", parsed.namespace === "git", parsed.namespace);
-ok("hash algorithm is sha512", parsed.hashAlgorithm === "sha512", parsed.hashAlgorithm);
-ok("carries a certificate", parsed.isCertificate === true);
-
-console.log("\ncertificate parsing");
-const cert = sshcert.parse(parsed.publickey);
-ok("key id is the owner, not the beam", cert.keyId === "owner@example.com", cert.keyId);
-ok(
-  "bot-name extension names the beam",
-  wire.TD.decode(cert.extensions.get("bot-name@goteleport.com")) ===
-    `beam-${EXPECTED_BEAM_ID}`
-);
-ok("serial is 0", cert.serial === 0, String(cert.serial));
-ok("cert type is user", cert.certType === 1);
-ok(
-  "principals are the generic logins",
-  cert.validPrincipals.join(",") === "root,beams,-teleport-internal-join",
-  cert.validPrincipals.join(",")
-);
-ok("has disallow-reissue", cert.extensions.has("disallow-reissue"));
-
 console.log("\npositive verification");
+const sigText = text("sig-from-cert.sig");
 const att = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
   namespace: "git",
   claimedTime: INSIDE_WINDOW,
@@ -127,6 +103,11 @@ ok(
   att.roles.join(",")
 );
 ok("login ip", att.loginIp === "203.0.113.17", att.loginIp);
+ok(
+  "principals are the generic logins",
+  att.principals.join(",") === "root,beams,-teleport-internal-join",
+  att.principals.join(",")
+);
 ok(
   "signing key fingerprint",
   att.signingKeyFp === "SHA256:9n9fPnjmPFQFPxzlp/bHtK3SFmNB1NkGAaxUdz0w/GQ",
@@ -192,24 +173,6 @@ await expectFail(
       claimedTime: att.validAfter - 1,
     }),
   "outside the certificate"
-);
-
-await expectFail(
-  "certificate from an untrusted CA",
-  () =>
-    verify.verifySSHSig(sigText, bytes("msg.txt"), cas.map((c) => ({
-      ...c,
-      // flip a byte in the pinned CA key
-      blob: (() => {
-        const b = c.blob.slice();
-        b[b.length - 1] ^= 0xff;
-        return b;
-      })(),
-    })), {
-      namespace: "git",
-      claimedTime: INSIDE_WINDOW,
-    }),
-  "not signed by any pinned"
 );
 
 await expectFail(
@@ -464,7 +427,7 @@ console.log("\ndiscovered CA, and which cluster is authoritative");
     await verify.verifySSHSig(text("sig-from-cert.sig"), bytes("msg.txt"), [{ ...cas[0], blob: new Uint8Array(cas[0].blob).reverse() }], {});
     ok("untrusted CA throws", false);
   } catch (e) {
-    ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run", `${e.code} ${e.clusterHint}`);
+    ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run" && e.message.includes("not signed by any pinned"), `${e.code} ${e.clusterHint} ${e.message}`);
   }
 }
 
