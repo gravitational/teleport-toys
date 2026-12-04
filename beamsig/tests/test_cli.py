@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 
 import pytest
 
@@ -164,6 +165,18 @@ def test_ca_refuses_a_url(capsys):
     rc, _, err = run(capsys, *verify_args(ca=f"https://{CLUSTER}/webapi/auth/export?type=user"))
     assert rc == 2
     assert "beamsig trust" in err
+
+
+def test_inspect_an_ed25519_certificate(capsys, tmp_path):
+    for key in ("ca", "user"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / key)], check=True)
+    subprocess.run(["ssh-keygen", "-q", "-s", str(tmp_path / "ca"), "-I", "id", str(tmp_path / "user.pub")], check=True)
+    (tmp_path / "msg").write_text("hi\n")
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(tmp_path / "user-cert.pub"), "-n", "file",
+                    str(tmp_path / "msg")], check=True)
+    rc, _, err = run(capsys, "inspect", "-s", str(tmp_path / "msg.sig"))
+    assert rc == 1
+    assert err == "beamsig inspect: unsupported cert key type ssh-ed25519-cert-v01@openssh.com\n"
 
 
 def test_a_cached_ca_is_not_replaced(capsys, monkeypatch, mint):

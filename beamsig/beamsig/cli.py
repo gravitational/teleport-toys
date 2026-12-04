@@ -245,7 +245,11 @@ def cmd_inspect(a):
     print(f"is certificate : {s.is_certificate}")
     if s.is_certificate:
         from . import sshcert
-        c = sshcert.parse(s.publickey)
+        try:
+            c = sshcert.parse(s.publickey)
+        except ValueError as e:
+            print(f"beamsig inspect: {e}", file=sys.stderr)
+            return 1
         print(f"key id         : {vmod.printable(c.key_id)}")
         print(f"principals     : {[vmod.printable(x) for x in c.valid_principals]}")
         print(f"valid          : {c.valid_after} .. {c.valid_before}")
