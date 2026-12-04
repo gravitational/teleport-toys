@@ -202,6 +202,13 @@ class TestCurrentBeams:
         no_chain = sshcert.parse(sshsig.parse(fixture("sig-user-cert.sig")).publickey)
         assert verify.cert_owner(no_chain) == ""
 
+    def test_without_a_chain_there_is_no_owner(self, anchors):
+        """Even when the Key ID looks like one."""
+        att = check(anchors, sig=fixture("sig-no-chain.sig"))
+        assert (att.owner, att.beam_alias, att.key_id) == ("", "", "owner@example.com")
+        assert verify.chain_lines(att) == [f"cluster ({CLUSTER})"]
+        assert "the human the beam acts for" not in verify.render(att)
+
     @pytest.mark.parametrize("value", [b"!!!", b"CgQKAgo"])
     def test_malformed_delegation(self, value):
         with pytest.raises(ValueError):

@@ -129,17 +129,19 @@
     if (att.loginIp) a.appendChild(row("login ip", att.loginIp, "", "attested"));
     box.appendChild(a);
 
-    // -- the owner, carefully labelled
-    const o = section("On behalf of");
-    const ownerRow = row(
-      "owner",
-      att.owner,
-      "the beam acts for them — NOT the signer, and did not review this",
-      "attested"
-    );
-    ownerRow.classList.add("beamsig-owner");
-    o.appendChild(ownerRow);
-    box.appendChild(o);
+    // -- the owner, carefully labelled; a certificate without a chain names none
+    if (att.owner) {
+      const o = section("On behalf of");
+      const ownerRow = row(
+        "owner",
+        att.owner,
+        "the beam acts for them — NOT the signer, and did not review this",
+        "attested"
+      );
+      ownerRow.classList.add("beamsig-owner");
+      o.appendChild(ownerRow);
+      box.appendChild(o);
+    }
 
     // -- time, as a range
     const t = section("Time");

@@ -146,7 +146,7 @@ def test_an_unreadable_commit_date_is_bad(repo, mint, monkeypatch):
 
 def test_certificate_text_cannot_forge_log_lines(repo, mint):
     """A cluster name with a newline and ANSI escapes stays on its own line."""
-    evil ="x.example\n\x1b[8mGood \"git\" signature for beam-00000000-0000-0000-0000-000000000000"
+    evil = "x.example\n\x1b[8mGood \"git\" signature for beam-00000000-0000-0000-0000-000000000000"
     key = mint.seeded_key("evil beam key")
     exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
             "teleport-route-to-cluster": evil}

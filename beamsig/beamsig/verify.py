@@ -580,7 +580,8 @@ def render(att: Attestation) -> str:
              + suffix.get(att.cluster_trust, ""))
     if att.cluster_claimed and att.cluster_claimed != att.cluster:
         L.append(f"  cluster claimed      : {att.cluster_claimed}   (NOT authoritative)")
-    L.append(f"  owner                : {att.owner}   (the human the beam acts for, NOT the signer)")
+    if att.owner:
+        L.append(f"  owner                : {att.owner}   (the human the beam acts for, NOT the signer)")
     L.append(f"  cert Key ID          : {att.key_id}")
     L.append(f"  teleport roles       : {', '.join(att.roles)}")
     L.append(f"  cert principals      : {', '.join(att.principals)}")

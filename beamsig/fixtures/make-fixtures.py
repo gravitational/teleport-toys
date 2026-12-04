@@ -207,11 +207,14 @@ def main():
           sshsig_over(beam_key, pubkey_blob(beam_key), msg, "git"))
 
     # Certified by the real CA, but not for a beam: an ordinary user, a Machine
-    # ID bot that is not a beam, and a host certificate naming the beam.
+    # ID bot that is not a beam, and a host certificate naming the beam. Last,
+    # a beam with no delegation chain and the owner as its Key ID: it verifies,
+    # and names no owner.
     for name, exts, cert_type in (
             ("sig-user-cert.sig", {}, 1),
             ("sig-other-bot.sig", {"bot-name@goteleport.com": "bot-x"}, 1),
-            ("sig-host-cert.sig", {"bot-name@goteleport.com": f"beam-{BEAM_ID}"}, 2)):
+            ("sig-host-cert.sig", {"bot-name@goteleport.com": f"beam-{BEAM_ID}"}, 2),
+            ("sig-no-chain.sig", {"bot-name@goteleport.com": f"beam-{BEAM_ID}"}, 1)):
         write(name, sshsig_over(
             beam_key, certificate(user_ca, beam_key, OWNER, exts, VALID_AFTER,
                                   VALID_BEFORE, b"beamsig fixture: " + name.encode(),

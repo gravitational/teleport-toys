@@ -27,8 +27,9 @@ const COMMITS = {
   bare: { signature: BARE, payload: MSG, verified: false, reason: "unknown_key" },
   pgp: { signature: "-----BEGIN PGP SIGNATURE-----\nabc\n-----END PGP SIGNATURE-----", payload: "x", verified: true, reason: "valid" },
   unsigned: { signature: null, payload: null, verified: false, reason: "unsigned" },
+  nochain: { signature: fx("sig-no-chain.sig"), payload: MSG, verified: false, reason: "unknown_signature_type" },
 };
-const SHAS = { good: "a".repeat(40), tampered: "b".repeat(40), bare: "c".repeat(40), pgp: "d".repeat(40), unsigned: "e".repeat(40) };
+const SHAS = { good: "a".repeat(40), tampered: "b".repeat(40), bare: "c".repeat(40), pgp: "d".repeat(40), unsigned: "e".repeat(40), nochain: "1".repeat(40) };
 const bySha = Object.fromEntries(Object.entries(SHAS).map(([k, v]) => [v, k]));
 
 const OTHER_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBIkK4nb+naLyVCXVigbNvs727vk63PRkkMwknE6R3xJTjRJzDg+cWgF09Ah5ivkrIkRfz7bY4xR4jA4ouI/vPK4= clustername=other.beams.run&type=user";
@@ -104,6 +105,11 @@ ok("GitHub badge untouched", p.d.querySelector('[class*="SignedCommitBadge"]').t
 ok("cache populated", Object.keys(p.store).some((k) => k.startsWith("sig:")));
 const p2 = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { store: p.store });
 ok("2nd view served from cache, no fetch", p2.calls.length === 0 && T(p2).includes("cached"));
+
+console.log("\na beam certificate with no delegation chain");
+p = await page(`https://github.com/o/r/commit/${SHAS.nochain}`, HEADER);
+ok("verifies, and says the alias is unavailable", T(p).includes("Signed by beam") && T(p).includes("unavailable"), T(p).slice(0, 120));
+ok("...and shows no owner, not even the Key ID", !p.d.querySelector(".beamsig-owner") && !T(p).includes("owner@example.com"), T(p));
 
 console.log("\nnegative / other states");
 p = await page(`https://github.com/o/r/commit/${SHAS.tampered}`, HEADER);

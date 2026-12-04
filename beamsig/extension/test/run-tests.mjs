@@ -203,6 +203,15 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
       "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (copper-kite)",
     verify.chainLines(att).join(" | ")
   );
+  const n = await verify.verifySSHSig(text("sig-no-chain.sig"), bytes("msg.txt"), cas, {
+    namespace: "git",
+    claimedTime: INSIDE_WINDOW,
+  });
+  ok(
+    "without a chain there is no owner, even when the Key ID looks like one",
+    n.ok && n.owner === "" && n.beamAlias === "" && n.keyId === "owner@example.com",
+    JSON.stringify([n.owner, n.beamAlias, n.keyId])
+  );
   {
     // Python accepts a padded value too; so must the port.
     const padded = verify.parseDelegation(wire.TE.encode("CgUKAwoBYQ=="));
