@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "beamsig — Teleport Beam commit signatures",
+  "name": "beamsig: Teleport beam signatures on GitHub",
   "version": "0.1.0",
-  "description": "Detects and displays Teleport Beam signatures on GitHub commits, which GitHub itself reports as Unverified because it has no notion of an SSH certificate authority.",
+  "description": "Checks Teleport beam signatures on GitHub commits. GitHub labels them Unverified because it can't check SSH certificates.",
   "permissions": ["storage"],
   "host_permissions": ["https://*.beams.run/*", "https://*.beams.sh/*"],
   "background": {
