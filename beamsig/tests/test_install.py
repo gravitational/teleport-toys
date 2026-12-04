@@ -204,13 +204,18 @@ def test_uninstall_without_a_record_keeps_the_tree_git_still_runs(home, install)
     assert (home / "lab" / "bin" / "git-beamsig-keygen").exists()
 
 
-def test_uninstall_without_a_record_keeps_the_config_git_still_reads(home, install):
-    """Likewise for user.signingkey, which points into the config folder."""
+@pytest.mark.parametrize("unset, key", [
+    (["gpg.ssh.program"], "user.signingkey"),
+    (["gpg.ssh.program", "user.signingkey"], "gpg.ssh.allowedSignersFile"),
+])
+def test_uninstall_without_a_record_keeps_the_config_git_still_reads(home, install, unset, key):
+    """Likewise for user.signingkey and gpg.ssh.allowedSignersFile, which point into the config folder."""
     install()
     os.remove(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "gitconfig-installed"))
-    cfg("--unset", "gpg.ssh.program")
+    for k in unset:
+        cfg("--unset", k)
     p = install("--uninstall", check=False)
-    assert p.returncode == 1 and "(user.signingkey)" in p.stderr
+    assert p.returncode == 1 and f"({key})" in p.stderr
     assert (home / "lab").is_dir() and os.path.isdir(os.environ["BEAMSIG_CONFIG_DIR"])
 
 
