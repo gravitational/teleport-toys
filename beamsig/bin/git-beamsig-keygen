@@ -138,32 +138,15 @@ def later_fold(argv):
 
 
 def claimed_time(payload, argv):
-    """When the signed object says it was made.
-
-    Read it from the committer (or tagger) line of the signed payload itself,
-    which is exact and carries its own zone; fall back to -Overify-time.
-    """
-    head = payload.split(b"\n\n", 1)[0]
-    for key in (b"committer ", b"tagger "):
-        for line in head.split(b"\n"):
-            if line.startswith(key):
-                try:
-                    return int(line.rsplit(b" ", 2)[1])
-                except (IndexError, ValueError):
-                    break
-    return verify_time(argv)
+    """When the signed commit or tag says it was made, else -Overify-time."""
+    from beamsig import gitobj
+    t = gitobj.timestamp(payload)
+    return verify_time(argv) if t is None else t
 
 
 def read_sig(path):
     with open(path, "rb") as f:
         return f.read()
-
-
-def iso(t):
-    if t >= 0xFFFFFFFFFFFFFFFF:
-        return "forever"
-    return datetime.datetime.fromtimestamp(
-        t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def false_claim(e):
@@ -235,9 +218,9 @@ def do_verify(argv):
     if att.delegation_session_id:
         body.append(f"  delegation    {att.delegation_session_id}")
     body.append(f"  roles         {', '.join(att.roles)}")
-    body.append(f"  cert window   {iso(att.valid_after)} .. {iso(att.valid_before)}")
+    body.append(f"  cert window   {vmod._iso(att.valid_after)} .. {vmod._iso(att.valid_before)}")
     ct = att.claimed_time
-    body.append(f"  commit time   {iso(ct) if ct else '(unknown)'}"
+    body.append(f"  commit time   {vmod._iso(ct) if ct else '(unknown)'}"
                 + ("  in window" if ct else ""))
     body.append(f"  teleport CA   {att.ca_fp}")
 

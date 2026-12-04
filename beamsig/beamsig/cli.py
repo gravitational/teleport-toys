@@ -93,11 +93,12 @@ def _verify_with_discovery(a, fn):
         return 2
 
 
-def _emit(att, as_json):
+def _emit(att, as_json, **extra):
     if as_json:
-        d = dataclasses.asdict(att)
-        print(json.dumps(d, indent=2, sort_keys=True))
+        print(json.dumps({**dataclasses.asdict(att), **extra}, indent=2, sort_keys=True))
     else:
+        for k, v in extra.items():
+            print(f"{k:21s}: {v}")
         print(vmod.render(att))
 
 
@@ -143,23 +144,10 @@ def cmd_verify_commit(a):
             claimed_time=ctime, claimed_time_source="git committer date",
             expect_beam_id=a.beam_id,
             expect_cluster=a.cluster)
-        _emit_commit(a, att, rev, meta)
+        _emit(att, a.json, commit=rev, **meta)
         return 0
 
     return _verify_with_discovery(a, run)
-
-
-def _emit_commit(a, att, rev, meta):
-    if a.json:
-        d = dataclasses.asdict(att)
-        d["commit"] = rev
-        d["committer"] = meta.get("committer", {}).get("identity")
-        d["author"] = meta.get("author", {}).get("identity")
-        print(json.dumps(d, indent=2, sort_keys=True))
-    else:
-        print(f"commit               : {rev}")
-        print(f"committer            : {meta.get('committer', {}).get('identity')}")
-        print(vmod.render(att))
 
 
 def cmd_attest(a):

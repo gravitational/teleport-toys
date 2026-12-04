@@ -413,18 +413,18 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         if self_ok:
             raise UnknownTenant(
                 "the signature is intact, but its issuing Teleport user CA "
-                f"({cert.ca_fingerprint}) is not pinned. The certificate says "
+                f"({fp(cert.signature_key)}) is not pinned. The certificate says "
                 f"it came from cluster {claimed or '(unstated)'!r}. Pin that "
                 "cluster to verify it, e.g. `beamsig trust "
                 f"{claimed or '<cluster>'}`. Currently trusted: {trusted}",
                 cluster_claimed=claimed, beam_id=(m0.group(1) if m0 else ""),
-                ca_fp=cert.ca_fingerprint)
+                ca_fp=fp(cert.signature_key))
         raise VerifyError(
             "certificate is not signed by any trusted Teleport user CA "
-            f"(cert says CA={cert.ca_fingerprint}, trusted={trusted})")
+            f"(cert says CA={fp(cert.signature_key)}, trusted={trusted})")
     # The anchor that verified it, not merely the key the certificate names.
     att.ca_fp = matched.fingerprint
-    att.signing_key_fp = cert.key_fingerprint
+    att.signing_key_fp = fp(cert.pubkey_blob)
     att.cert_serial = cert.serial
 
     if cert.cert_type != CERT_TYPE_USER:

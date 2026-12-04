@@ -43,7 +43,7 @@ def split_signature(obj: bytes):
 
 
 def commit_metadata(obj: bytes) -> dict:
-    """Pull author/committer identity out of a commit object."""
+    """A commit's author and committer, as "Name <email>"."""
     meta = {}
     head_end = obj.find(b"\n\n")
     head = obj[:head_end] if head_end != -1 else obj
@@ -51,7 +51,7 @@ def commit_metadata(obj: bytes) -> dict:
         if line.startswith(b"author ") or line.startswith(b"committer "):
             k, v = line.split(b" ", 1)
             # "Name <email> <unixtime> <tzoffset>"
-            meta[k.decode()] = {"identity": v.decode("utf-8", "replace").rsplit(" ", 2)[0]}
+            meta[k.decode()] = v.decode("utf-8", "replace").rsplit(" ", 2)[0]
     return meta
 
 

@@ -131,6 +131,18 @@ def test_commit_outside_the_window_is_bad(repo):
     assert repo("verify-commit", sha, extra={"TZ": "America/New_York"}).returncode != 0
 
 
+def test_an_unreadable_commit_date_is_bad(repo, mint, monkeypatch):
+    """git sends no -Overify-time for it, so ssh-keygen checks the certificate
+    against now; ours must not then pass it as a commit with no time."""
+    import time
+    monkeypatch.setattr(mint, "VALID_AFTER", int(time.time()) - 600)
+    monkeypatch.setattr(mint, "VALID_BEFORE", int(time.time()) + 600)
+    obj = mint.signed_commit(repo("write-tree").stdout.decode().strip(), "notatime")
+    sha = repo("hash-object", "-t", "commit", "-w", "--literally", "--stdin", input=obj)
+    out = repo("log", "-1", "--show-signature", sha.stdout.decode().strip()).stdout.decode()
+    assert "BAD beam signature: unreadable committer date 'notatime'" in out, out
+
+
 def test_certificate_text_cannot_forge_log_lines(repo, mint):
     """A cluster name with a newline and ANSI escapes stays on its own line."""
     import base64

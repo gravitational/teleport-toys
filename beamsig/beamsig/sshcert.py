@@ -1,6 +1,5 @@
 """Parse OpenSSH certificates (RFC-ish: PROTOCOL.certkeys)."""
 import base64
-import hashlib
 from dataclasses import dataclass, field
 
 from .wire import Reader, Writer
@@ -20,16 +19,6 @@ class SSHCert:
     signature_key: bytes = b""    # CA public key blob
     signature: bytes = b""
     signed_bytes: bytes = b""     # everything the CA signed over
-
-    @property
-    def ca_fingerprint(self) -> str:
-        return "SHA256:" + base64.b64encode(
-            hashlib.sha256(self.signature_key).digest()).decode().rstrip("=")
-
-    @property
-    def key_fingerprint(self) -> str:
-        return "SHA256:" + base64.b64encode(
-            hashlib.sha256(self.pubkey_blob).digest()).decode().rstrip("=")
 
 
 def _kv_pairs(buf: bytes) -> dict:
