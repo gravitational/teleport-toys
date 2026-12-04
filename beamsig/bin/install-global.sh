@@ -64,7 +64,7 @@ pin_cluster() { # pin_cluster <cluster>
       echo "   error: $pin $why" >&2
       echo "     pinned : ${old:-(no keys)}" >&2
       echo "     served : $new" >&2
-      echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \
+      echo "   If the cluster rotated its CA, confirm the new fingerprint with the cluster's operator," \
         "then add it next to the pinned one, which still verifies older signatures." \
         "In the beam (tsh beams ssh $BEAM_ALIAS), run:" >&2
       q="$(printf %q "$pin")"

@@ -315,8 +315,8 @@ def cmd_trust(a):
             print(f"  pinned : {', '.join(sorted(old)) or '(no keys)'}", file=sys.stderr)
             print(f"  served : {', '.join(sorted(new))}", file=sys.stderr)
             print("If the cluster rotated its CA, confirm the new fingerprint "
-                  "out of band, then add it next to the pinned one, which "
-                  "still verifies older signatures:", file=sys.stderr)
+                  "with the cluster's operator, then add it next to the pinned "
+                  "one, which still verifies older signatures:", file=sys.stderr)
             q = shlex.quote(dest)
             print(f"  echo >> {q}; curl -fsS 'https://{cluster}/webapi/auth/export?type=user' "
                   f">> {q}", file=sys.stderr)
@@ -338,8 +338,8 @@ def cmd_trust(a):
               "can use it too")
     else:
         print(f"  left {as_mod.default_path()} alone (hand-maintained)")
-    print("Check that fingerprint against the cluster operator out of band; "
-          "fetching it over TLS only proves you reached the host.")
+    print("Confirm that fingerprint with the cluster's operator; fetching it "
+          "over HTTPS only proves you reached the host.")
     return 0
 
 
