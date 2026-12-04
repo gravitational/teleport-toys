@@ -67,7 +67,7 @@ allowedsigners.sync()
 echo "   CA fingerprint: $(fingerprints "$STORE/$TELEPORT_CLUSTER.ca")"
 
 # user.signingkey points at this copy of the certificate. git-beamsig-keygen
-# takes it as the Beam's key, signs with the current certificate, and refreshes it.
+# takes it as the Beam's key and signs with the current certificate.
 OWNER_EMAIL="$(BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I - "$CFG/beam-cert.pub" <<'PY'
 import os, sys
 sys.path.insert(0, os.environ["BEAMSIG_HOME"])

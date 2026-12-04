@@ -111,9 +111,9 @@ The extension's options page has:
 ## Troubleshooting
 
 - **`Beam <beam-name> is not reachable`.** The beam's SSH didn't answer after 15 tries. Check that it's still running with `tsh beams ls`, then retry.
-- **`could not install the python3 venv package`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
+- **`could not install python3-venv with apt-get`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
 - **`Setup failed. Undo with: ./main.sh <beam-name> --uninstall`.** The lines above it say why. Run the printed command, fix the cause, and install again.
-- **`%G?` is `U`, or `beamsig` exits `3` with `UNTRUSTED TENANT`.** You have no CA for the commit's cluster. Pin it with `beamsig trust <cluster>`, as in step 3.
+- **`%G?` is `U`, or `beamsig` exits `3` with `UNTRUSTED TENANT`.** You have no CA for the commit's cluster. Pin it with `./bin/beamsig trust <cluster>`, as in step 3.
 - **`already pins other keys for <cluster>`.** The cluster serves a different CA now. Confirm the new fingerprint with its operator, delete the old pin at `~/.config/beamsig/trusted/<cluster>.ca`, and retry.
 - **The extension shows no panel.** Unsigned commits get none. In the DevTools console, a `[beamsig] anchored via` line means the extension ran. In Chrome, Edge and Brave, turn on the console's **Verbose** level to see it. If you hit GitHub's rate limit, add a token.
 
@@ -128,4 +128,4 @@ The extension's options page has:
 ## What's next?
 
 - Push a beam's commits to GitHub through Teleport, with no token in the beam: [GitHub](https://www.beams.run/docs/connectivity/github/).
-- Sign a file in the beam with `beamsig sign`, or several files in one attestation with `beamsig attest`. Check them on any machine with `beamsig verify` and `beamsig verify-attestation`. `./bin/beamsig --help` lists every command, and `./bin/beamsig <command> --help` its flags.
+- Sign a file in the beam with `~/.beamsig/bin/beamsig sign`, or several files in one attestation with `~/.beamsig/bin/beamsig attest`. Check them on any machine with `./bin/beamsig verify` and `./bin/beamsig verify-attestation`. `./bin/beamsig --help` lists every command, and `./bin/beamsig <command> --help` its flags.
