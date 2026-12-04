@@ -71,6 +71,12 @@ def test_verify_cluster_policy(capsys):
     assert "cluster mismatch" in err
 
 
+def test_a_claimed_time_past_year_9999_is_invalid(capsys):
+    rc, _, err = run(capsys, *verify_args("--claimed-time", "999999999999"))
+    assert rc == 2
+    assert "claimed time 999999999999 (out of range) is outside" in err
+
+
 def test_verify_attestation(capsys):
     rc, out, _ = run(capsys, "verify-attestation", fixture_path("attestation-bundle.json"),
                      "--subject-dir", fixture_path(""), "--ca", CA,

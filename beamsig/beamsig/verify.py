@@ -219,7 +219,10 @@ FOREVER = 0xFFFFFFFFFFFFFFFF   # an OpenSSH certificate that never expires
 def _iso(v):
     if v >= FOREVER:
         return "forever"
-    return datetime.datetime.fromtimestamp(v, datetime.timezone.utc).isoformat()
+    try:
+        return datetime.datetime.fromtimestamp(v, datetime.timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):    # past year 9999, or before year 1
+        return "out of range"
 
 
 @dataclass

@@ -212,6 +212,12 @@ def test_verify_commit(repo, tmp_path, capsys):
     assert "outside the certificate" in err
 
 
+def test_verify_commit_dated_past_year_9999_is_invalid(repo, tmp_path, capsys):
+    rc, _, err = verify_commit(capsys, tmp_path, repo.commit_at(999999999999))
+    assert rc == 2
+    assert "outside the certificate" in err
+
+
 def test_verify_commit_of_an_unknown_revision_is_invalid(repo, tmp_path, capsys):
     rc, _, err = verify_commit(capsys, tmp_path, "nosuchrev")
     assert rc == 2
