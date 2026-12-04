@@ -162,10 +162,8 @@
           `certificate claims cluster ${cluster} but is not signed by the CA ` +
           `${known.discovered ? "pinned on first use" : "configured"} for it ` +
           `(${known.fingerprint}). If the cluster rotated its CA, confirm the new ` +
-          "fingerprint out of band, then " +
-          (known.discovered
-            ? "forget the discovered CA in the extension options"
-            : "replace the CA you added in the extension options' CA box"),
+          "fingerprint out of band, then add the new CA to the CA box in the " +
+          "extension options. Keep the old one: it still verifies older commits",
         record,
       });
       const known = cas.find((c) => verify.normCluster(c.cluster) === cluster);

@@ -175,6 +175,37 @@ def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
     assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
+# Signed under seeded_key("rogue CA"), which stands in for a cluster's new CA here.
+NEW_CA_SIG = "sig-forged.sig"
+
+
+def test_a_rotated_pin_keeps_the_old_ca_next_to_the_new_one(capsys, monkeypatch, mint):
+    """trust refuses the new CA, and prints how to add it next to the old one."""
+    served = mint.ca_line("rogue CA", CLUSTER)
+    pin = store() / f"{CLUSTER}.ca"
+    shutil.copy(CA, pin)
+    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: served.encode())
+    rc, _, err = run(capsys, "trust", CLUSTER)
+    assert rc == 1
+    assert f"curl -fsS 'https://{CLUSTER}/webapi/auth/export?type=user' >> {pin}\n" in err
+    with open(pin, "a") as f:       # what that command does
+        f.write(served)
+    for sig in ("sig-from-cert.sig", NEW_CA_SIG):
+        assert run(capsys, *verify_args("--cluster", CLUSTER, sig=sig, ca=None))[0] == 0
+    rc, out, _ = run(capsys, "trust", CLUSTER)
+    assert rc == 0 and verify.fp(mint.pubkey_blob(mint.seeded_key("rogue CA"))) in out
+    assert pin.read_text() == open(CA).read() + served
+
+
+def test_a_rotated_cached_ca_keeps_verifying_older_signatures(capsys, mint):
+    """The new CA pinned next to the cached old one: both verify."""
+    os.makedirs(discover.cache_dir())
+    shutil.copy(CA, os.path.join(discover.cache_dir(), f"{CLUSTER}.ca"))
+    (store() / f"{CLUSTER}.ca").write_text(mint.ca_line("rogue CA", CLUSTER))
+    for sig in ("sig-from-cert.sig", NEW_CA_SIG):
+        assert run(capsys, *verify_args("--cluster", CLUSTER, sig=sig, ca=None))[0] == 0
+
+
 def test_missing_file_is_a_clean_error(capsys, tmp_path):
     rc, _, err = run(capsys, "verify", str(tmp_path / "nope"), "-s", fixture_path("sig-from-cert.sig"))
     assert rc == 1
