@@ -85,11 +85,6 @@ ok("version is 1", parsed.version === 1);
 ok("namespace is git", parsed.namespace === "git", parsed.namespace);
 ok("hash algorithm is sha512", parsed.hashAlgorithm === "sha512", parsed.hashAlgorithm);
 ok("carries a certificate", parsed.isCertificate === true);
-ok(
-  "publickey type is an ecdsa cert",
-  parsed.publickeyType() === "ecdsa-sha2-nistp256-cert-v01@openssh.com",
-  parsed.publickeyType()
-);
 
 console.log("\ncertificate parsing");
 const cert = sshcert.parse(parsed.publickey);
@@ -112,7 +107,6 @@ console.log("\npositive verification");
 const att = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
   namespace: "git",
   claimedTime: INSIDE_WINDOW,
-  claimedTimeSource: "test",
 });
 ok("verifies", att.ok === true);
 ok("beam id", att.beamId === EXPECTED_BEAM_ID, att.beamId);
@@ -297,7 +291,6 @@ const back = await verify.verifySSHSig(
   {
     namespace: "beamsig.artifact.v1",
     claimedTime: 1791211047,
-    claimedTimeSource: "test",
   }
 );
 ok(

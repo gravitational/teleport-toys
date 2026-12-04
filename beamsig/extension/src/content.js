@@ -150,7 +150,6 @@
       verify.verifySSHSig(record.signature, payloadBytes, list, {
         namespace: "git",
         claimedTime: ct ? ct.timestamp : undefined,
-        claimedTimeSource: "git committer date",
       });
 
     const classify = (e) => {

@@ -143,10 +143,7 @@
       sha: json.sha || sha,
       signature: v.signature || null,
       payload: v.payload || null,
-      githubVerified: !!v.verified,
       githubReason: v.reason || null,
-      committerLogin: (json.committer && json.committer.login) || null,
-      htmlUrl: json.html_url || null,
       fetchedAt: Date.now(),
     };
     // A hex-looking branch name passes SHA_RE and moves, even one that is a
@@ -183,13 +180,11 @@
   }
 
   ns.github = {
-    API,
     RateLimited,
     parseCommitUrl,
     getSettings,
     fetchCommitVerification,
     committerTime,
     looksLikeSSHSig,
-    SHA_RE,
   };
 })(typeof globalThis !== "undefined" ? globalThis : self);

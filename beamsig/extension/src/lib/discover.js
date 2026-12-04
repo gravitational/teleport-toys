@@ -103,7 +103,6 @@
     PIN_PREFIX,
     MAX_EXPORT_BYTES,
     allowed,
-    globToRegExp,
     exportUrl,
     parseExport,
   };
