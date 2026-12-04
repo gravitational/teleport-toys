@@ -27,13 +27,14 @@ def repo(tmp_path, mint, monkeypatch):
     env.update({
         "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
-        "BEAMSIG_CA": fixture_path("teleport-user-ca.txt"),
         "BEAMSIG_CONFIG_DIR": str(tmp_path / "config"), "BEAMSIG_OFFLINE": "1",
         # the hook is run with whatever python3 is first on PATH
         "PATH": os.path.dirname(sys.executable) + os.pathsep + env["PATH"],
     })
     r = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(r)], check=True, env=env)
+    (tmp_path / "config" / "trusted").mkdir(parents=True)
+    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / "trusted" / f"{CLUSTER}.ca")
 
     def git(*a, input=None, extra=None):
         return subprocess.run(["git", "-C", str(r), *a], input=input, capture_output=True,
@@ -78,14 +79,12 @@ def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
 
 
 @pytest.mark.parametrize("where", ["discovered", "trusted"])
-def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
-    """BEAMSIG_CA names another tenant's CA; ours for CLUSTER is in `where`,
-    and a rogue CA signs a cert claiming CLUSTER."""
-    (tmp_path / "config" / where).mkdir(parents=True)
-    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / where / f"{CLUSTER}.ca")
-    other = write_ca(tmp_path / "other.beams.run.ca", mint, "other CA")
+def test_false_cluster_claim(repo, tmp_path, where):
+    """Our CA for CLUSTER is in `where`, and a rogue CA signs a cert claiming CLUSTER."""
+    (tmp_path / "config" / where).mkdir(exist_ok=True)
+    os.replace(tmp_path / "config" / "trusted" / f"{CLUSTER}.ca", tmp_path / "config" / where / f"{CLUSTER}.ca")
     sha = repo.commit_at(INSIDE, ca="rogue CA")
-    out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": str(other)})
+    out = repo("log", "-1", "--show-signature", sha)
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
 
 
@@ -93,36 +92,32 @@ def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
 def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, monkeypatch, mint, claim):
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
     monkeypatch.setattr(mint, "CLUSTER", claim)
-    (tmp_path / "config" / "trusted").mkdir(parents=True)
     (tmp_path / "config" / "discovered").mkdir()
-    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / "trusted" / f"{CLUSTER}.ca")
     evil = write_ca(tmp_path / "config" / "discovered" / "evil.beams.run.ca", mint, "rogue CA")
     with open(tmp_path / "allowed_signers", "a") as f:
         f.write("* " + evil.read_text())
     sha = repo.commit_at(INSIDE, ca="rogue CA")
-    out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": ""}).stdout.decode()
+    out = repo("log", "-1", "--show-signature", sha).stdout.decode()
     assert "not signed by the pinned CA" in out and "beamsig trust" not in out, out
-    assert repo("log", "-1", "--format=%G?", sha, extra={"BEAMSIG_CA": ""}).stdout.decode().strip() == "B"
+    assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "B"
 
 
 def test_another_tenant_reusing_our_beam_id_gets_another_signer(repo, tmp_path, mint):
     """Tenant B's CA signs a cert with our beam id that claims our cluster."""
-    store = tmp_path / "config" / "trusted"
-    store.mkdir(parents=True)
-    shutil.copy(fixture_path("teleport-user-ca.txt"), store / f"{CLUSTER}.ca")
-    theirs = write_ca(store / "other.beams.run.ca", mint, "tenant B CA")
+    theirs = write_ca(tmp_path / "config" / "trusted" / "other.beams.run.ca", mint, "tenant B CA")
     with open(tmp_path / "allowed_signers", "a") as f:
         f.write("* " + theirs.read_text())
-    gs = [repo("log", "-1", "--format=%GS", repo.commit_at(INSIDE, ca=ca),
-               extra={"BEAMSIG_CA": ""}).stdout.decode().strip()
+    gs = [repo("log", "-1", "--format=%GS", repo.commit_at(INSIDE, ca=ca)).stdout.decode().strip()
           for ca in ("user CA", "tenant B CA")]
     assert gs == [f"beam-{BEAM_ID}@{CLUSTER}", f"beam-{BEAM_ID}@other.beams.run"]
 
 
 def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):
     """With no label on the CA, the only cluster name is the certificate's claim."""
-    ca = write_ca(tmp_path / "ca.pub", mint, "user CA")
-    out = repo("log", "-1", "--format=%G? %GS", repo.commit_at(INSIDE), extra={"BEAMSIG_CA": str(ca)})
+    trusted = tmp_path / "config" / "trusted"
+    (trusted / f"{CLUSTER}.ca").unlink()
+    write_ca(trusted / "ca.pub", mint, "user CA")
+    out = repo("log", "-1", "--format=%G? %GS", repo.commit_at(INSIDE))
     assert out.stdout.decode().strip() == f"G beam-{BEAM_ID}@?"
 
 

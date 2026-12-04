@@ -3,9 +3,6 @@
 
 Signing reads the current certificate every time, because a user.signingkey
 file goes stale once the beam's certificate is replaced.
-
-Environment:
-    BEAMSIG_CA          single-file CA override
 """
 import datetime
 import os
@@ -25,12 +22,6 @@ if os.path.exists(_venv) and not os.environ.get("_BEAMSIG_REEXEC"):
 
 REAL = shutil.which("ssh-keygen") or "/usr/bin/ssh-keygen"
 
-# Trust is per tenant: the pins in the trust store, so commits from beams in
-# other tenants verify once their CA is dropped in. BEAMSIG_CA remains as a
-# single-file override.
-CA_FILE = os.environ.get("BEAMSIG_CA", "")
-
-
 def store_pins():
     from beamsig import discover
     return discover.store_pins()
@@ -38,7 +29,7 @@ def store_pins():
 
 def trust_anchors():
     from beamsig import discover
-    return discover.trust_anchors([CA_FILE] if CA_FILE else None)
+    return discover.trust_anchors()
 
 
 def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
@@ -326,7 +317,7 @@ def _explain_unknown_tenant(sig, payload, argv):
         new = disc_mod.discover(
             e.cluster_claimed,
             offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
-            known=trust_anchors() + store_pins())   # a pin wins under BEAMSIG_CA too
+            known=trust_anchors() + store_pins())
     except disc_mod.PinConflict as why:
         print("FALSE CLUSTER CLAIM: the signature is intact, but the "
               "cluster it names has a different CA here.")
