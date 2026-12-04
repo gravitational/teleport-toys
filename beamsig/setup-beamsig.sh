@@ -44,8 +44,8 @@ for arg in "$@"; do
             for kd in "gpg.ssh.program=$DIR" "user.signingkey=$CFG" "gpg.ssh.allowedSignersFile=$CFG"; do
                 if [[ "$(git config --global "${kd%%=*}" || true)" == "${kd#*=}"/* ]]; then
                     echo "error: ~/.gitconfig still points at beamsig (${kd%%=*}), so $DIR and $CFG are kept." >&2
-                    echo "       Unset gpg.ssh.program, user.signingkey, gpg.ssh.allowedSignersFile and" >&2
-                    echo "       commit.gpgsign with git config --global --unset <key>, set user.name" >&2
+                    echo "       Unset gpg.format, gpg.ssh.program, user.signingkey, gpg.ssh.allowedSignersFile" >&2
+                    echo "       and commit.gpgsign with git config --global --unset <key>, set user.name" >&2
                     echo "       and user.email back, then uninstall again." >&2
                     exit 1
                 fi

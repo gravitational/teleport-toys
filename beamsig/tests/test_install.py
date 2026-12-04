@@ -1,5 +1,6 @@
 """~/.gitconfig handling and the installer's guard on what it deletes."""
 import os
+import re
 import subprocess
 import sys
 
@@ -228,6 +229,16 @@ def test_uninstall_without_a_record_keeps_the_tree_git_still_runs(home, install)
                     "--allow-empty", "-m", "m"], check=True)
     assert p.returncode == 1 and "gpg.ssh.program" in p.stderr
     assert (home / "lab" / "bin" / "git-beamsig-keygen").exists()
+
+
+def test_the_uninstall_guard_names_every_key_install_sets(home, install):
+    install()
+    os.remove(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "gitconfig-installed"))
+    p = install("--uninstall", check=False)
+    with open(os.path.join(ROOT, "bin", "install-global.sh")) as f:
+        keys = re.findall(r'^  "([\w.]+)=', f.read(), re.M)   # the SETTINGS lines
+    assert len(keys) == 7, keys
+    assert [k for k in keys if k not in p.stderr] == [], p.stderr
 
 
 @pytest.mark.parametrize("unset, key", [
