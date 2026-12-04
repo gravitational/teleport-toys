@@ -160,6 +160,12 @@ def test_missing_file_is_a_clean_error(capsys, tmp_path):
     assert "No such file" in err
 
 
+def test_ca_refuses_a_url(capsys):
+    rc, _, err = run(capsys, *verify_args(ca=f"https://{CLUSTER}/webapi/auth/export?type=user"))
+    assert rc == 2
+    assert "beamsig trust" in err
+
+
 def test_a_cached_ca_is_not_replaced(capsys, monkeypatch, mint):
     cache = discover.cache_dir()
     os.makedirs(cache)

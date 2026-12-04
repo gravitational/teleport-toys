@@ -305,6 +305,10 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
     for src in sources:
         if not src:
             continue
+        if "://" in src:
+            raise VerifyError(
+                f"--ca takes a file or a directory, not a URL ({src}); pin the "
+                "cluster's CA with `beamsig trust <cluster>` instead")
         if os.path.isdir(src):
             for name in sorted(os.listdir(src)):
                 path = os.path.join(src, name)
