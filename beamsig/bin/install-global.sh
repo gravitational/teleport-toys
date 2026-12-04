@@ -44,12 +44,13 @@ pin_cluster() { # pin_cluster <cluster>
   # Like `beamsig trust`, never replace a pin, and accept it only if it holds
   # every key the cluster serves. Older keys stay: they verify older signatures.
   old="$(fingerprints "$pin")" new="$(fingerprints "$pin.new")"
-  if [ -n "$old" ]; then
+  # A non-empty pin counts even when ssh-keygen reads no keys from it.
+  if [ -s "$pin" ]; then
     rm -f "$pin.new"
     if [ -n "$(comm -13 <(tr ' ' '\n' <<<"$old") <(tr ' ' '\n' <<<"$new"))" ]; then
       echo "   error: $pin already pins other keys for $c; refusing to replace them" >&2
-      echo "     pinned : $old" >&2
-      echo "     served : ${new:-(no keys)}" >&2
+      echo "     pinned : ${old:-(no keys ssh-keygen can read)}" >&2
+      echo "     served : $new" >&2
       echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \
         "then add it next to the pinned one, which still verifies older signatures:" >&2
       echo "     curl -fsS 'https://$c/webapi/auth/export?type=user' >> $pin" >&2

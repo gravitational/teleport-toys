@@ -1,4 +1,5 @@
 """~/.gitconfig handling and the installer's guard on what it deletes."""
+import base64
 import os
 import re
 import shutil
@@ -222,6 +223,14 @@ def test_a_failed_gitconfig_write_says_why(home, install):
     assert "could not lock config file" in p.stderr, p.stderr
 
 
+def write_pin(text):
+    pin = os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "trusted", f"{CLUSTER}.ca")
+    os.makedirs(os.path.dirname(pin), exist_ok=True)
+    with open(pin, "w") as f:
+        f.write(text)
+    return pin
+
+
 def test_installer_refuses_to_replace_a_pin(install, mint):
     """CLUSTER is pinned to another CA, and the cluster now serves the fixture CA."""
     other = mint.pubkey_blob(mint.seeded_key("other CA"))
@@ -233,6 +242,16 @@ def test_installer_refuses_to_replace_a_pin(install, mint):
     p = install(check=False)
     assert p.returncode != 0
     assert CA_FP in p.stderr and verify.fp(other) in p.stderr
+    assert open(pin).read() == before
+
+
+def test_installer_refuses_to_replace_a_pin_ssh_keygen_cannot_read(install, mint):
+    """beamsig reads a pin in allowed_signers form; ssh-keygen -lf, which setup uses, does not."""
+    b64 = base64.b64encode(mint.pubkey_blob(mint.seeded_key("other CA"))).decode()
+    pin = write_pin(f"beams cert-authority {mint.KEYTYPE} {b64} teleport-user-ca {CLUSTER}\n")
+    before = open(pin).read()
+    p = install(check=False)
+    assert p.returncode != 0 and "(no keys ssh-keygen can read)" in p.stderr, p.stderr
     assert open(pin).read() == before
 
 
