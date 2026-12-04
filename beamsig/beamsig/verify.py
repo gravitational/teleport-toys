@@ -16,8 +16,6 @@ import base64
 import datetime
 import os
 import re
-import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidSignature
@@ -55,14 +53,11 @@ class UnknownTenant(VerifyError):
     cluster -- see beamsig.discover.
     """
 
-    def __init__(self, message, cluster_claimed="", beam_id="", bot_name="",
-                 ca_fp="", signing_key_fp=""):
+    def __init__(self, message, cluster_claimed="", beam_id="", ca_fp=""):
         super().__init__(message)
         self.cluster_claimed = cluster_claimed
         self.beam_id = beam_id
-        self.bot_name = bot_name
         self.ca_fp = ca_fp
-        self.signing_key_fp = signing_key_fp
 
 
 @dataclass
@@ -296,7 +291,7 @@ def parse_anchors(text: str, source: str, label: str = "",
 
 
 def load_trust_anchors(sources, allow_empty: bool = False) -> list:
-    """Build a trust store from files, directories and/or export URLs.
+    """Build a trust store from files and/or directories.
 
     A directory is treated as a trust store: every file in it is a pin, and the
     filename (minus extension) is the cluster label, so dropping
@@ -309,15 +304,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
     for src in sources:
         if not src:
             continue
-        if src.startswith("http://"):
-            raise VerifyError(
-                f"refusing to fetch a trust anchor over plain HTTP: {src}; "
-                "use https://")
-        if src.startswith("https://"):
-            label = urllib.parse.urlsplit(src).hostname or ""
-            with urllib.request.urlopen(src, timeout=20) as r:
-                anchors += parse_anchors(r.read().decode(), src, label)
-        elif os.path.isdir(src):
+        if os.path.isdir(src):
             for name in sorted(os.listdir(src)):
                 path = os.path.join(src, name)
                 if not os.path.isfile(path):
@@ -349,9 +336,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                   claimed_time_source: str = "caller",
                   expect_beam_id: str = None,
                   expect_cluster: str = None) -> Attestation:
-    """`trust` is a list of TrustAnchor, or of raw CA blobs (no cluster binding)."""
-    anchors = [a if isinstance(a, TrustAnchor) else TrustAnchor(blob=a)
-               for a in trust]
+    """`trust` is a list of TrustAnchor."""
     import hashlib
 
     att = Attestation()
@@ -386,7 +371,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
     # ---- 3. the certificate must chain to a pinned Teleport user CA
     claimed = printable((cert.extensions.get(ROUTE_EXT, b"") or b"").decode("utf-8", "replace"))
     matched = None
-    for anchor in anchors:
+    for anchor in trust:
         # A CA fetched for one cluster vouches only for certificates naming
         # that cluster; only an operator pin may vouch across clusters.
         if anchor.discovered and norm_cluster(anchor.cluster) != norm_cluster(claimed):
@@ -414,23 +399,22 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             self_ok = False
         bot = printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
         m0 = BEAM_BOT_RE.match(bot or "")
-        trusted = [(a.cluster or "?", a.fingerprint) for a in anchors]
+        trusted = [(a.cluster or "?", a.fingerprint) for a in trust]
         if self_ok:
             raise UnknownTenant(
                 "the signature is intact, but its issuing Teleport user CA "
-                f"({cert.ca_fingerprint}) is not pinned. The certificate says "
+                f"({fp(cert.signature_key)}) is not pinned. The certificate says "
                 f"it came from cluster {claimed or '(unstated)'!r}. Pin that "
                 "cluster to verify it, e.g. `beamsig trust "
                 f"{claimed or '<cluster>'}`. Currently trusted: {trusted}",
                 cluster_claimed=claimed, beam_id=(m0.group(1) if m0 else ""),
-                bot_name=bot, ca_fp=cert.ca_fingerprint,
-                signing_key_fp=cert.key_fingerprint)
+                ca_fp=fp(cert.signature_key))
         raise VerifyError(
             "certificate is not signed by any trusted Teleport user CA "
-            f"(cert says CA={cert.ca_fingerprint}, trusted={trusted})")
+            f"(cert says CA={fp(cert.signature_key)}, trusted={trusted})")
     # The anchor that verified it, not merely the key the certificate names.
     att.ca_fp = matched.fingerprint
-    att.signing_key_fp = cert.key_fingerprint
+    att.signing_key_fp = fp(cert.pubkey_blob)
     att.cert_serial = cert.serial
 
     if cert.cert_type != CERT_TYPE_USER:
@@ -484,10 +468,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                          else "pinned" if matched.cluster else "unlabelled")
     if matched.discovered:
         att.warnings.append(
-            f"the CA for {att.cluster!r} was discovered over HTTPS, not pinned "
-            "by an operator. WebPKI authenticates that hostname, so the "
-            "cluster name is sound -- but deciding whether you accept that "
-            "cluster is your policy call; use --cluster to enforce one")
+            f"the CA for {att.cluster!r} was discovered over HTTPS, not pinned")
     if not matched.cluster:
         att.warnings.append(
             "the trust anchor carries no cluster label, so the cluster name "

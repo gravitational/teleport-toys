@@ -39,7 +39,7 @@ def _sign_blob(payload: bytes, namespace: str) -> bytes:
 
 def cmd_sign(a):
     data = sys.stdin.buffer.read() if a.file == "-" else open(a.file, "rb").read()
-    out = _sign_blob(data, a.namespace)
+    out = _sign_blob(data, "beamsig.artifact.v1")
     if a.out:
         with open(a.out, "wb") as f:
             f.write(out)
@@ -60,24 +60,19 @@ def _verify_with_discovery(a, fn):
     apart.
     """
     try:
-        anchors = disc_mod.trust_anchors(a.ca, a.trust_store)
+        anchors = disc_mod.trust_anchors(a.ca)
     except vmod.VerifyError as e:
         print(f"BEAMSIG VERIFY FAILED: {e}", file=sys.stderr)
         return 2
-    patterns = disc_mod.allow_patterns(getattr(a, "discover_allow", None))
-    offline = disc_mod.is_offline(getattr(a, "offline", False))
+    offline = disc_mod.is_offline(a.offline)
     try:
         return fn(anchors)
     except vmod.UnknownTenant as e:
-        # Fetch the CA for the cluster the certificate names. The request is
-        # verified HTTPS, so WebPKI authenticates that hostname; the cluster
-        # then forms part of the reported identity rather than being a trust
-        # decision made here. Pins are loaded first and are never replaced,
-        # store pins included when --ca replaced them as anchors.
+        # Fetch the CA of the cluster the certificate names, unless it is pinned.
         try:
-            new = disc_mod.discover(e.cluster_claimed, patterns=patterns,
+            new = disc_mod.discover(e.cluster_claimed,
                                     offline=offline, ca_fp=e.ca_fp,
-                                    known=anchors + disc_mod.store_pins(a.trust_store))
+                                    known=anchors)
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
@@ -86,9 +81,8 @@ def _verify_with_discovery(a, fn):
             print(f"  {refused}", file=sys.stderr)
             return 3
         print(f"NOTE: using the user CA for {e.cluster_claimed} discovered over "
-              f"HTTPS ({', '.join(x.fingerprint for x in new)}) and cached. "
-              "The cluster name is authenticated by TLS; whether you accept "
-              "that cluster is policy -- see --cluster.", file=sys.stderr)
+              f"HTTPS ({', '.join(x.fingerprint for x in new)}) and cached.",
+              file=sys.stderr)
         try:
             return fn(anchors + new)
         except vmod.VerifyError as e2:
@@ -99,11 +93,12 @@ def _verify_with_discovery(a, fn):
         return 2
 
 
-def _emit(att, as_json):
+def _emit(att, as_json, **extra):
     if as_json:
-        d = dataclasses.asdict(att)
-        print(json.dumps(d, indent=2, sort_keys=True))
+        print(json.dumps({**dataclasses.asdict(att), **extra}, indent=2, sort_keys=True))
     else:
+        for k, v in extra.items():
+            print(f"{k:21s}: {vmod.printable(v)}")
         print(vmod.render(att))
 
 
@@ -125,15 +120,23 @@ def cmd_verify(a):
 
 def cmd_verify_commit(a):
     repo = a.repo
-    rev = subprocess.check_output(
-        ["git", "-C", repo, "rev-parse", a.commit]).decode().strip()
-    obj = gitobj.raw_object(rev, repo, "commit")
+    try:
+        rev = subprocess.check_output(
+            ["git", "-C", repo, "rev-parse", a.commit]).decode().strip()
+        obj = gitobj.raw_object(rev, repo)
+    except subprocess.CalledProcessError:
+        print(f"BEAMSIG VERIFY FAILED: cannot read commit {a.commit!r}", file=sys.stderr)
+        return 2
     payload, sig = gitobj.split_signature(obj)
     if not sig:
         print(f"BEAMSIG VERIFY FAILED: commit {rev} is not signed", file=sys.stderr)
         return 2
     meta = gitobj.commit_metadata(obj)
-    ctime = meta.get("committer", {}).get("timestamp")
+    try:
+        ctime = gitobj.timestamp(obj)
+    except ValueError as e:
+        print(f"BEAMSIG VERIFY FAILED: commit {rev}: {e}", file=sys.stderr)
+        return 2
 
     def run(anchors):
         att = vmod.verify_sshsig(
@@ -141,23 +144,10 @@ def cmd_verify_commit(a):
             claimed_time=ctime, claimed_time_source="git committer date",
             expect_beam_id=a.beam_id,
             expect_cluster=a.cluster)
-        _emit_commit(a, att, rev, meta)
+        _emit(att, a.json, commit=rev, **meta)
         return 0
 
     return _verify_with_discovery(a, run)
-
-
-def _emit_commit(a, att, rev, meta):
-    if a.json:
-        d = dataclasses.asdict(att)
-        d["commit"] = rev
-        d["committer"] = meta.get("committer", {}).get("identity")
-        d["author"] = meta.get("author", {}).get("identity")
-        print(json.dumps(d, indent=2, sort_keys=True))
-    else:
-        print(f"commit               : {rev}")
-        print(f"committer            : {meta.get('committer', {}).get('identity')}")
-        print(vmod.render(att))
 
 
 def cmd_attest(a):
@@ -271,7 +261,7 @@ def cmd_inspect(a):
 
 
 def cmd_trust(a):
-    store = a.store or disc_mod.default_store()
+    store = disc_mod.default_store()
     if a.list or not a.cluster:
         for label, d in (("pinned", store), ("discovered", disc_mod.cache_dir())):
             print(f"{label}: {d}")
@@ -342,20 +332,10 @@ def main(argv=None):
     def add_verify_opts(q):
         q.add_argument("--ca", action="append", metavar="SRC",
                        help="trust anchor: a file, a directory of "
-                            "<cluster>.ca pins, an export URL, or "
-                            "cluster=path. Repeatable; defaults to "
+                            "<cluster>.ca pins, or cluster=path. "
+                            "Repeatable; defaults to "
                             f"{disc_mod.default_store()}")
         q.add_argument("--cluster", help="require this exact Teleport cluster")
-        q.add_argument("--trust-store",
-                       help="directory of operator pins (default "
-                            f"{disc_mod.default_store()}); with --ca, used only "
-                            "to refuse discovery for a pinned cluster")
-        q.add_argument("--discover-allow", action="append", metavar="GLOB",
-                       help="restrict CA discovery to clusters matching GLOB, "
-                            "e.g. '*.example.com', or '*' for any. Repeatable. "
-                            "Defaults to "
-                            f"{', '.join(disc_mod.DEFAULT_ALLOW)}; the cluster "
-                            "is reported either way.")
         q.add_argument("--offline", action="store_true",
                        help="never fetch a CA; only use local pins and cache")
         q.add_argument("--beam-id", help="require this exact beam id")
@@ -363,7 +343,6 @@ def main(argv=None):
 
     s = sub.add_parser("sign", help="sign a file as this beam")
     s.add_argument("file")
-    s.add_argument("-n", "--namespace", default="beamsig.artifact.v1")
     s.add_argument("-o", "--out")
     s.set_defaults(fn=cmd_sign)
 
@@ -398,7 +377,6 @@ def main(argv=None):
     s = sub.add_parser("trust", help="pin another tenant's CA, or list pins")
     s.add_argument("cluster", nargs="?",
                    help="cluster to fetch and pin, e.g. other.teleport.sh")
-    s.add_argument("--store", help=f"trust store dir (default {disc_mod.default_store()})")
     s.add_argument("--list", action="store_true")
     s.set_defaults(fn=cmd_trust)
 

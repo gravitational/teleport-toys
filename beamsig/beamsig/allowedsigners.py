@@ -1,24 +1,7 @@
-"""Keep an OpenSSH `allowed_signers` file in step with the trust store.
+"""Keep the allowed_signers file in step with the trust store.
 
-Why this exists. `beamsig verify` reads the trust store directly, so it picks
-up a newly discovered CA immediately. `git log` does not: git shells out to
-stock `ssh-keygen -Y find-principals` against `gpg.ssh.allowedSignersFile`,
-which is a flat file that knows nothing about our store. So a commit from
-another Beams tenant verified under `beamsig verify-commit` while `git log`
-still reported `%G?` = `U`, and a re-run never fixed it because nothing
-updated that file. Seen with a commit from a second tenant.
-
-So whenever a CA is pinned or discovered, regenerate the file from the store.
-
-Regenerate rather than append: it is idempotent, cannot accumulate duplicates,
-and drops anchors that have been removed.
-
-Note what `allowed_signers` cannot express: there is no field for the cluster a
-`cert-authority` line belongs to. With several tenants listed, stock
-`ssh-keygen` cannot tell them apart -- any trusted tenant's beam verifies as
-any other's. `beamsig verify` does distinguish them, because it keys trust by
-cluster. That asymmetry is unavoidable here and is why the cluster name is
-written into the comment field, where a human can at least see it.
+git log checks signatures against that file with stock ssh-keygen, not
+against the store, so a CA missing from it leaves git reporting %G?=U.
 """
 import os
 
