@@ -76,6 +76,18 @@ def test_a_failed_write_loses_no_earlier_value(home):
     assert cfg("user.name") == "Real Person"
 
 
+def test_a_write_that_never_landed_is_restored_not_kept(home):
+    """git could not lock ~/.gitconfig, so user.name still holds the user's value."""
+    cfg("user.name", "Real Person")
+    rec = str(home / "record.json")
+    (home / ".gitconfig.lock").touch()
+    with pytest.raises(subprocess.CalledProcessError):
+        gitconfig.apply(rec, {"user.name": "beam-x"})
+    (home / ".gitconfig.lock").unlink()
+    assert gitconfig.restore(rec) == (["user.name"], [], [])
+    assert cfg("user.name") == "Real Person"
+
+
 @pytest.fixture
 def install(home, tsh_home):
     """Run bin/install-global.sh in a beamsig tree whose venv is this

@@ -5,8 +5,8 @@
 
 `apply` remembers every key's previous value(s) in <record> (JSON) before
 changing it. `restore` puts those back, but only for keys that still hold the
-value beamsig set: anything the user changed since is theirs, and is left
-alone.
+value beamsig set, or still hold the previous one because the write failed:
+anything the user changed since is theirs, and is left alone.
 Standard library only, so it runs without the virtualenv.
 """
 import json
@@ -69,11 +69,13 @@ def restore(path: str):
     record = load(path)
     restored, removed, kept = [], [], []
     for key, entry in sorted(record.items()):
-        if get_all(key) != [entry["ours"]]:
+        current, prev = get_all(key), entry.get("prev") or []
+        if current not in (prev, [entry["ours"]]):
             kept.append(key)
             continue
-        _set_all(key, entry.get("prev") or [])
-        (restored if entry.get("prev") else removed).append(key)
+        if current != prev:               # equal if the write failed: apply records first
+            _set_all(key, prev)
+        (restored if prev else removed).append(key)
     try:
         os.remove(path)
     except FileNotFoundError:
