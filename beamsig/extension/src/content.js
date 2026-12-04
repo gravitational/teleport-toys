@@ -27,16 +27,12 @@
   let casPromise = null;
 
   async function storedDiscoveredPins() {
-    try {
-      const all = await chrome.storage.local.get(null);
-      return Object.entries(all)
-        .filter(([k]) => k.startsWith(ns.discover.PIN_PREFIX))
-        .flatMap(([k, v]) =>
-          ns.discover.parseExport(v.text, k.slice(ns.discover.PIN_PREFIX.length))
-        );
-    } catch (e) {
-      return []; // no storage: nothing was ever pinned
-    }
+    const all = await chrome.storage.local.get(null);
+    return Object.entries(all)
+      .filter(([k]) => k.startsWith(ns.discover.PIN_PREFIX))
+      .flatMap(([k, v]) =>
+        ns.discover.parseExport(v.text, k.slice(ns.discover.PIN_PREFIX.length))
+      );
   }
 
   function loadCAs(settings) {
@@ -63,15 +59,11 @@
 
   function askBackground(cluster) {
     return new Promise((resolve, reject) => {
-      try {
-        chrome.runtime.sendMessage({ type: "beamsig:fetch-ca", cluster }, (res) => {
-          if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
-          if (!res || !res.ok) return reject(new Error((res && res.error) || "no answer"));
-          resolve(res.text);
-        });
-      } catch (e) {
-        reject(e); // e.g. no extension context
-      }
+      chrome.runtime.sendMessage({ type: "beamsig:fetch-ca", cluster }, (res) => {
+        if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+        if (!res || !res.ok) return reject(new Error((res && res.error) || "no answer"));
+        resolve(res.text);
+      });
     });
   }
 
@@ -89,10 +81,7 @@
     if (!discovering.has(cluster)) {
       const key = ns.discover.PIN_PREFIX + cluster;
       const p = (async () => {
-        let existing = null;
-        try {
-          existing = (await chrome.storage.local.get(key))[key];
-        } catch (e) { /* no storage: nothing is pinned */ }
+        const existing = (await chrome.storage.local.get(key))[key];
         if (existing) {
           // Pinned by another tab after this one loaded its CAs. Use that pin
           // (never fetch over it), and reload the known set to include it.
