@@ -207,7 +207,8 @@ def cert_owner(cert) -> str:
     """The human a beam certificate acts for, without verifying anything."""
     raw = cert.extensions.get(DELEGATION_CHAIN_EXT)
     if raw:
-        users = [x["name"] for x in parse_delegation(raw) if x["kind"] == "user"]
+        users = [x["name"] for x in parse_delegation(raw)
+                 if x["kind"] == "user" and x["name"]]
         return users[0] if users else ""
     return ""
 
@@ -444,9 +445,8 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             chain = parse_delegation(chain_raw)
         except ValueError as e:
             raise VerifyError(f"malformed {DELEGATION_CHAIN_EXT} extension: {e}")
-        users = [x["name"] for x in chain if x["kind"] == "user" and x["name"]]
+        att.owner = cert_owner(cert)
         beams = [x for x in chain if x["kind"] == "beam"]
-        att.owner = users[0] if users else ""
         if beams:
             att.beam_alias = beams[-1].get("alias", "")
     att.principals = [printable(x) for x in cert.valid_principals]

@@ -207,6 +207,8 @@ class TestCurrentBeams:
     def test_cert_owner(self):
         cert = sshcert.parse(sshsig.parse(SIG).publickey)
         assert verify.cert_owner(cert) == "owner@example.com"
+        no_chain = sshcert.parse(sshsig.parse(fixture("sig-user-cert.sig")).publickey)
+        assert verify.cert_owner(no_chain) == ""
 
     @pytest.mark.parametrize("value", [b"!!!", b"CgQKAgo"])
     def test_malformed_delegation(self, value):
