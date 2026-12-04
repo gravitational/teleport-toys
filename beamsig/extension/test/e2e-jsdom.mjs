@@ -192,8 +192,8 @@ ok("unreachable cluster => info panel, says discovery failed", T(p).includes("No
 ok("...and nothing is pinned", !Object.keys(p.store).some((k) => k.startsWith("pin:")));
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => OTHER_CA.replace("other", "example"), store: { ...ALLOW } });
 ok("cluster serves a different CA => FAILED (false claim)", T(p).includes("did NOT verify") && T(p).includes("claims cluster"), T(p));
-p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: ["*.example.com"] } });
-ok("cluster outside the allowlist is never contacted", p.asked.length === 0 && T(p).includes("not covered by the discovery allowlist"), `${p.asked}`);
+p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: ["*.corp.example"] } });
+ok("a custom allowlist from an older build means the default list", p.asked.join() === "example.beams.run" && T(p).includes("Signed by beam"), `${p.asked} ${T(p).slice(0, 80)}`);
 p = await page(GOODURL, HEADER);
 ok("a matching user-added CA is preferred: no discovery", p.asked.length === 0 && !T(p).includes("discovered"));
 

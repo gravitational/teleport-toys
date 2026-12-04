@@ -13,9 +13,10 @@
   const DEFAULT_ALLOW = ["*.beams.run", "*.beams.sh"];
 
   // The allowlist in force. `stored` is what the options page saved: [] when
-  // discovery is off, or null/undefined for the default.
+  // discovery is off. Anything else, including a custom list an older build
+  // saved, is the default.
   function effectiveAllow(stored) {
-    return stored == null ? DEFAULT_ALLOW : stored;
+    return Array.isArray(stored) && !stored.length ? [] : DEFAULT_ALLOW;
   }
   const PIN_PREFIX = "pin:";
   const MAX_EXPORT_BYTES = 20000;

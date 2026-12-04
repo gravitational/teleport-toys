@@ -338,13 +338,14 @@ console.log("\ndiscover: which clusters may be asked for a CA");
   no("brisk-otter.beams.run", [""]);
   no("brisk-otter.beams.run", ["example.com"]);
   no("brisk-otter.beams.run", ["*.corp.example"]);
-  // Staging tenants are in the default, and only there.
+  // Only [] turns discovery off; any other stored value, including a custom
+  // list an older build saved, is the default, staging tenants included.
   const E = discover.effectiveAllow;
   yes("brisk-otter.beams.sh", E(null));
   yes("brisk-otter.beams.sh", E(undefined));
   yes("brisk-otter.beams.run", E(null));
-  no("brisk-otter.beams.sh", E(["*.beams.run"]));
-  no("brisk-otter.beams.sh", E(["*.corp.example"]));
+  yes("brisk-otter.beams.sh", E(["*.beams.run"]));
+  yes("brisk-otter.beams.run", E(["*.corp.example"]));
   no("brisk-otter.beams.sh", E([]));
   no("evilbeams.sh", E(null));
 
