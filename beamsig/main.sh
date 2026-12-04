@@ -29,6 +29,7 @@ EOF
 beam=''
 setup_args=()
 uninstall=false
+commit='git commit'
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -36,7 +37,7 @@ while [[ $# -gt 0 ]]; do
             usage
             exit 0
             ;;
-        --no-autosign) setup_args+=("$1") ;;
+        --no-autosign) setup_args+=("$1"); commit='git commit -S' ;;
         --uninstall) uninstall=true ;;
         -*)
             printf 'Unknown option: %s\n' "$1" >&2
@@ -129,5 +130,5 @@ tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"
 }
 
 printf '\nbeamsig is ready. Connect with: tsh beams ssh %s\n' "$beam"
-printf 'Then: git commit, and git log will show the Beam that signed.\n'
+printf 'Then: %s, and git log will show the Beam that signed.\n' "$commit"
 printf 'Remove it with: %s %s --uninstall\n' "$0" "$beam"

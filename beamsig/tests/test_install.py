@@ -1,6 +1,7 @@
 """~/.gitconfig handling and the installer's guard on what it deletes."""
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -279,6 +280,21 @@ def test_undo_works_when_setup_stopped_before_unpacking(home):
                        capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     assert not (home / "setup-beamsig.sh").exists() and not (home / "beamsig.tar.gz").exists()
+
+
+@pytest.mark.parametrize("args, hint", [([], "Then: git commit, and"),
+                                        (["--no-autosign"], "Then: git commit -S, and")])
+def test_the_closing_hint_says_how_to_sign(home, args, hint):
+    clone = home / "clone"                        # main.sh packs only from a git clone
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    shutil.copy(os.path.join(ROOT, "main.sh"), clone)
+    (home / "bin").mkdir()
+    (home / "bin" / "tsh").write_text("#!/bin/sh\n")   # every exec and scp succeeds
+    (home / "bin" / "tsh").chmod(0o755)
+    p = subprocess.run(["bash", str(clone / "main.sh"), "beam", *args],
+                       env={**os.environ, "PATH": f"{home / 'bin'}:{os.environ['PATH']}"},
+                       capture_output=True, text=True)
+    assert p.returncode == 0 and hint in p.stdout, p.stdout + p.stderr
 
 
 @pytest.mark.parametrize("files", [
