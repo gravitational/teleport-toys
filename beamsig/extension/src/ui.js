@@ -1,12 +1,11 @@
 // Rendering. The hard requirements:
 //
-//   1. The signer is NOT the person. The owner is a human the beam acts for
-//      (the Key ID on earlier Beams, the delegation chain on current ones).
-//      Never render the owner or the committer email as "signed by".
-//   2. On earlier Beams the alias is in no certificate, so we cannot show one
-//      at all — only the UUID is attested. We say so rather than leaving a
-//      blank the reader fills in with a guess. Current Beams sign the alias
-//      into the delegation chain, and then it is attested.
+//   1. The signer is NOT the person. The owner is a human the beam acts for,
+//      named in the delegation chain. Never render the owner or the committer
+//      email as "signed by".
+//   2. The alias is attested only when the certificate's delegation chain
+//      carries it. Without it we say so, rather than leaving a blank the
+//      reader fills in with a guess.
 //   3. The timestamp is weaker than it looks. Show the certificate window as a
 //      range the signer chose, never a precise "signed at".
 //
@@ -110,9 +109,6 @@
     if (att.beamAlias) {
       a.appendChild(row("beam alias", att.beamAlias, "from the signed delegation chain", "attested"));
     }
-    if (att.delegationSessionId) {
-      a.appendChild(row("delegation session", att.delegationSessionId, "", "attested"));
-    }
     a.appendChild(
       row(
         "cluster",
@@ -133,17 +129,19 @@
     if (att.loginIp) a.appendChild(row("login ip", att.loginIp, "", "attested"));
     box.appendChild(a);
 
-    // -- the owner, carefully labelled
-    const o = section("On behalf of");
-    const ownerRow = row(
-      "owner",
-      att.owner,
-      "the beam acts for them — NOT the signer, and did not review this",
-      "attested"
-    );
-    ownerRow.classList.add("beamsig-owner");
-    o.appendChild(ownerRow);
-    box.appendChild(o);
+    // -- the owner, carefully labelled; a certificate without a chain names none
+    if (att.owner) {
+      const o = section("On behalf of");
+      const ownerRow = row(
+        "owner",
+        att.owner,
+        "the beam acts for them — NOT the signer, and did not review this",
+        "attested"
+      );
+      ownerRow.classList.add("beamsig-owner");
+      o.appendChild(ownerRow);
+      box.appendChild(o);
+    }
 
     // -- time, as a range
     const t = section("Time");

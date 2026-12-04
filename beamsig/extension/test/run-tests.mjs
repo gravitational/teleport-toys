@@ -90,16 +90,11 @@ ok(
   att.botInstanceId === "7d2a9c41-0e8b-4f63-b5d7-2a1c6e9f3b80",
   att.botInstanceId
 );
-ok(
-  "delegation session id",
-  att.delegationSessionId === "5e8b3f2d-9c47-4a1e-8d06-b3f7a2c9e514",
-  att.delegationSessionId
-);
 ok("cluster", att.cluster === "example.beams.run", att.cluster);
 ok("owner is the impersonated human", att.owner === "owner@example.com", att.owner);
 ok(
   "roles",
-  att.roles.join(",") === "editor,access,auditor,beam-user",
+  att.roles.join(",") === `beam,editor,access,auditor,beam-user,bot-beam-${EXPECTED_BEAM_ID}`,
   att.roles.join(",")
 );
 ok("login ip", att.loginIp === "203.0.113.17", att.loginIp);
@@ -189,6 +184,7 @@ await expectFail(
 for (const [name, sig, want] of [
   ["an ordinary user certificate is not a beam", "sig-user-cert.sig", "not a beam identity"],
   ["a Machine ID bot that is not a beam", "sig-other-bot.sig", "not of the form beam-"],
+  ["a host certificate from the user CA is not a beam", "sig-host-cert.sig", "not a user certificate"],
 ]) {
   await expectFail(
     name,
@@ -199,33 +195,23 @@ for (const [name, sig, want] of [
 
 console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
 {
-  const DELEGATED = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34";
-  const d = await verify.verifySSHSig(text("sig-delegated.sig"), bytes("msg.txt"), cas, {
-    namespace: "git",
-    claimedTime: 1796058000,
-  });
-  ok("verifies", d.ok && d.beamId === DELEGATED, d.beamId);
-  ok("alias comes from the signed chain", d.beamAlias === "brisk-otter", d.beamAlias);
-  ok("owner comes from the chain, not the Key ID", d.owner === "owner@example.com", d.owner);
-  ok("Key ID is the bot", d.keyId === `bot-beam-${DELEGATED}`, d.keyId);
+  ok("alias comes from the signed chain", att.beamAlias === "copper-kite", att.beamAlias);
+  ok("Key ID is the bot", att.keyId === `bot-beam-${EXPECTED_BEAM_ID}`, att.keyId);
   ok(
     "chain is cluster -> owner -> beam",
-    verify.chainLines(d).join(" | ") ===
-      "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (brisk-otter)",
-    verify.chainLines(d).join(" | ")
-  );
-  ok("chain came from the delegation extension", d.delegationSource === "delegation@goteleport.com");
-  ok("no delegation session on current Beams", d.delegationSessionId === "");
-  ok("no warnings, though the certificate lacks disallow-reissue", d.warnings.length === 0, JSON.stringify(d.warnings));
-  ok("earlier Beams have no attested alias", att.beamAlias === "");
-  ok(
-    "earlier Beams: chain from the Key ID",
-    att.delegationSource === "key id" &&
-      verify.chainLines(att).join(" | ") ===
-        `cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (${EXPECTED_BEAM_ID})`,
+    verify.chainLines(att).join(" | ") ===
+      "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (copper-kite)",
     verify.chainLines(att).join(" | ")
   );
-  ok("earlier Beams: owner is the Key ID", att.owner === att.keyId);
+  const n = await verify.verifySSHSig(text("sig-no-chain.sig"), bytes("msg.txt"), cas, {
+    namespace: "git",
+    claimedTime: INSIDE_WINDOW,
+  });
+  ok(
+    "without a chain there is no owner, even when the Key ID looks like one",
+    n.ok && n.owner === "" && n.beamAlias === "" && n.keyId === "owner@example.com",
+    JSON.stringify([n.owner, n.beamAlias, n.keyId])
+  );
   {
     // Python accepts a padded value too; so must the port.
     const padded = verify.parseDelegation(wire.TE.encode("CgUKAwoBYQ=="));
@@ -242,28 +228,6 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
   }
   ok("a truncated chain is refused", bad);
 }
-
-console.log("\nknown break: backdating");
-// Note the namespace: this fixture is an artifact signature, not a commit, so
-// it carries beamsig.artifact.v1. Namespaces are per-use and enforced above.
-const back = await verify.verifySSHSig(
-  text("backdated.sig"),
-  bytes("backdated.txt"),
-  cas,
-  {
-    namespace: "beamsig.artifact.v1",
-    claimedTime: 1791211047,
-  }
-);
-ok(
-  "a deliberately backdated signature still verifies — this is expected",
-  back.ok === true && back.beamId === EXPECTED_BEAM_ID
-);
-console.log(
-  `       attested window ${verify.iso(back.validAfter)} .. ${verify.iso(
-    back.validBefore
-  )} (chosen by the signer)`
-);
 
 console.log("\nmissing claimed time downgrades to a warning, not a pass");
 const noTime = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {

@@ -1,6 +1,8 @@
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
-from beamsig import sshcert, sshsig, verify
+from beamsig import sshcert, sshcrypto, sshsig, verify
+from beamsig.wire import Writer
 from conftest import BEAM_ID, CA_FP, CLUSTER, INSIDE, fixture, fixture_path
 
 SIG = fixture("sig-from-cert.sig")
@@ -20,7 +22,7 @@ def test_signature_embeds_a_beam_certificate():
     assert s.hash_algorithm == "sha512"
     assert s.is_certificate
     cert = sshcert.parse(s.publickey)
-    assert cert.key_id == "owner@example.com"
+    assert cert.key_id == f"bot-beam-{BEAM_ID}"
     assert cert.extensions["bot-name@goteleport.com"] == f"beam-{BEAM_ID}".encode()
     assert cert.extensions["teleport-route-to-cluster"] == CLUSTER.encode()
     assert cert.valid_principals == ["root", "beams", "-teleport-internal-join"]
@@ -37,7 +39,7 @@ def test_verifies(anchors):
     assert att.beam_id == BEAM_ID
     assert att.bot_instance_id == "7d2a9c41-0e8b-4f63-b5d7-2a1c6e9f3b80"
     assert att.owner == "owner@example.com"
-    assert att.roles == ["editor", "access", "auditor", "beam-user"]
+    assert att.roles == ["beam", "editor", "access", "auditor", "beam-user", f"bot-beam-{BEAM_ID}"]
     assert att.cluster == CLUSTER
     assert att.cluster_trust == "pinned"
     assert att.ca_fp == CA_FP
@@ -123,13 +125,6 @@ def test_discovered_anchor_is_reported_as_discovered(anchors):
     assert any("discovered over HTTPS" in w for w in att.warnings)
 
 
-def test_backdated_signature_still_verifies(anchors):
-    # The known break: the signer picks the certificate, so the window too.
-    att = check(anchors, sig=fixture("backdated.sig"), msg=fixture("backdated.txt"),
-                namespace="beamsig.artifact.v1", claimed_time=1791211047)
-    assert att.ok
-
-
 def test_malformed_signature(anchors):
     with pytest.raises(verify.VerifyError, match="malformed SSHSIG"):
         check(anchors, sig=b"not a signature")
@@ -144,9 +139,6 @@ def test_malformed_embedded_certificate(anchors):
 
 
 def test_sha1_rsa_is_refused():
-    from beamsig import sshcrypto
-    from beamsig.wire import Writer
-    from cryptography.hazmat.primitives.asymmetric import rsa
     n = rsa.generate_private_key(65537, 2048).public_key().public_numbers()
     blob = Writer().string("ssh-rsa").mpint(n.e).mpint(n.n).bytes()
     sig = Writer().string("ssh-rsa").string(b"\0" * 256).bytes()
@@ -179,59 +171,43 @@ class TestTrustAnchors:
 class TestCurrentBeams:
     """Current Beams: beam-id@, a delegation@ chain, and a bot Key ID."""
 
-    BEAM = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34"
-    WHEN = 1796058000
-
-    def sig(self, mint, **kw):
-        key = mint.seeded_key("delegated beam key")
-        cert = mint.delegated_certificate(mint.seeded_key("user CA"), key, **kw)
-        return mint.sshsig_over(key, cert, MSG, "git")
-
     def test_fixture(self, anchors):
-        att = check(anchors, sig=fixture("sig-delegated.sig"), claimed_time=self.WHEN)
-        assert att.beam_id == self.BEAM
-        assert att.beam_alias == "brisk-otter"
-        assert att.owner == "owner@example.com"
-        assert att.key_id == f"bot-beam-{self.BEAM}"
+        att = check(anchors)
+        assert att.beam_alias == "copper-kite"
+        assert att.key_id == f"bot-beam-{BEAM_ID}"
         assert att.delegation_chain == [
             {"kind": "cluster", "name": CLUSTER},
             {"kind": "user", "name": "owner@example.com"},
-            {"kind": "beam", "name": "brisk-otter", "beam_id": self.BEAM}]
-        assert att.delegation_source == "delegation@goteleport.com"
+            {"kind": "beam", "name": "copper-kite", "beam_id": BEAM_ID}]
         assert verify.chain_lines(att) == [
             f"cluster ({CLUSTER})",
             "└── user (owner@example.com)",
-            "    └── beam (brisk-otter)"]
-        assert att.delegation_session_id == ""
-        # Current Beams' certificates lack disallow-reissue; that is not
-        # worth a warning on every signature.
-        assert att.warnings == []
-
-    def test_earlier_beams_have_no_attested_alias(self, anchors):
-        att = check(anchors)
-        assert att.beam_alias == ""
-        assert att.delegation_source == "key id"
-        assert verify.chain_lines(att) == [
-            f"cluster ({CLUSTER})", "└── user (owner@example.com)", f"    └── beam ({BEAM_ID})"]
-        assert att.owner == att.key_id == "owner@example.com"
+            "    └── beam (copper-kite)"]
 
     def test_beam_id_extension_must_agree(self, anchors, mint):
+        key = mint.seeded_key("beam key")
+        cert = mint.beam_certificate(mint.seeded_key("user CA"), key,
+                                     beam_id_ext="00000000-0000-0000-0000-000000000000")
         with pytest.raises(verify.VerifyError, match="more than one beam"):
-            check(anchors, sig=self.sig(mint, beam_id_ext="00000000-0000-0000-0000-000000000000"),
-                  claimed_time=self.WHEN)
+            check(anchors, sig=mint.sshsig_over(key, cert, MSG, "git"))
 
     def test_render_shows_the_attested_alias(self, anchors):
-        text = verify.render(check(anchors, sig=fixture("sig-delegated.sig"),
-                                   claimed_time=self.WHEN))
-        assert "beam alias           : brisk-otter   (in the certificate)" in text
-        assert f"cert Key ID          : bot-beam-{self.BEAM}" in text
+        text = verify.render(check(anchors))
+        assert "beam alias           : copper-kite   (in the certificate)" in text
+        assert f"cert Key ID          : bot-beam-{BEAM_ID}" in text
 
-    def test_cert_owner(self, mint):
-        from beamsig import sshcert
-        old = sshcert.parse(sshsig.parse(SIG).publickey)
-        new = sshcert.parse(sshsig.parse(fixture("sig-delegated.sig")).publickey)
-        assert verify.cert_owner(old) == "owner@example.com"
-        assert verify.cert_owner(new) == "owner@example.com"
+    def test_cert_owner(self):
+        cert = sshcert.parse(sshsig.parse(SIG).publickey)
+        assert verify.cert_owner(cert) == "owner@example.com"
+        no_chain = sshcert.parse(sshsig.parse(fixture("sig-user-cert.sig")).publickey)
+        assert verify.cert_owner(no_chain) == ""
+
+    def test_without_a_chain_there_is_no_owner(self, anchors):
+        """Even when the Key ID looks like one."""
+        att = check(anchors, sig=fixture("sig-no-chain.sig"))
+        assert (att.owner, att.beam_alias, att.key_id) == ("", "", "owner@example.com")
+        assert verify.chain_lines(att) == [f"cluster ({CLUSTER})"]
+        assert "the human the beam acts for" not in verify.render(att)
 
     @pytest.mark.parametrize("value", [b"!!!", b"CgQKAgo"])
     def test_malformed_delegation(self, value):
@@ -240,16 +216,17 @@ class TestCurrentBeams:
 
     def test_delegation_round_trip(self, mint):
         chain = verify.parse_delegation(
-            mint.delegation_chain("a@b.c", self.BEAM, "x-y").encode())
+            mint.delegation_chain("a@b.c", BEAM_ID, "x-y").encode())
         assert chain == [{"kind": "user", "name": "a@b.c"},
-                         {"kind": "beam", "bot": f"beam-{self.BEAM}",
-                          "beam_id": self.BEAM, "alias": "x-y"}]
+                         {"kind": "beam", "bot": f"beam-{BEAM_ID}",
+                          "beam_id": BEAM_ID, "alias": "x-y"}]
 
 
 def test_certificate_strings_are_made_printable(mint):
     key = mint.seeded_key("evil beam key")
     ca = mint.seeded_key("evil CA")
     exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
+            "delegation@goteleport.com": mint.delegation_chain("own\ner", BEAM_ID, "a"),
             "teleport-route-to-cluster": "a\nb\x1b[0m\u202e"}
     cert = mint.certificate(ca, key, "own\ner", exts, INSIDE - 60, INSIDE + 60, b"e")
     sig = mint.sshsig_over(key, cert, MSG, "git")
@@ -284,7 +261,6 @@ def test_truncated_ca_signature_is_a_verification_failure(anchors):
     s = sshsig.parse(SIG)
     cert = sshcert.parse(s.publickey)
     # cut the CA signature short, keeping the outer length consistent
-    from beamsig.wire import Writer
     bad_sig = cert.signature[:10]
     blob = cert.signed_bytes + Writer().string(bad_sig).bytes()
     forged = sshsig.armor(sshsig.build(blob, s.namespace, s.hash_algorithm, s.signature))
@@ -303,13 +279,13 @@ def test_a_certificate_that_never_expires(mint):
     assert "forever" in verify.render(att)
 
 
-@pytest.mark.parametrize("exts, want", [
-    ({}, "not a beam identity"),
-    ({"bot-name@goteleport.com": "bot-x"}, "not of the form beam-"),
+@pytest.mark.parametrize("name, want", [
+    ("sig-user-cert.sig", "not a beam identity"),
+    ("sig-other-bot.sig", "not of the form beam-"),
+    ("sig-host-cert.sig", "not a user certificate"),
 ])
-def test_signer_must_be_a_beam(mint, anchors, exts, want):
-    """Signed by the pinned CA, but by an ordinary user or a non-beam bot."""
-    key, ca = mint.seeded_key("beam key"), mint.seeded_key("user CA")
-    cert = mint.certificate(ca, key, "x", exts, INSIDE - 60, INSIDE + 60, b"n")
+def test_signer_must_be_a_beam(anchors, name, want):
+    """Signed by the pinned CA, but by an ordinary user, a non-beam bot, or a
+    host certificate that names the beam."""
     with pytest.raises(verify.VerifyError, match=want):
-        check(anchors, sig=mint.sshsig_over(key, cert, MSG, "git"))
+        check(anchors, sig=fixture(name))

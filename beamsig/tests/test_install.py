@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from beamsig import gitconfig
+from beamsig import gitconfig, verify
 from conftest import BEAM_ID, CA_FP, CLUSTER, ROOT, fixture_path
 
 
@@ -125,7 +125,6 @@ def test_installer_round_trip_gives_back_the_users_settings(home, install):
 
 def test_installer_refuses_to_replace_a_pin(install, mint):
     """CLUSTER is pinned to another CA, and the cluster now serves the fixture CA."""
-    from beamsig import verify
     other = mint.pubkey_blob(mint.seeded_key("other CA"))
     pin = os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "trusted", f"{CLUSTER}.ca")
     os.makedirs(os.path.dirname(pin))

@@ -177,8 +177,6 @@ def do_verify(argv):
             note = "  (the beam acts for them; NOT the signer)"
         body.append(f"  {line}{note}")
     body.append(f"  bot instance  {att.bot_instance_id}")
-    if att.delegation_session_id:
-        body.append(f"  delegation    {att.delegation_session_id}")
     body.append(f"  roles         {', '.join(att.roles)}")
     body.append(f"  cert window   {vmod._iso(att.valid_after)} .. {vmod._iso(att.valid_before)}")
     ct = att.claimed_time

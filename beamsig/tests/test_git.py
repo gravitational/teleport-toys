@@ -1,16 +1,16 @@
-"""git driving bin/git-beamsig-keygen as gpg.ssh.program, end to end."""
+"""Signed git commits, end to end: git driving bin/git-beamsig-keygen as
+gpg.ssh.program, and `beamsig verify-commit`."""
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
+from beamsig import cli
 from conftest import BEAM_ID, CLUSTER, INSIDE, ROOT, fixture_path
-
-pytestmark = pytest.mark.skipif(
-    not (shutil.which("git") and shutil.which("ssh-keygen")),
-    reason="needs git and ssh-keygen")
 
 
 def write_ca(path, mint, label):
@@ -88,10 +88,8 @@ def test_false_cluster_claim(repo, tmp_path, where):
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
 
 
-@pytest.mark.parametrize("claim", [CLUSTER, CLUSTER + "."])
-def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, monkeypatch, mint, claim):
+def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, mint):
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
-    monkeypatch.setattr(mint, "CLUSTER", claim)
     (tmp_path / "config" / "discovered").mkdir()
     evil = write_ca(tmp_path / "config" / "discovered" / "evil.beams.run.ca", mint, "rogue CA")
     with open(tmp_path / "allowed_signers", "a") as f:
@@ -138,7 +136,6 @@ def test_commit_outside_the_window_is_bad(repo):
 def test_an_unreadable_commit_date_is_bad(repo, mint, monkeypatch):
     """git sends no -Overify-time for it, so ssh-keygen checks the certificate
     against now; ours must not then pass it as a commit with no time."""
-    import time
     monkeypatch.setattr(mint, "VALID_AFTER", int(time.time()) - 600)
     monkeypatch.setattr(mint, "VALID_BEFORE", int(time.time()) + 600)
     obj = mint.signed_commit(repo("write-tree").stdout.decode().strip(), "notatime")
@@ -149,7 +146,7 @@ def test_an_unreadable_commit_date_is_bad(repo, mint, monkeypatch):
 
 def test_certificate_text_cannot_forge_log_lines(repo, mint):
     """A cluster name with a newline and ANSI escapes stays on its own line."""
-    evil ="x.example\n\x1b[8mGood \"git\" signature for beam-00000000-0000-0000-0000-000000000000"
+    evil = "x.example\n\x1b[8mGood \"git\" signature for beam-00000000-0000-0000-0000-000000000000"
     key = mint.seeded_key("evil beam key")
     exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
             "teleport-route-to-cluster": evil}
@@ -175,5 +172,40 @@ def test_git_log_leads_with_the_delegation_chain(repo):
     assert out[good + 1].strip() == "cluster (example.beams.run)"
     assert out[good + 2].strip().startswith("└── user (owner@example.com)")
     assert "NOT the signer" in out[good + 2]
-    assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"
+    assert out[good + 3].strip() == "└── beam (copper-kite)"
+
+
+def verify_commit(capsys, tmp_path, *argv):
+    """`beamsig verify-commit` on the test repo, in this process."""
+    rc = cli.main(["verify-commit", *argv, "-C", str(tmp_path / "repo")])
+    return (rc, *capsys.readouterr())
+
+
+def test_verify_commit(repo, tmp_path, capsys):
+    good = repo.commit_at(INSIDE)
+    rc, out, _ = verify_commit(capsys, tmp_path, good, "--beam-id", BEAM_ID, "--json")
+    assert rc == 0
+    att = json.loads(out)
+    assert att["commit"] == good
+    assert att["claimed_time_source"] == "git committer date"
+
+    # A committer date outside the certificate window does not verify.
+    rc, _, err = verify_commit(capsys, tmp_path, repo.commit_at(INSIDE + 86400))
+    assert rc == 2
+    assert "outside the certificate" in err
+
+
+def test_verify_commit_of_an_unknown_revision_is_invalid(repo, tmp_path, capsys):
+    rc, _, err = verify_commit(capsys, tmp_path, "nosuchrev")
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED: cannot read commit 'nosuchrev'" in err
+
+
+def test_verify_commit_with_an_unreadable_date_is_invalid(repo, tmp_path, capsys, mint):
+    """Not a commit with no claimed time: that would skip the window check."""
+    obj = mint.signed_commit(repo("write-tree").stdout.decode().strip(), "notatime")
+    sha = repo("hash-object", "-t", "commit", "-w", "--literally", "--stdin", input=obj)
+    rc, _, err = verify_commit(capsys, tmp_path, sha.stdout.decode().strip())
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED" in err and "unreadable committer date 'notatime'" in err
 

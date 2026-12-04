@@ -20,9 +20,8 @@
 
   const BOT_NAME_EXT = "bot-name@goteleport.com";
   const BOT_INSTANCE_EXT = "bot-instance-id@goteleport.com";
-  const DELEGATION_EXT = "delegation-session-id@goteleport.com"; // earlier Beams
-  // Current Beams: the beam's UUID, and a protobuf delegation chain naming the
-  // owner and the beam (with its alias). Both are signed by the CA.
+  // The beam's UUID, and a protobuf delegation chain naming the owner and the
+  // beam (with its alias). Both are signed by the CA.
   const BEAM_ID_EXT = "beam-id@goteleport.com";
   const DELEGATION_CHAIN_EXT = "delegation@goteleport.com";
   const ROLES_EXT = "teleport-roles";
@@ -195,13 +194,11 @@
       beamId: "",
       botName: "",
       botInstanceId: "",
-      delegationSessionId: "",
       owner: "",
       keyId: "",
       beamAlias: "",
       // cluster -> owner -> beam, outermost first; see verify.py
       delegationChain: [],
-      delegationSource: "",
       roles: [],
       principals: [],
       loginIp: "",
@@ -340,12 +337,9 @@
 
     att.botName = ext(BOT_NAME_EXT);
     att.botInstanceId = ext(BOT_INSTANCE_EXT);
-    att.delegationSessionId = ext(DELEGATION_EXT);
     att.keyId = cert.keyId;
-    // Earlier Beams put the owner in the Key ID. Current ones make the Key ID
-    // bot-beam-<uuid> and name the owner, and the beam's alias, in a signed
-    // delegation chain instead. Either way the owner is NOT the signer.
-    att.owner = cert.keyId;
+    // The owner and the beam's alias come from the signed delegation chain.
+    // The owner is NOT the signer.
     const chainRaw = cert.extensions.get(DELEGATION_CHAIN_EXT);
     let chain = null;
     if (chainRaw && chainRaw.length) {
@@ -425,19 +419,13 @@
     if (!att.botInstanceId) att.warnings.push("no bot-instance-id extension");
 
     // The provenance, root first: the cluster that issued the certificate, the
-    // person it acts for, and the beam. Current Beams sign the chain into
-    // delegation@goteleport.com; on earlier ones the owner is the Key ID.
+    // person it acts for, and the beam, as signed into delegation@goteleport.com.
     const links = [{ kind: "cluster", name: att.cluster }];
     if (chain) {
-      att.delegationSource = DELEGATION_CHAIN_EXT;
       for (const l of chain) {
         if (l.kind === "user") links.push({ kind: "user", name: l.name });
         else if (l.kind === "beam") links.push({ kind: "beam", name: l.alias || "", beamId: l.beamId || "" });
       }
-    } else {
-      att.delegationSource = "key id";
-      if (att.owner) links.push({ kind: "user", name: att.owner });
-      if (att.beamId) links.push({ kind: "beam", name: "", beamId: att.beamId });
     }
     att.delegationChain = links;
 
@@ -470,8 +458,8 @@
         "never to a program, an author, or human intent.",
       "The beam's key never rotates — only its certificate is reissued. A " +
         "signer can embed an older certificate it still holds and so " +
-        "choose the window shown here. The time can be backdated within the " +
-        "beam's lifetime, and forward-dated up to the embedded certificate's expiry.",
+        "choose the window shown here. It can backdate the time within the " +
+        "beam's lifetime, and forward-date it up to the embedded certificate's expiry.",
     ];
 
     att.ok = true;
