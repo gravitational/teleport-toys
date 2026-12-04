@@ -214,9 +214,5 @@ rm -f "$TARBALL"
 
 cat <<EOF
 
-beamsig is ready.
-
 Read "Limitations" in $DIR/README.md before relying on a signature.
-Nothing here outlives the Beam. To remove it now:
-  $DIR/setup-beamsig.sh --uninstall
 EOF

@@ -194,5 +194,4 @@ Caveats worth knowing:
     it acts for, not the signer.
   * Trust is per tenant: $TELEPORT_CLUSTER.
     Add another with: $LAB/bin/beamsig trust <cluster>
-  * Undo with: $0 --uninstall
 EOF
