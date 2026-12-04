@@ -118,9 +118,7 @@
     <div class="hint">
       Teleport export format from
       <code>/webapi/auth/export?type=user</code>, or any line containing the
-      base64 key. Only add a CA you obtained yourself — a signature accepted by
-      one of these is flagged in the panel as resting on a trust anchor the
-      extension did not ship.
+      base64 key. Only add a CA you obtained yourself.
     </div>
     <textarea id="extraCAs" spellcheck="false"
       placeholder="cert-authority ecdsa-sha2-nistp256 AAAA… clustername=example.beams.run&amp;type=user"></textarea>
@@ -130,7 +128,9 @@
     <div class="hint">
       Unauthenticated requests are limited to 60/hour per IP, which a few commit
       pages will exhaust. A token raises that to 5,000/hour and is also needed
-      for private repositories. Read-only / <code>public_repo</code> is enough.
+      for private repositories. For those, use a fine-grained token with
+      read-only <strong>Contents</strong> access, or a classic token with
+      <code>repo</code> scope.
     </div>
     <input type="password" id="githubToken" autocomplete="off" spellcheck="false" />
     <div class="note">

@@ -20,6 +20,12 @@ const OTHER_SIG = fx("sig-forged.sig"); // claims example.beams.run, rogue CA
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log(`  ${c ? "ok  " : "FAIL"} ${n}${!c && d ? " — " + d : ""}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// chrome.storage.local over `store`. Like the real API: an object argument
+// returns ONLY the keys it names (with those values as defaults).
+const storageOf = (store) => ({
+  get: async (k) => (k === null ? { ...store } : typeof k === "string" ? { [k]: store[k] }
+    : Object.fromEntries(Object.entries(k).map(([key, d]) => [key, key in store ? store[key] : d]))),
+  set: async (o) => Object.assign(store, o), remove: async () => {} });
 
 const COMMITS = {
   good: { signature: GOOD, payload: MSG, verified: false, reason: "unknown_signature_type" },
@@ -51,7 +57,8 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   const w = dom.window;
   Object.defineProperty(w, "crypto", { value: globalThis.crypto });
   w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
-  const calls = [];
+  const calls = [], logs = [];
+  w.console.debug = (...a) => logs.push(a.join(" "));
   w.fetch = async (u) => {
     calls.push(u);
     const m = /commits\/([0-9a-f]+)$/.exec(u);
@@ -62,12 +69,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
     if (!c) return { status: 404, ok: false, headers: { get: () => null }, json: async () => ({}) };
     return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({ sha, commit: { verification: c }, committer: { login: "x" }, html_url: "u" }) };
   };
-  w.chrome = { storage: { local: {
-    // Like the real API: an object argument returns ONLY the keys it names (with
-    // those values as defaults).
-    get: async (k) => (k === null ? { ...store } : typeof k === "string" ? { [k]: store[k] }
-      : Object.fromEntries(Object.entries(k).map(([key, d]) => [key, key in store ? store[key] : d]))),
-    set: async (o) => Object.assign(store, o), remove: async () => {} } } };
+  w.chrome = { storage: { local: storageOf(store) } };
   const asked = [];
   w.chrome.runtime = {
     lastError: null,
@@ -79,7 +81,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   };
   for (const s of scripts) w.eval(readFileSync(join(ext, s), "utf8"));
   await sleep(700);
-  return { w, d: w.document, calls, store, asked };
+  return { w, d: w.document, calls, store, asked, logs };
 }
 
 const HEADER = `<div class="d-flex flex-column"><div class="CommitAttribution-module__c__h">by me
@@ -120,6 +122,7 @@ p = await page(`https://github.com/o/r/commit/${SHAS.pgp}`, HEADER);
 ok("PGP => not an SSH signature", T(p).includes("Not an SSH signature"));
 p = await page(`https://github.com/o/r/commit/${SHAS.unsigned}`, HEADER);
 ok("unsigned => no panel", !p.d.getElementById("beamsig-panel"));
+ok("...but the console says the page was checked (README Troubleshooting)", p.logs.includes(`[beamsig] checking commit o/r@${SHAS.unsigned}`), p.logs.join(" | "));
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { status: 403 });
 ok("rate limit => info panel mentioning token", T(p).includes("rate limit") && T(p).includes("token"), T(p));
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { status: 404 });
@@ -172,7 +175,7 @@ p = await page(GOODURL, HEADER, { pinNone: true, exportFor: serve });
 ok("as shipped, with no CA at all, discovery verifies it", p.asked.join() === "example.beams.run" && T(p).includes("Signed by beam"), `${p.asked} ${T(p).slice(0, 80)}`);
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: [] } });
 ok("an empty allowlist turns it off: nothing is fetched", p.asked.length === 0);
-ok("...and the panel says discovery is turned off", T(p).includes("Not a beam signature") && T(p).includes("turned off"), T(p));
+ok("...and the panel says the cluster's CA is not added, and discovery is turned off", T(p).includes("Untrusted cluster: its CA is not added") && T(p).includes("turned off") && T(p).includes("add the cluster's CA in the extension options"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { ...ALLOW } });
 ok("asked the cluster named in the cert", p.asked.join() === "example.beams.run", p.asked.join());
@@ -185,15 +188,17 @@ ok("next view uses the stored pin, with discovery turned off", p.asked.length ==
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => FIXTURE_CA, store: { ...ALLOW, "pin:example.beams.run": { text: OTHER_CA.replace("other", "example"), fetchedAt: 1 } } });
 ok("an existing pin that does not verify is NEVER overwritten", p.asked.length === 0 && p.store["pin:example.beams.run"].fetchedAt === 1, `${p.asked}`);
-ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA"), T(p));
+ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("forget the discovered CA"), T(p));
+p = await page(GOODURL, HEADER, { exportFor: () => FIXTURE_CA, store: { extraCAs: [{ cluster: "example.beams.run", line: OTHER_CA.replace("other", "example") }] } });
+ok("an added CA that does not verify: replace it in the options box, not forget a discovered CA", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("replace the CA you added") && !T(p).includes("forget"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => null, store: { ...ALLOW } });
-ok("unreachable cluster => info panel, says discovery failed", T(p).includes("Not a beam signature") && T(p).includes("discovery failed"), T(p));
+ok("unreachable cluster => info panel, says the CA is not added and discovery failed", T(p).includes("Untrusted cluster: its CA is not added") && T(p).includes("discovery failed") && p.d.querySelector(".beamsig-info"), T(p));
 ok("...and nothing is pinned", !Object.keys(p.store).some((k) => k.startsWith("pin:")));
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => OTHER_CA.replace("other", "example"), store: { ...ALLOW } });
 ok("cluster serves a different CA => FAILED (false claim)", T(p).includes("did NOT verify") && T(p).includes("claims cluster"), T(p));
-p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: ["*.example.com"] } });
-ok("cluster outside the allowlist is never contacted", p.asked.length === 0 && T(p).includes("not covered by the discovery allowlist"), `${p.asked}`);
+p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: ["*.corp.example"] } });
+ok("a custom allowlist from an older build means the default list", p.asked.join() === "example.beams.run" && T(p).includes("Signed by beam"), `${p.asked} ${T(p).slice(0, 80)}`);
 p = await page(GOODURL, HEADER);
 ok("a matching user-added CA is preferred: no discovery", p.asked.length === 0 && !T(p).includes("discovered"));
 
@@ -259,7 +264,7 @@ p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, {
   store: { extraCAs: [{ cluster: "example.beams.run", line: FIXTURE_CA }] },
 });
 ok("extraCAs saved in options are used", T(p).includes("Signed by beam"), T(p).slice(0, 120));
-ok("and flagged as a user-added trust anchor", T(p).includes("added in the extension's options"));
+ok("...and the heading says it was added in the options, with no extra warning", T(p).includes("(added in the extension's options)") && !T(p).includes("not shipped"), T(p));
 
 console.log("\nnavigating between commits");
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER);
@@ -278,6 +283,41 @@ p.w.history.pushState({}, "", `/o/r`);
 p.d.body.insertAdjacentHTML("beforeend", "<p>x</p>");
 await sleep(1500);
 ok("late result for a page we left paints nothing", !p.d.getElementById("beamsig-panel"));
+
+console.log("\noptions page");
+{
+  const store = { discoverAllow: [] };
+  const dom = new JSDOM(readFileSync(join(ext, "src", "options.html"), "utf8"), { url: "https://ext.invalid/src/options.html", runScripts: "outside-only" });
+  const w = dom.window, d = w.document;
+  Object.defineProperty(w, "crypto", { value: globalThis.crypto });
+  w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+  w.chrome = { storage: { local: storageOf(store) } };
+  for (const s of [...d.querySelectorAll("script[src]")].map((e) => e.getAttribute("src"))) w.eval(readFileSync(join(ext, "src", s), "utf8"));
+  await sleep(50);
+  ok("discovery saved as off => the box is unchecked", d.getElementById("discoverAllow").checked === false);
+  d.getElementById("discoverAllow").checked = true;
+  d.getElementById("extraCAs").value = fx("teleport-user-ca.txt"); // what `beamsig trust` writes to trusted/<cluster>.ca
+  d.getElementById("save").click();
+  await sleep(50);
+  ok("checked and saved => null (the default list) is stored", store.discoverAllow === null, JSON.stringify(store.discoverAllow));
+  ok("...and a pasted trusted/<cluster>.ca file is saved as that cluster's CA", JSON.stringify(store.extraCAs) === JSON.stringify([{ cluster: "example.beams.run", line: FIXTURE_CA }]), JSON.stringify(store.extraCAs));
+  d.getElementById("discoverAllow").checked = false;
+  d.getElementById("save").click();
+  await sleep(50);
+  ok("unchecked and saved => [] (off) is stored", JSON.stringify(store.discoverAllow) === "[]", JSON.stringify(store.discoverAllow));
+}
+
+console.log("\nbackground worker");
+{
+  const w = new JSDOM("", { runScripts: "outside-only" }).window;
+  const fetched = [];
+  w.fetch = async (u) => { fetched.push(u); throw new Error("must not fetch"); };
+  let listener;
+  w.chrome = { runtime: { id: "me", onMessage: { addListener: (f) => (listener = f) } }, storage: { local: storageOf({}) } };
+  for (const s of manifest.background.scripts) w.eval(readFileSync(join(ext, s), "utf8"));
+  const res = await new Promise((r) => listener({ type: "beamsig:fetch-ca", cluster: "evil.com" }, { id: "me", tab: { url: "https://github.com/o/r" } }, r));
+  ok("a cluster outside the allowlist gets ok: false, and nothing is fetched", res.ok === false && fetched.length === 0, `${JSON.stringify(res)} ${fetched}`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

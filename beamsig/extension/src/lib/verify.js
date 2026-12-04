@@ -41,8 +41,9 @@
     }
   }
   // ---- delegation@goteleport.com (port of parse_delegation in verify.py) ----
-  // Just enough protobuf to read the chain without a schema: varints and
-  // length-delimited fields. Repeated field 1 is the chain, outermost first;
+  // Just enough protobuf to read the chain without a schema: varints,
+  // length-delimited fields, and fixed 8- and 4-byte fields (wire types 1 and
+  // 5), which callers skip. Repeated field 1 is the chain, outermost first;
   // a link is a user (1: {1: name}) or a bot (2: {1: bot name, 3: {1: beam
   // id, 2: alias}}).
   function pbFields(buf) {
@@ -62,12 +63,14 @@
     };
     while (i < buf.length) {
       const key = varint();
+      // Keys are 32-bit; past 2^53 this float math would misread the wire type.
+      if (key > 0xffffffff) throw new Error("bad field key");
       const num = Math.floor(key / 8);
       const wt = key % 8;
       if (wt === 0) {
         out.push([num, wt, varint()]);
-      } else if (wt === 2) {
-        const n = varint();
+      } else if (wt === 1 || wt === 2 || wt === 5) {
+        const n = wt === 2 ? varint() : wt === 1 ? 8 : 4;
         if (i + n > buf.length) throw new Error("truncated field");
         out.push([num, wt, buf.subarray(i, i + n)]);
         i += n;
@@ -77,9 +80,10 @@
     }
     return out;
   }
+  // An empty submessage is a missing one, as in verify.py.
   const pbMsg = (buf, num) => {
     const f = pbFields(buf).find(([n, wt]) => n === num && wt === 2);
-    return f ? f[2] : null;
+    return f && f[2].length ? f[2] : null;
   };
   const pbStr = (buf, num) => {
     const v = buf && pbMsg(buf, num);
@@ -127,7 +131,7 @@
   // and `example.beams.run.` is `example.beams.run` (as norm_cluster in verify.py).
   const normCluster = (name) => String(name || "").trim().toLowerCase().replace(/\.$/, "");
 
-  const NOT_BEAM_CODES = new Set(["bare-key", "untrusted-ca", "no-bot-name", "not-beam-name"]);
+  const NOT_BEAM_CODES = new Set(["bare-key", "no-bot-name", "not-beam-name"]);
 
   function iso(v) {
     if (!Number.isFinite(v)) return "forever";
@@ -167,7 +171,6 @@
         cluster: entry.cluster,
         blob: cert,
         fingerprint: fp,
-        userAdded: !!entry.userAdded,
         // True for a CA found by discovery (see discover.js), not chosen
         // by the user. Mirrors TrustAnchor.discovered in verify.py.
         discovered: !!entry.discovered,
@@ -292,14 +295,6 @@
           "was fetched over HTTPS from a cluster named by a certificate and pinned " +
           "on first use. It shows the signer controls a Teleport cluster at that " +
           "hostname, which is not the same statement as an operator-pinned CA"
-      );
-    }
-    att.caUserAdded = !!matched.userAdded;
-    if (att.caUserAdded) {
-      att.warnings.push(
-        `the trust anchor that accepted this certificate (${matched.cluster}) was ` +
-          "added in the extension's options, not shipped with it — it is only as " +
-          "trustworthy as wherever you got it"
       );
     }
     att.signingKeyFp = await fingerprint(cert.pubkeyBlob);

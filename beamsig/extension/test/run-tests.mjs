@@ -227,6 +227,23 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
     bad = true;
   }
   ok("a truncated chain is refused", bad);
+  // The same values and results as test_delegation_like_the_extension in tests/test_verify.py.
+  const chainOf = (b64) => {
+    try {
+      return JSON.stringify(verify.parseDelegation(wire.TE.encode(b64)));
+    } catch (e) {
+      return `refused: ${e.message}`;
+    }
+  };
+  for (const [b64, want, name] of [
+    ["CgoKCAoBYRUAAAAA", '[{"kind":"user","name":"a"}]', "a 4-byte field after the user's name is skipped"],
+    ["Cg4KDAkAAAAAAAAAAAoBYQ", '[{"kind":"user","name":"a"}]', "an 8-byte field before the user's name is skipped"],
+    ["CgIKAA", '[{"kind":"unknown"}]', "an empty user is no user"],
+    ["CgcKBQoBYQoF", "refused: truncated field", "a truncated field after the user's name is refused"],
+    ["gYCAgICAgIABAAoFCgMKAXgKCQoHCgVhbGljZQ", "refused: bad field key", "a field key over 32 bits is refused"],
+  ]) {
+    ok(name, chainOf(b64) === want, chainOf(b64));
+  }
 }
 
 console.log("\nmissing claimed time downgrades to a warning, not a pass");
@@ -338,13 +355,14 @@ console.log("\ndiscover: which clusters may be asked for a CA");
   no("brisk-otter.beams.run", [""]);
   no("brisk-otter.beams.run", ["example.com"]);
   no("brisk-otter.beams.run", ["*.corp.example"]);
-  // Staging tenants are in the default, and only there.
+  // Only [] turns discovery off; any other stored value, including a custom
+  // list an older build saved, is the default, staging tenants included.
   const E = discover.effectiveAllow;
   yes("brisk-otter.beams.sh", E(null));
   yes("brisk-otter.beams.sh", E(undefined));
   yes("brisk-otter.beams.run", E(null));
-  no("brisk-otter.beams.sh", E(["*.beams.run"]));
-  no("brisk-otter.beams.sh", E(["*.corp.example"]));
+  yes("brisk-otter.beams.sh", E(["*.beams.run"]));
+  yes("brisk-otter.beams.run", E(["*.corp.example"]));
   no("brisk-otter.beams.sh", E([]));
   no("evilbeams.sh", E(null));
 

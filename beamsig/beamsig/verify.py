@@ -112,11 +112,13 @@ def printable(s: str) -> str:
                    for ch in s)
 
 
-def _pb_fields(buf: bytes):
-    """Yield (field number, wire type, value) from a protobuf message.
+def _pb_fields(buf: bytes) -> list:
+    """(field number, wire type, value) for each field of a protobuf message.
 
     Just enough protobuf to read the delegation chain without a schema:
-    varints and length-delimited fields. Anything else ends the message.
+    varints, length-delimited fields, and fixed 8- and 4-byte fields (wire
+    types 1 and 5), which callers skip. Groups raise. The whole message is
+    read, so a bad field anywhere raises, as in the extension's pbFields.
     """
     def varint(i):
         n = shift = 0
@@ -129,20 +131,24 @@ def _pb_fields(buf: bytes):
             shift += 7
             if b < 0x80:
                 return n, i
+    out = []
     i = 0
     while i < len(buf):
         key, i = varint(i)
+        if key >> 32:  # keys are 32-bit; JS could not read a larger one exactly
+            raise ValueError("bad field key")
         num, wt = key >> 3, key & 7
         if wt == 0:
             v, i = varint(i)
-        elif wt == 2:
-            n, i = varint(i)
+        elif wt in (1, 2, 5):
+            n, i = varint(i) if wt == 2 else (8 if wt == 1 else 4, i)
             if i + n > len(buf):
                 raise ValueError("truncated field")
             v, i = buf[i:i + n], i + n
         else:
             raise ValueError(f"unsupported wire type {wt}")
-        yield num, wt, v
+        out.append((num, wt, v))
+    return out
 
 
 def _pb_str(buf: bytes, num: int) -> str:

@@ -102,20 +102,20 @@ GitHub labels every beam-signed commit **Unverified**, because it can't check SS
 
 Open a beam-signed commit on github.com. A panel appears below GitHub's badge, headed with the beam's cluster and **Signed by beam**.
 
-The extension's options page has:
+The extension's options page has these settings, which apply after you click **Save** and reload the GitHub tab:
 
-- A read-only GitHub token, needed for private repositories and to go past GitHub's limit of 60 requests an hour.
+- A GitHub token, to go past GitHub's limit of 60 requests an hour. For private repositories, use a fine-grained token with read-only **Contents** access, or a classic token with `repo` scope.
 - A checkbox that turns CA discovery for `*.beams.run` and `*.beams.sh` clusters on or off.
-- A box to paste another cluster's CA.
+- A box for another cluster's CA: paste the `~/.config/beamsig/trusted/<cluster>.ca` file that `./bin/beamsig trust <cluster>` writes.
 
 ## Troubleshooting
 
 - **`Beam <beam-name> is not reachable`.** The beam's SSH didn't answer after 15 tries. Check that it's still running with `tsh beams ls`, then retry.
 - **`could not install python3-venv with apt-get`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
 - **`Setup failed. Undo with: ./main.sh <beam-name> --uninstall`.** The lines above it say why. Run the printed command, fix the cause, and install again.
-- **`%G?` is `U`, or `beamsig` exits `3` with `UNTRUSTED TENANT`.** You have no CA for the commit's cluster. Pin it with `./bin/beamsig trust <cluster>`, as in step 3.
-- **`already pins other keys for <cluster>`.** The cluster serves a different CA now. Confirm the new fingerprint with its operator, delete the old pin at `~/.config/beamsig/trusted/<cluster>.ca`, and retry.
-- **The extension shows no panel.** Unsigned commits get none. In the DevTools console, a `[beamsig] anchored via` line means the extension ran. In Chrome, Edge and Brave, turn on the console's **Verbose** level to see it. If you hit GitHub's rate limit, add a token.
+- **`UNTRUSTED TENANT`.** You have no CA for the commit's cluster. In the beam, `git log --show-signature` prints it; pin the cluster with `~/.beamsig/bin/beamsig trust <cluster>`. On your computer, `./bin/beamsig` prints it and exits `3`; pin it with `./bin/beamsig trust <cluster>`.
+- **The cluster's CA changed.** `beamsig trust` says `already pins other keys`, or verifying says `not signed by the pinned CA` or `cached CA`. Confirm the new fingerprint with its operator, delete `~/.config/beamsig/trusted/<cluster>.ca` (pinned) or `~/.config/beamsig/discovered/<cluster>.ca` (cached), and retry. In the extension the panel says `Beam signature did NOT verify`; click **Forget discovered CAs** in the options, or replace the CA you pasted.
+- **The extension shows no panel.** Unsigned commits get none. In the DevTools console, a `[beamsig] checking commit` line means the extension ran. In Chrome, Edge and Brave, turn on the console's **Verbose** level to see it.
 
 ## Limitations
 

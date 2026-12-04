@@ -37,9 +37,8 @@
 
   function loadCAs(settings) {
     if (!casPromise) {
-      const extra = (settings.extraCAs || []).map((e) => ({ ...e, userAdded: true }));
       casPromise = storedDiscoveredPins()
-        .then((pins) => verify.loadPinnedCAs([...extra, ...pins]))
+        .then((pins) => verify.loadPinnedCAs([...(settings.extraCAs || []), ...pins]))
         .catch((e) => {
           casPromise = null;
           throw e;
@@ -74,8 +73,7 @@
     }
     if (!ns.discover.allowed(cluster, patterns)) {
       throw new DiscoveryRefused(
-        `cluster ${cluster} is not covered by the discovery allowlist ` +
-          `[${patterns.join(", ")}]; add its CA in the extension options if you mean to trust it`
+        `cluster ${cluster} is not covered by the discovery allowlist [${patterns.join(", ")}]`
       );
     }
     if (!discovering.has(cluster)) {
@@ -111,6 +109,7 @@
   // Returns {state, att?, message?} where state is one of:
   //   "verified"  a beam signature that passed every check
   //   "notbeam"   a valid signature that simply is not a beam signature
+  //   "untrusted" signed by a CA we do not hold (verify.py: UNTRUSTED TENANT)
   //   "failed"    beam-shaped but a check failed — this one matters
   //   "nosig" | "notsshsig" | "error"
   async function verifyCommit(owner, repo, sha, settings) {
@@ -142,7 +141,8 @@
       const msg = e.message || String(e);
       // Distinguish "this is somebody else's signature, which is fine" from
       // "this looks like a beam signature and something is wrong".
-      return { state: verify.NOT_BEAM_CODES.has(e.code) ? "notbeam" : "failed", message: msg, record };
+      const state = e.code === "untrusted-ca" ? "untrusted" : verify.NOT_BEAM_CODES.has(e.code) ? "notbeam" : "failed";
+      return { state, message: msg, record };
     };
 
     try {
@@ -162,7 +162,10 @@
           `certificate claims cluster ${cluster} but is not signed by the CA ` +
           `${known.discovered ? "pinned on first use" : "configured"} for it ` +
           `(${known.fingerprint}). If the cluster rotated its CA, confirm the new ` +
-          "fingerprint out of band, then forget the discovered CA in the extension options",
+          "fingerprint out of band, then " +
+          (known.discovered
+            ? "forget the discovered CA in the extension options"
+            : "replace the CA you added in the extension options' CA box"),
         record,
       });
       const known = cas.find((c) => verify.normCluster(c.cluster) === cluster);
@@ -281,6 +284,16 @@
           )
         );
         break;
+      case "untrusted":
+        mount(
+          ui.failPanel(
+            "Untrusted cluster: its CA is not added",
+            `${result.message}. To trust it, add the cluster's CA in the extension options.`,
+            fromCache,
+            "info"
+          )
+        );
+        break;
       case "notbeam":
         mount(
           ui.failPanel("Not a beam signature", result.message, fromCache, "info")
@@ -314,6 +327,8 @@
     // whatever this one turns out to need (an unsigned commit draws nothing).
     document.getElementById(PANEL_ID)?.remove();
     lastKey = key;
+    // The README's sign that the extension ran, so it must log even when no panel follows.
+    log("checking commit", key);
 
     runCommitPage(commit, key).catch((e) => log("unexpected failure", e));
   }

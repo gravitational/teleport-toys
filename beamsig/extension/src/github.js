@@ -53,9 +53,8 @@
       githubToken: "",
       // User-added trust anchors (options page); loadCAs() in content.js reads them.
       extraCAs: [],
-      // Discovery allowlist (globs), or null for the default: every Beams
-      // tenant, so it is hands-free. An empty list turns discovery off. See
-      // lib/discover.js.
+      // Discovery: null for on (every Beams tenant, so it is hands-free), []
+      // for off. See lib/discover.js.
       discoverAllow: null,
     };
     try {
