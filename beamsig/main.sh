@@ -125,7 +125,8 @@ tsh beams scp "$tarball" "$beam:$remote_home/beamsig.tar.gz"
 
 echo 'Running beamsig setup on the Beam...'
 tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"${setup_args[@]}"} || {
-    printf 'Setup failed. Undo with: %s %s --uninstall\n' "$0" "$beam" >&2
+    # 3: setup refused to replace a pinned CA, which uninstalling would delete.
+    [[ $? == 3 ]] || printf 'Setup failed. Undo with: %s %s --uninstall\n' "$0" "$beam" >&2
     exit 1
 }
 

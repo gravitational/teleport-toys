@@ -68,7 +68,7 @@ pin_cluster() { # pin_cluster <cluster>
       q="$(printf %q "$pin")"
       echo "     echo >> $q; curl -fsS 'https://$c/webapi/auth/export?type=user' >> $q" >&2
       echo "   Then run setup again. Do not uninstall: that deletes the old pin." >&2
-      return 1
+      return 3  # main.sh then leaves out its advice to uninstall
     fi
     return 0
   fi

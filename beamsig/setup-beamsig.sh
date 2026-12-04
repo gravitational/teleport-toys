@@ -160,7 +160,7 @@ fi
 # checks git cannot make (pinned CA, bot-name must be a beam, commit time
 # inside the certificate window).
 "$DIR/bin/beamsig" verify-commit HEAD -C "$SMOKE" \
-    --ca "$CFG/trusted/$TELEPORT_CLUSTER.ca" --beam-id "$BEAM_ID" >/dev/null
+    --ca "$CFG/trusted/$TELEPORT_CLUSTER.ca" --beam-id "$BEAM_ID" >/dev/null || exit 1  # exit 3 is kept for a refused pin
 
 printf 'Signed and verified as beam-%s\n' "$BEAM_ID"
 

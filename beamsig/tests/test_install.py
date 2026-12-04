@@ -243,9 +243,9 @@ def test_installer_refuses_to_replace_a_pin(install, mint):
         f.write(mint.ca_line("other CA", CLUSTER))
     before = open(pin).read()
     p = install(check=False)
-    assert p.returncode != 0
+    assert p.returncode == 3, p.stderr     # so main.sh does not offer to uninstall
     assert CA_FP in p.stderr and verify.fp(other) in p.stderr
-    # main.sh shows this on the laptop, above its own advice to uninstall.
+    # main.sh shows this on the laptop.
     assert "In the beam (tsh beams ssh copper-kite), run:" in p.stderr, p.stderr
     assert "Do not uninstall: that deletes the old pin." in p.stderr, p.stderr
     assert open(pin).read() == before
@@ -430,6 +430,22 @@ def test_undo_works_when_setup_stopped_before_unpacking(home):
                        capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     assert not (home / "setup-beamsig.sh").exists() and not (home / "beamsig.tar.gz").exists()
+
+
+@pytest.mark.parametrize("code, undo", [(3, False), (1, True)])
+def test_no_undo_line_when_setup_kept_a_pin(home, code, undo):
+    """Setup exits 3 when it refuses to replace a pin, which uninstalling would delete."""
+    clone = home / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    shutil.copy(os.path.join(ROOT, "main.sh"), clone)
+    (clone / "setup-beamsig.sh").write_text(f"exit {code}\n")
+    (home / "bin").mkdir()
+    (home / "bin" / "tsh").write_text(FAKE_TSH)
+    (home / "bin" / "tsh").chmod(0o755)
+    p = subprocess.run(["bash", str(clone / "main.sh"), "beam"],
+                       env={**os.environ, "PATH": f"{home / 'bin'}:{os.environ['PATH']}"},
+                       capture_output=True, text=True)
+    assert p.returncode == 1 and ("Undo with:" in p.stderr) == undo, p.stderr
 
 
 @pytest.mark.parametrize("args, hint", [([], "Then: git commit, and"),
