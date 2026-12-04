@@ -175,6 +175,16 @@ def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
     assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
+def test_trust_keeps_a_pin_it_cannot_read(capsys, monkeypatch):
+    """A non-empty pin with no keys beamsig reads is the user's; never overwrite it."""
+    pin = store() / f"{CLUSTER}.ca"
+    pin.write_text("a line beamsig does not read\n")
+    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
+    rc, _, err = run(capsys, "trust", CLUSTER)
+    assert rc == 1 and "(no keys)" in err
+    assert pin.read_text() == "a line beamsig does not read\n"
+
+
 def test_trust_refuses_a_pin_that_lacks_a_served_key(capsys, monkeypatch, mint):
     """Mid-rotation the cluster serves its old and new CA; the pin holds only the old one."""
     shutil.copy(CA, store() / f"{CLUSTER}.ca")
@@ -200,7 +210,7 @@ def test_a_rotated_pin_keeps_the_old_ca_next_to_the_new_one(capsys, monkeypatch,
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: served.encode())
     rc, _, err = run(capsys, "trust", CLUSTER)
     assert rc == 1
-    line = f"(echo; curl -fsS 'https://{CLUSTER}/webapi/auth/export?type=user') >> {pin}"
+    line = f"echo >> {pin}; curl -fsS 'https://{CLUSTER}/webapi/auth/export?type=user' >> {pin}"
     assert f"  {line}\n" in err
     (tmp_path / "served").write_text(served)
     (tmp_path / "bin").mkdir()

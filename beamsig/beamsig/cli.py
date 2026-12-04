@@ -303,24 +303,27 @@ def cmd_trust(a):
         return 1
     dest = os.path.join(store, f"{cluster}.ca")
     old = set()
-    if os.path.isfile(dest):
-        with open(dest) as f:
+    # A non-empty pin is the user's, even when it holds no keys beamsig can read.
+    kept = os.path.isfile(dest) and os.path.getsize(dest) > 0
+    if kept:
+        with open(dest, errors="replace") as f:
             old = {x.fingerprint for x in vmod.parse_anchors(f.read(), dest, cluster)}
         new = {x.fingerprint for x in anchors}
-        if old and not new <= old:
+        if not new <= old:
             print(f"beamsig trust: {dest} already pins other keys for {cluster}; "
                   "refusing to replace them", file=sys.stderr)
-            print(f"  pinned : {', '.join(sorted(old))}", file=sys.stderr)
+            print(f"  pinned : {', '.join(sorted(old)) or '(no keys)'}", file=sys.stderr)
             print(f"  served : {', '.join(sorted(new))}", file=sys.stderr)
             print("If the cluster rotated its CA, confirm the new fingerprint "
                   "out of band, then add it next to the pinned one, which "
                   "still verifies older signatures:", file=sys.stderr)
-            print(f"  (echo; curl -fsS 'https://{cluster}/webapi/auth/export?type=user') "
-                  f">> {shlex.quote(dest)}", file=sys.stderr)
+            q = shlex.quote(dest)
+            print(f"  echo >> {q}; curl -fsS 'https://{cluster}/webapi/auth/export?type=user' "
+                  f">> {q}", file=sys.stderr)
             print("Then run this again to see the fingerprint it pinned.",
                   file=sys.stderr)
             return 1
-    if not old:     # a pin that holds every served key stays as it is, older keys too
+    if not kept:    # a pin that holds every served key stays as it is, older keys too
         os.makedirs(store, mode=0o700, exist_ok=True)
         tmp = dest + ".tmp"
         with open(tmp, "wb") as f:

@@ -46,7 +46,7 @@ if os.path.exists(sys.argv[1]):
 ' "$1" | sort -u | paste -sd ' ' - || true
 }
 pin_cluster() { # pin_cluster <cluster>
-  local c="$1" pin="$STORE/$1.ca" old new
+  local c="$1" pin="$STORE/$1.ca" old new q
   curl -fsS "https://${c}/webapi/auth/export?type=user" -o "$pin.new" || {
     echo "   warning: could not fetch the user CA for $c" >&2
     rm -f "$pin.new"
@@ -65,7 +65,8 @@ pin_cluster() { # pin_cluster <cluster>
       echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \
         "then add it next to the pinned one, which still verifies older signatures." \
         "In the beam (tsh beams ssh $BEAM_ALIAS), run:" >&2
-      echo "     (echo; curl -fsS 'https://$c/webapi/auth/export?type=user') >> $(printf %q "$pin")" >&2
+      q="$(printf %q "$pin")"
+      echo "     echo >> $q; curl -fsS 'https://$c/webapi/auth/export?type=user' >> $q" >&2
       echo "   Then run setup again. Do not uninstall: that deletes the old pin." >&2
       return 1
     fi
