@@ -217,53 +217,21 @@
   //   div.prc-PageHeader-PageHeader-YLwBQ
   //
   // The module *prefix* survives rebuilds; only the hash changes. So we match on
-  // the prefix with [class*=…] and never on a full class name. We also prefer a
-  // vertical stack container: the panel is ~800px tall and must not be dropped
-  // into the inline flex row that holds the attribution text.
+  // the prefix with [class*=…] and never on a full class name. The panel is
+  // ~800px tall and must not be dropped into the inline flex row that holds the
+  // attribution text, so it goes after that row.
   function findAnchor() {
     const badge = document.querySelector('[class*="SignedCommitBadge-module"]');
     if (badge) {
-      // Most precise: become the next sibling of the attribution row, inside
-      // the header's gap-spaced column. Ordered before the looser matches
-      // because `.flex-column` is a generic Primer utility that also matches
-      // far outer containers — anchoring on it put the panel below the diff.
+      // Become the next sibling of the attribution row, inside the header's
+      // gap-spaced column.
       const attribution = badge.closest('[class*="CommitAttribution-module"]');
       if (attribution) {
-        return { node: attribution, how: "badge→CommitAttribution", mode: "after" };
+        return { node: attribution, how: "badge→CommitAttribution" };
       }
 
       const desc = badge.closest('[class*="PageHeader-Description"]');
-      if (desc) return { node: desc, how: "badge→PageHeader-Description", mode: "after" };
-
-      // Generic, and only as a last badge-relative resort: nearest column flex
-      // container, so the panel at least stacks rather than landing in a row.
-      const column = badge.closest(".flex-column");
-      if (column) return { node: column, how: "badge→.flex-column", mode: "append" };
-    }
-
-    // Older GitHub and GitHub Enterprise markup.
-    const legacy = [
-      ".js-commit-signature-status",
-      '[data-testid="commit-signature"]',
-      '[data-testid="commit-box-header"]',
-      '[data-testid="commit-header"]',
-      ".commit.full-commit",
-      "#browser-commit",
-    ];
-    for (const sel of legacy) {
-      const node = document.querySelector(sel);
-      if (node) return { node, how: `legacy:${sel}`, mode: "after" };
-    }
-
-    // Last resort before floating: GitHub's verification pill, by its text.
-    const wanted = new Set(["Verified", "Unverified", "Partially verified"]);
-    for (const e of document.querySelectorAll("span, div, a, summary, button")) {
-      if (wanted.has((e.textContent || "").trim())) {
-        const column = e.closest(".flex-column");
-        if (column) return { node: column, how: "text→.flex-column", mode: "append" };
-        const container = e.closest("div, li, section") || e;
-        return { node: container, how: "text", mode: "after" };
-      }
+      if (desc) return { node: desc, how: "badge→PageHeader-Description" };
     }
     return null;
   }
@@ -273,18 +241,13 @@
     node.id = PANEL_ID;
     const anchor = findAnchor();
     if (anchor) {
-      log("anchored via", anchor.how, anchor.mode);
-      if (anchor.mode === "append") anchor.node.appendChild(node);
-      else anchor.node.insertAdjacentElement("afterend", node);
+      log("anchored via", anchor.how);
+      anchor.node.insertAdjacentElement("afterend", node);
     } else {
       log("no anchor found; using the floating panel");
       node.classList.add("beamsig-floating");
       document.body.appendChild(node);
     }
-    document.documentElement.setAttribute(
-      "data-beamsig-anchor",
-      anchor ? `${anchor.how} (${anchor.mode})` : "floating"
-    );
   }
 
   // ---- single commit page ---------------------------------------------------
@@ -372,7 +335,7 @@
   }
 
   // GitHub navigates with Turbo and streams content in, so watch all of it.
-  for (const ev of ["turbo:load", "turbo:render", "pjax:end", "popstate"]) {
+  for (const ev of ["turbo:load", "turbo:render", "popstate"]) {
     window.addEventListener(ev, schedule);
   }
 
