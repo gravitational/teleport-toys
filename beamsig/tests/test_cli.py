@@ -183,6 +183,8 @@ def test_trust_keeps_a_pin_it_cannot_read(capsys, monkeypatch):
     rc, _, err = run(capsys, "trust", CLUSTER)
     assert rc == 1 and "(no keys)" in err
     assert pin.read_text() == "a line beamsig does not read\n"
+    pin.write_text("")
+    assert run(capsys, "trust", CLUSTER)[0] == 0 and pin.read_bytes() == fixture("teleport-user-ca.txt")
 
 
 def test_trust_refuses_a_pin_that_lacks_a_served_key(capsys, monkeypatch, mint):
