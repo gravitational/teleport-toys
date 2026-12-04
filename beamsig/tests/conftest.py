@@ -51,6 +51,23 @@ def mint():
 
 
 @pytest.fixture
+def tsh_home(tmp_path, mint, monkeypatch):
+    """A Beam's tsh profile, in $TELEPORT_HOME."""
+    home = tmp_path / "tsh"
+    user = "bot-beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34"
+    keys = home / "keys" / "example.beams.run"
+    (keys / f"{user}-ssh").mkdir(parents=True)
+    (home / "current-profile").write_text("example.beams.run")
+    (home / "example.beams.run.yaml").write_text(
+        f"web_proxy_addr: example.beams.run:443\nuser: {user}\n"
+        "cluster: example.beams.run\n")
+    (keys / f"{user}.key").write_text(PIV)
+    (keys / f"{user}-ssh" / "example.beams.run-cert.pub").write_text(cert_line(mint) + "\n")
+    monkeypatch.setenv("TELEPORT_HOME", str(home))
+    return home
+
+
+@pytest.fixture
 def anchors():
     from beamsig import verify
     return verify.load_trust_anchors([fixture_path("teleport-user-ca.txt")])

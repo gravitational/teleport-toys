@@ -1,26 +1,8 @@
-"""Finding a Beam's credentials in either layout."""
+"""Finding a Beam's credentials in its tsh profile."""
 import pytest
 
 from beamsig import identity
-from conftest import PIV, cert_line
-
-
-@pytest.fixture
-def tsh_home(tmp_path, mint, monkeypatch):
-    home = tmp_path / "tsh"
-    user = "bot-beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34"
-    keys = home / "keys" / "example.beams.run"
-    (keys / f"{user}-ssh").mkdir(parents=True)
-    (home / "current-profile").write_text("example.beams.run")
-    (home / "example.beams.run.yaml").write_text(
-        f"web_proxy_addr: example.beams.run:443\nuser: {user}\n"
-        "cluster: example.beams.run\n")
-    (keys / f"{user}.key").write_text(PIV)
-    (keys / f"{user}-ssh" / "example.beams.run-cert.pub").write_text(cert_line(mint) + "\n")
-    monkeypatch.setenv("TELEPORT_HOME", str(home))
-    monkeypatch.delenv("TELEPORT_IDENTITY_FILE", raising=False)
-    monkeypatch.setattr(identity, "DEFAULT_IDENTITY", str(tmp_path / "no-such-identity"))
-    return home
+from conftest import cert_line
 
 
 def test_tsh_profile(tsh_home, mint):
@@ -28,14 +10,6 @@ def test_tsh_profile(tsh_home, mint):
     assert ident.path == str(tsh_home)
     assert ident.ssh_cert_line.decode() == cert_line(mint)
     assert ident.hw_key.serial_number == 4294967295 and ident.hw_key.slot_key == 0x9A
-
-
-def test_identity_file_wins_when_present(tsh_home, tmp_path, mint, monkeypatch):
-    f = tmp_path / "identity"
-    f.write_text(PIV + cert_line(mint) + "\n")
-    monkeypatch.setenv("TELEPORT_IDENTITY_FILE", str(f))
-    monkeypatch.setattr(identity, "DEFAULT_IDENTITY", str(f))
-    assert identity.load().path == str(f)
 
 
 def test_profile_without_a_certificate(tsh_home):

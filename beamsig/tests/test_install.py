@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from beamsig import gitconfig
-from conftest import BEAM_ID, CA_FP, CLUSTER, PIV, ROOT, cert_line, fixture_path
+from conftest import BEAM_ID, CA_FP, CLUSTER, ROOT, fixture_path
 
 
 @pytest.fixture
@@ -77,7 +77,7 @@ def test_a_failed_write_loses_no_earlier_value(home):
 
 
 @pytest.fixture
-def install(home, mint):
+def install(home, tsh_home):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
     interpreter, with a curl that serves the fixture CA (install-global.sh
     calls it as curl -fsS URL -o FILE). --uninstall runs setup-beamsig.sh."""
@@ -91,9 +91,8 @@ def install(home, mint):
     for f in (lab / "venv" / "bin" / "python", stub / "curl"):
         f.chmod(0o755)
     (lab / ".beamsig-install").touch()
-    (home / "identity").write_text(PIV + cert_line(mint) + "\n")
     env = {**os.environ, "BEAMSIG_HOME": str(lab), "BEAMSIG_DIR": str(lab), "BEAM_ID": BEAM_ID,
-           "TELEPORT_CLUSTER": CLUSTER, "TELEPORT_IDENTITY_FILE": str(home / "identity"),
+           "TELEPORT_CLUSTER": CLUSTER,
            "PATH": f"{stub}:{os.environ['PATH']}"}
 
     def run(*a, check=True, cwd=None):

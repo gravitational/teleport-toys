@@ -67,14 +67,11 @@ done
 
 # The Beam's own credential. Everything below depends on it, and on the agent
 # that holds the (non-exportable) private key it refers to.
-# Earlier Beams wrote a tbot identity file; current ones keep a tsh profile.
-IDENTITY="${TELEPORT_IDENTITY_FILE:-/var/run/tbot/identity/identity}"
 TSH_HOME="${TELEPORT_HOME:-$HOME/.tsh}"
-AGENT_DIR="${TELEPORT_LOGIN_AGENT_DIR:-${TELEPORT_KEY_AGENT_DIR:-/var/run/tbot/identity}}"
+AGENT_DIR="${TELEPORT_LOGIN_AGENT_DIR:-/var/run/tbot/identity}"
 
-if [[ ! -r $IDENTITY && ! -r $TSH_HOME/current-profile ]]; then
-    echo "error: no Beam credentials: neither a tbot identity file at" >&2
-    echo "       $IDENTITY nor a tsh profile in $TSH_HOME." >&2
+if [[ ! -r $TSH_HOME/current-profile ]]; then
+    echo "error: no Beam credentials: no tsh profile in $TSH_HOME." >&2
     echo "       beamsig signs with the Beam's Teleport certificate; without" >&2
     echo "       one there is nothing to sign with." >&2
     exit 1

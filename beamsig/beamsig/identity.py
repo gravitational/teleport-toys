@@ -1,23 +1,9 @@
-"""Find and parse a Beam's Teleport credentials.
+"""Find and parse a Beam's Teleport credentials, in its tsh profile (~/.tsh).
 
-Beams have shipped them in two layouts, and both are supported:
-
-  * A tbot identity file (earlier Beams, $TELEPORT_IDENTITY_FILE, by default
-    /var/run/tbot/identity/identity): a concatenation of PEM-ish blocks and
-    OpenSSH one-liners:
-
-      -----BEGIN PIV YUBIKEY PRIVATE KEY-----   (JSON hardware key reference, NOT a key)
-      ecdsa-sha2-nistp256-cert-v01@openssh.com AAAA...   (SSH user cert)
-      -----BEGIN CERTIFICATE-----               (x509 leaf, then CA chain)
-      @cert-authority <hosts> ecdsa-... type=host  (SSH host CA, known_hosts format)
-
-  * A tsh profile (current Beams, ~/.tsh): the same PIV reference in
-    keys/<proxy>/<user>.key, the SSH certificate in
-    keys/<proxy>/<user>-ssh/<cluster>-cert.pub, and the X.509 leaf in
-    keys/<proxy>/<user>.crt.
-
-Either way the private key is not there: the PIV reference names a key held
-by the agent in $TELEPORT_LOGIN_AGENT_DIR (earlier: $TELEPORT_KEY_AGENT_DIR).
+keys/<proxy>/<user>.key holds a PIV reference (-----BEGIN PIV YUBIKEY PRIVATE
+KEY-----, JSON naming a hardware key, NOT a key), and
+keys/<proxy>/<user>-ssh/<cluster>-cert.pub the SSH certificate. The private
+key is held by the agent in $TELEPORT_LOGIN_AGENT_DIR.
 """
 import base64
 import json
@@ -25,11 +11,7 @@ import os
 import re
 from dataclasses import dataclass
 
-DEFAULT_IDENTITY = os.environ.get("TELEPORT_IDENTITY_FILE",
-                                  "/var/run/tbot/identity/identity")
-DEFAULT_AGENT_DIR = (os.environ.get("TELEPORT_LOGIN_AGENT_DIR")
-                     or os.environ.get("TELEPORT_KEY_AGENT_DIR")
-                     or "/var/run/tbot/identity")
+DEFAULT_AGENT_DIR = os.environ.get("TELEPORT_LOGIN_AGENT_DIR") or "/var/run/tbot/identity"
 
 PIV_SLOT_ENUM = {0x9A: 1, 0x9C: 2, 0x9D: 3, 0x9E: 4}
 
@@ -79,25 +61,8 @@ def _profile_paths(home: str = None):
             os.path.join(keys, f"{user}-ssh", f"{cluster}-cert.pub"))
 
 
-def default_source() -> str:
-    """Where load() will read from: an identity file, or a tsh home."""
-    if os.environ.get("TELEPORT_IDENTITY_FILE") or os.path.exists(DEFAULT_IDENTITY):
-        return DEFAULT_IDENTITY
-    return tsh_home()
-
-
-def load() -> Identity:
-    """Load from $TELEPORT_IDENTITY_FILE / the tbot identity file, else the
-    tsh profile."""
-    path = default_source()
-    if os.path.isdir(path):
-        return load_profile(path)
-    with open(path, "r") as f:
-        text = f.read()
-    return _parse(text, path)
-
-
-def load_profile(home: str = None) -> Identity:
+def load(home: str = None) -> Identity:
+    """Load the current tsh profile."""
     key_path, cert_path = _profile_paths(home)
     text = ""
     for p in (key_path, cert_path):

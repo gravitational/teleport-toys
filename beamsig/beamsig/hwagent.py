@@ -5,8 +5,7 @@ PIV slot reference; the actual key lives behind this agent. The agent listens
 on <agent dir>/agent.sock and speaks gRPC wrapped in TLS, using
 <agent dir>/cert.pem as both the server cert and the CA the client is
 expected to pin. There is NO client authentication. The agent dir is
-$TELEPORT_LOGIN_AGENT_DIR on current Beams, $TELEPORT_KEY_AGENT_DIR on earlier
-ones.
+$TELEPORT_LOGIN_AGENT_DIR.
 """
 import os
 import sys
