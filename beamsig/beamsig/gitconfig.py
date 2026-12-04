@@ -76,6 +76,9 @@ def restore(path: str):
         if current != prev:               # equal if the write failed: apply records first
             _set_all(key, prev)
         (restored if prev else removed).append(key)
+    gc = os.path.expanduser("~/.gitconfig")
+    if os.path.isfile(gc) and os.path.getsize(gc) == 0:   # beamsig's keys were all it held
+        os.remove(gc)
     try:
         os.remove(path)
     except FileNotFoundError:

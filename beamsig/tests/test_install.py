@@ -88,6 +88,13 @@ def test_a_write_that_never_landed_is_restored_not_kept(home):
     assert cfg("user.name") == "Real Person"
 
 
+def test_undo_removes_the_gitconfig_it_left_empty(home):
+    rec = str(home / "record.json")
+    gitconfig.apply(rec, {"user.name": "beam-x"})
+    gitconfig.restore(rec)
+    assert not (home / ".gitconfig").exists()
+
+
 @pytest.fixture
 def install(home, tsh_home):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
