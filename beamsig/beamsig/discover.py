@@ -141,14 +141,21 @@ def discover(cluster: str, timeout: float = 10.0,
     for the cluster is returned as it is, never replaced.
 
     Raises DiscoveryRefused with a usable explanation on any refusal, and
-    PinConflict when `known` holds a CA for the cluster, or when `ca_fp` (the
-    CA that signed the certificate) is not among the CAs found for it.
+    PinConflict when `known` holds a CA for the cluster that is not `ca_fp`
+    (the CA that signed the certificate), or when `ca_fp` is not among the
+    CAs found for it.
     """
     c = norm_cluster(cluster)
     cache = cache or cache_dir()
-    for a in [*known, *store_pins()]:
-        if a.cluster and norm_cluster(a.cluster) == c:
-            raise _conflict(cluster, a)
+    pins = [a for a in [*known, *store_pins()]
+            if a.cluster and norm_cluster(a.cluster) == c]
+    for a in pins:
+        if a.fingerprint == ca_fp:      # only when --ca replaced the store
+            raise DiscoveryRefused(
+                f"the CA that signed it is pinned for {cluster!r} in {a.source}, "
+                f"but --ca leaves that pin out; add --ca {a.source} or drop --ca")
+    if pins:
+        raise _conflict(cluster, pins[0])
     if not valid_cluster(c):
         raise DiscoveryRefused(
             f"the certificate names {cluster!r} as its cluster, which is not a "

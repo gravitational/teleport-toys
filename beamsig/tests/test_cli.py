@@ -209,6 +209,16 @@ def test_a_store_pin_wins_over_ca(capsys, tmp_path, monkeypatch, mint):
     assert fetched == []
 
 
+def test_a_pinned_signer_left_out_by_ca_is_untrusted_not_forged(capsys, tmp_path, mint):
+    """CLUSTER's pin signed it, but --ca names only another CA."""
+    shutil.copy(CA, store() / f"{CLUSTER}.ca")
+    other = tmp_path / "other.ca"
+    other.write_text(mint.ca_line("other CA"))
+    rc, _, err = run(capsys, *verify_args(ca=str(other)))
+    assert rc == 3
+    assert "--ca leaves that pin out" in err and "not signed by" not in err
+
+
 @pytest.mark.parametrize("sig", ["sig-forged.sig", "sig-forged-upper.sig", "sig-forged-dot.sig"])
 def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, monkeypatch, sig):
     shutil.copy(CA, store() / f"{CLUSTER}.ca")
