@@ -3,7 +3,6 @@
 #
 #   bin/install-global.sh              install
 #   bin/install-global.sh --no-autosign    install, but don't sign by default
-#   bin/install-global.sh --showsig        install, and show sigs in plain git log too
 #
 # After this, `git commit` in ANY repository in this beam is signed by the beam,
 # and `git log --show-signature` shows who signed it. No ssh-agent and no
@@ -20,11 +19,10 @@ RECORD="$CFG/gitconfig-installed"
 # -P keeps the current folder off the import path (-I would also drop PYTHONPATH).
 gitconfig() { PYTHONPATH="$LAB" python3 -P -m beamsig.gitconfig "$@"; }
 
-AUTOSIGN=true; SHOWSIG=false
+AUTOSIGN=true
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-autosign) AUTOSIGN=false ;;
-    --showsig)     SHOWSIG=true ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -114,9 +112,7 @@ PY
 echo "== writing ~/.gitconfig =="
 # Always set the signing keys, so --no-autosign on a re-install turns signing
 # off; uninstall still puts back whatever the user had before. No tag.gpgsign:
-# it makes every `git tag` annotated, which needs an editor. log.showSignature
-# is off unless --showsig, because it puts the signature report into the
-# output of `git log --format=%H` that scripts read.
+# it makes every `git tag` annotated, which needs an editor.
 SETTINGS=(
   "user.name=beam-$BEAM_ID"
   "user.email=$OWNER_EMAIL"
@@ -125,6 +121,5 @@ SETTINGS=(
   "gpg.ssh.allowedSignersFile=$CFG/allowed_signers"
   "user.signingkey=$CFG/beam-cert.pub"
   "commit.gpgsign=$AUTOSIGN"
-  "log.showSignature=$SHOWSIG"
 )
 gitconfig apply "$RECORD" "${SETTINGS[@]}"

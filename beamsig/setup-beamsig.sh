@@ -16,7 +16,6 @@
 # Usage:
 #   setup-beamsig.sh                 install
 #   setup-beamsig.sh --no-autosign   install, but don't sign by default
-#   setup-beamsig.sh --showsig       install, and show sigs in plain git log too
 #   setup-beamsig.sh --uninstall     remove what this installed
 #
 # Environment:
@@ -55,7 +54,7 @@ remove_dir() { # remove_dir <dir> <is_install|is_config>
 
 for arg in "$@"; do
     case "$arg" in
-        --no-autosign | --showsig) INSTALL_ARGS+=("$arg") ;;
+        --no-autosign) INSTALL_ARGS+=("$arg") ;;
         --uninstall)
             # ~/.gitconfig points into $DIR until it is restored, so keep $DIR until then.
             if [[ -f $CFG/gitconfig-installed ]] &&
