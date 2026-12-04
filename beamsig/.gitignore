@@ -2,31 +2,7 @@
 venv/
 gen/
 __pycache__/
-*.pyc
 .pytest_cache/
-
-# --- runtime state ---
-ca/
-
-# --- DELIBERATELY NOT COMMITTED ---------------------------------------------
-# Copies of the live tbot identity file, whole or split into its parts. These
-# contain the beam's SSH and X.509 certificates (and the owner's email, roles
-# and login IP). No private key can
-# be in them -- the beam key is non-exportable -- but they are credential files,
-# they trip secret scanners on the "BEGIN PIV YUBIKEY PRIVATE KEY" header, and
-# the certs expire 61 minutes after issue anyway.
-archive/
-inventory/
-split/
-
-# Local scratch CA and user keys. Globbed, not enumerated, so a new directory
-# is covered too. Never commit private keys, even disposable ones.
-/exp[0-9]*/
-/exp-*/
-testkeys/
-
-# Nested scratch git repositories.
-repos/
 
 # Local Claude Code settings
 .claude/

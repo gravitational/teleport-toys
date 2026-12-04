@@ -101,14 +101,8 @@ trap 'rm -rf "$stage"' EXIT
 tarball=$stage/beamsig.tar.gz
 
 echo 'Packing the checkout...'
-# Pack from an allowlist, not a list of excludes. `git ls-files --cached
-# --others --exclude-standard` is tracked files plus untracked ones that
-# .gitignore does not cover, so local uncommitted edits come along while
-# anything ignored stays behind. That matters: .gitignore deliberately hides
-# local scratch CA and user private keys, the archived copies of the tbot
-# identity file, and the 68M virtualenv, which is rebuilt on the Beam.
-# macOS tar (bsdtar) would otherwise add extended attributes and AppleDouble
-# files, which GNU tar on the Beam warns about for every file.
+# Pack what git tracks plus untracked files .gitignore does not cover, so local edits
+# come along and the virtualenv stays behind. bsdtar flags keep macOS metadata out.
 tar_flags=()
 if tar --version 2>/dev/null | grep -q bsdtar; then
     export COPYFILE_DISABLE=1
