@@ -130,7 +130,7 @@
     }
     if (res.status === 404) {
       throw new Error(
-        "commit not found via the API — a private repository needs a token with " +
+        "commit not found via the API; a private repository needs a token with " +
           "access to it (extension options)"
       );
     }

@@ -177,7 +177,7 @@ p = await page(GOODURL, HEADER, { pinNone: true, exportFor: serve });
 ok("as shipped, with no CA at all, discovery verifies it", p.asked.join() === "example.beams.run" && T(p).includes("Signed by beam"), `${p.asked} ${T(p).slice(0, 80)}`);
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: [] } });
 ok("an empty allowlist turns it off: nothing is fetched", p.asked.length === 0);
-ok("...and the panel says the cluster's CA is not added, and discovery is turned off", T(p).includes("Untrusted cluster: its CA is not added") && T(p).includes("turned off") && T(p).includes("add the cluster's CA in the extension options"), T(p));
+ok("...and the panel says the cluster is untrusted, and discovery is turned off", p.d.querySelector(".beamsig-head-title")?.textContent === "Untrusted cluster" && T(p).includes("turned off") && T(p).includes("add the cluster's CA in the extension options"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { ...ALLOW } });
 ok("asked the cluster named in the cert", p.asked.join() === "example.beams.run", p.asked.join());
@@ -195,7 +195,7 @@ p = await page(GOODURL, HEADER, { exportFor: () => FIXTURE_CA, store: { extraCAs
 ok("an added CA that does not verify: add the new CA next to it, not replace it", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the CA box") && !T(p).includes("replace"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => null, store: { ...ALLOW } });
-ok("unreachable cluster => info panel, says the CA is not added and discovery failed", T(p).includes("Untrusted cluster: its CA is not added") && T(p).includes("discovery failed") && p.d.querySelector(".beamsig-info"), T(p));
+ok("unreachable cluster => info panel, says the cluster is untrusted and discovery failed", p.d.querySelector(".beamsig-head-title")?.textContent === "Untrusted cluster" && T(p).includes("discovery failed") && p.d.querySelector(".beamsig-info"), T(p));
 ok("...and nothing is pinned", !Object.keys(p.store).some((k) => k.startsWith("pin:")));
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => OTHER_CA.replace("other", "example"), store: { ...ALLOW } });
 ok("cluster serves a different CA => FAILED (false claim)", T(p).includes("did NOT verify") && T(p).includes("claims cluster"), T(p));

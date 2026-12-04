@@ -90,7 +90,7 @@
             ? "the cluster whose CA verified this"
             : "from the certificate, unpinned"
           : link.kind === "user"
-          ? "the beam acts for them — NOT the signer"
+          ? "the beam acts for them; NOT the signer"
           : "the signer";
       const r = el("div", "beamsig-chain-line");
       r.appendChild(el("span", "beamsig-chain-link", line));
@@ -119,7 +119,7 @@
     );
     if (att.clusterClaimed && att.clusterClaimed !== att.cluster) {
       a.appendChild(
-        row("cluster claimed", att.clusterClaimed, "what the certificate says — NOT authoritative", "selfreported")
+        row("cluster claimed", att.clusterClaimed, "what the certificate says; NOT authoritative", "selfreported")
       );
     }
     a.appendChild(row("roles at issuance", att.roles.join(", "), "", "attested"));
@@ -135,7 +135,7 @@
       const ownerRow = row(
         "owner",
         att.owner,
-        "the beam acts for them — NOT the signer, and did not review this",
+        "the beam acts for them; NOT the signer, and may not have reviewed this",
         "attested"
       );
       ownerRow.classList.add("beamsig-owner");
@@ -189,7 +189,7 @@
         row(
           "beam alias",
           "unavailable",
-          "this certificate does not carry the alias — only the UUID is attested",
+          "this certificate does not carry the alias; only the UUID is attested",
           "unchecked"
         )
       );

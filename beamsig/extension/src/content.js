@@ -286,7 +286,7 @@
       case "untrusted":
         mount(
           ui.failPanel(
-            "Untrusted cluster: its CA is not added",
+            "Untrusted cluster",
             `${result.message}. To trust it, add the cluster's CA in the extension options.`,
             fromCache,
             "info"

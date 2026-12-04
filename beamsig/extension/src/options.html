@@ -90,8 +90,8 @@
       Verifies Teleport Beam signatures on GitHub commits in your browser. GitHub
       reports these as <strong>Unverified</strong> because it matches SSH
       signatures only against registered keys and has no notion of an SSH
-      certificate authority — that is GitHub's model, not a defect in the
-      signature.
+      certificate authority, so the label says nothing about the signature
+      itself.
     </p>
 
     <h2>Trust anchor</h2>
@@ -126,8 +126,8 @@
     <h2>GitHub API</h2>
     <label for="githubToken">Personal access token (optional)</label>
     <div class="hint">
-      Unauthenticated requests are limited to 60/hour per IP, which a few commit
-      pages will exhaust. A token raises that to 5,000/hour and is also needed
+      Unauthenticated requests are limited to 60/hour per IP. A token raises
+      that to 5,000/hour and is also needed
       for private repositories. For those, use a fine-grained token with
       read-only <strong>Contents</strong> access, or a classic token with
       <code>repo</code> scope.
