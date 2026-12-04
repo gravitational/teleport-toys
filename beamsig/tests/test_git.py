@@ -1,5 +1,6 @@
 """Signed git commits, end to end: git driving bin/git-beamsig-keygen as
 gpg.ssh.program, and `beamsig verify-commit`."""
+import datetime
 import json
 import os
 import shutil
@@ -61,6 +62,22 @@ def test_good_commit_verifies_in_any_time_zone(repo, tz):
     assert p.returncode == 0, p.stderr.decode()
     out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": tz}).stdout.decode().strip()
     assert out == f"G beam-{BEAM_ID}@{CLUSTER}"
+
+
+def test_ssh_keygen_gets_the_commit_time_in_utc(repo, tmp_path):
+    """git sends New York summer time; OpenSSH 10.0 to 10.5 would read it an hour off."""
+    fake, log = tmp_path / "fake", tmp_path / "ssh-keygen.log"
+    fake.mkdir()
+    (fake / "ssh-keygen").write_text(
+        f'#!/bin/sh\nfor a; do case $a in -Overify-time=*) echo "TZ=$TZ $a" >>{log} ;; esac; done\n'
+        f'exec {shutil.which("ssh-keygen")} "$@"\n')
+    (fake / "ssh-keygen").chmod(0o755)
+    path = os.pathsep.join([str(fake), os.path.dirname(sys.executable), os.environ["PATH"]])
+    sha = repo.commit_at(INSIDE, "-0400")
+    out = repo("log", "-1", "--format=%G?", sha, extra={"TZ": "America/New_York", "PATH": path})
+    assert out.stdout.decode().strip() == "G"
+    utc = datetime.datetime.fromtimestamp(INSIDE, datetime.timezone.utc).strftime("%Y%m%d%H%M%S")
+    assert set(log.read_text().splitlines()) == {f"TZ=UTC -Overify-time={utc}"}
 
 
 @pytest.mark.parametrize("when, tz", [(1793511000, "-0400"),   # 01:30 EDT, 05:30Z
