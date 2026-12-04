@@ -2,43 +2,11 @@
 venv/
 gen/
 __pycache__/
-*.pyc
 .pytest_cache/
-
-# --- runtime state ---
-run/
-ca/
-
-# --- DELIBERATELY NOT COMMITTED ---------------------------------------------
-# Copies of the live tbot identity file (split/ is split-identity.sh's
-# default output directory). These contain the beam's SSH and X.509
-# certificates (and the owner's email, roles and login IP). No private key can
-# be in them -- the beam key is non-exportable -- but they are credential files,
-# they trip secret scanners on the "BEGIN PIV YUBIKEY PRIVATE KEY" header, and
-# the certs expire 61 minutes after issue anyway.
-archive/
-inventory/
-split/
-
-# Local scratch CA and user keys. Globbed, not enumerated, so a new directory
-# is covered too. Never commit private keys, even disposable ones.
-/exp[0-9]*/
-/exp-*/
-testkeys/
-
-# Demo recordings that demo/make-gifs.sh regenerates; only
-# beamsig-install-short.gif and beamsig-commit.gif are committed.
-/demo/*.cast
-/demo/beamsig-install.gif
-
-# Nested scratch git repositories.
-repos/
-
-# runtime log of the ssh-agent shim
-logs/agent.log
 
 # Local Claude Code settings
 .claude/
 
 # npm dev dependencies for the extension test suite (jsdom).
 node_modules/
+package-lock.json

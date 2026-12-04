@@ -1,44 +1,19 @@
 #!/usr/bin/env bash
-# Install and configure beamsig on a Beam.
-#
-# Makes every git repository on this Beam sign its commits with the Beam's own
-# Teleport identity, and makes `git log` report which Beam signed. Verification
-# chains to the cluster's SSH user CA, so a signature stays checkable offline
-# after the Beam and its certificates are gone.
-#
-# This runs ON the Beam and assumes beamsig has been copied here already: it
-# never clones, fetches or reaches any git remote, because a Beam is not
-# guaranteed to have credentials for one. Use ./main.sh <beam> from a machine
-# that has the checkout; it copies this script plus a tarball of the tree.
-#
-# Source is taken from, in order:
-#   1. the directory containing this script, if it looks like a beamsig tree
-#   2. beamsig.tar.gz (or $BEAMSIG_TARBALL) sitting next to this script
-#
-# Usage:
-#   setup-beamsig.sh                 install
-#   setup-beamsig.sh --no-autosign   install, but don't sign by default
-#   setup-beamsig.sh --showsig       install, and show sigs in plain git log too
-#   setup-beamsig.sh --uninstall     remove what this installed
-#
-# Environment:
-#   BEAMSIG_DIR      install location  (default $HOME/.beamsig)
-#   BEAMSIG_TARBALL  explicit tarball path
-#
-# Everything it writes lives in $BEAMSIG_DIR, ~/.config/beamsig and the beamsig
-# keys in ~/.gitconfig. Uninstall removes a ~/.gitconfig key only while it still
-# holds the value beamsig set. Nothing persists beyond the Beam.
+# Install beamsig on this Beam, or remove it. Runs on the Beam from the copy
+# main.sh makes, with beamsig.tar.gz beside it; nothing is fetched from git.
+# Usage: setup-beamsig.sh [--no-autosign | --uninstall]
+# Installs into $BEAMSIG_DIR (default ~/.beamsig). Uninstall puts back each
+# ~/.gitconfig key that still holds the value beamsig set.
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DIR="${BEAMSIG_DIR:-$HOME/.beamsig}"
 CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
 INSTALL_ARGS=()
-AUTOSIGN=true SHOWSIG=false
 
 # $BEAMSIG_DIR and $BEAMSIG_CONFIG_DIR come from the environment, so never
 # delete either unless it is plainly ours.
-is_install() { [[ -f $1/.beamsig-install || ( -f $1/bin/setup.sh && -f $1/beamsig/cli.py && -f $1/setup-beamsig.sh ) ]]; }
+is_install() { [[ -f $1/.beamsig-install ]]; }  # written before unpacking
 is_config() { [[ -f $1/.beamsig-config ]]; }  # bin/install-global.sh writes it
 remove_dir() { # remove_dir <dir> <is_install|is_config>
     local d=$1 check=$2 real
@@ -58,20 +33,23 @@ remove_dir() { # remove_dir <dir> <is_install|is_config>
 
 for arg in "$@"; do
     case "$arg" in
-        --no-autosign) INSTALL_ARGS+=("$arg"); AUTOSIGN=false ;;
-        --showsig) INSTALL_ARGS+=("$arg"); SHOWSIG=true ;;
-        --no-showsig) INSTALL_ARGS+=("$arg"); SHOWSIG=false ;;
+        --no-autosign) INSTALL_ARGS+=("$arg") ;;
         --uninstall)
-            if [[ -x "$DIR/bin/install-global.sh" ]]; then
-                BEAMSIG_UNINSTALLING=1 "$DIR/bin/install-global.sh" --uninstall
-            elif [[ -f $CFG/gitconfig-installed ]]; then
-                # Without the install tree there is nothing to restore the
-                # saved settings with, so keep the record rather than lose it.
-                echo "note: $DIR/bin/install-global.sh is missing; ~/.gitconfig left alone." >&2
-                echo "      Its previous values are recorded in $CFG/gitconfig-installed." >&2
-                remove_dir "$DIR" is_install
+            # ~/.gitconfig points into $DIR and $CFG until it is restored, so keep both until then.
+            if [[ -f $CFG/gitconfig-installed ]] &&
+                ! python3 -I "$DIR/beamsig/gitconfig.py" restore "$CFG/gitconfig-installed"; then
+                echo "error: could not restore ~/.gitconfig, so $DIR and $CFG/gitconfig-installed are kept" >&2
                 exit 1
             fi
+            for kd in "gpg.ssh.program=$DIR" "user.signingkey=$CFG" "gpg.ssh.allowedSignersFile=$CFG"; do
+                if [[ "$(git config --global "${kd%%=*}" || true)" == "${kd#*=}"/* ]]; then
+                    echo "error: ~/.gitconfig still points at beamsig (${kd%%=*}), so $DIR and $CFG are kept." >&2
+                    echo "       Unset gpg.format, gpg.ssh.program, user.signingkey, gpg.ssh.allowedSignersFile" >&2
+                    echo "       and commit.gpgsign with git config --global --unset <key>, set user.name" >&2
+                    echo "       and user.email back, then uninstall again." >&2
+                    exit 1
+                fi
+            done
             remove_dir "$DIR" is_install && remove_dir "$CFG" is_config || exit 1
             printf 'Removed %s and %s\n' "$DIR" "$CFG"
             exit 0
@@ -83,10 +61,9 @@ for arg in "$@"; do
     esac
 done
 
-: "${HOME:?HOME must be set}"
-: "${BEAM_ID:?BEAM_ID is not set; run this on a Beam}"
-: "${BEAM_ALIAS:?BEAM_ALIAS is not set; run this on a Beam}"
-: "${TELEPORT_CLUSTER:?TELEPORT_CLUSTER is not set; run this on a Beam}"
+: "${BEAM_ID:?BEAM_ID is not set; run this on a beam}"
+: "${BEAM_ALIAS:?BEAM_ALIAS is not set; run this on a beam}"
+: "${TELEPORT_CLUSTER:?TELEPORT_CLUSTER is not set; run this on a beam}"
 
 # No git remote access is needed, and no tsh. curl reaches the cluster's public
 # CA export endpoint, which any Beam can do.
@@ -99,15 +76,12 @@ done
 
 # The Beam's own credential. Everything below depends on it, and on the agent
 # that holds the (non-exportable) private key it refers to.
-# Earlier Beams wrote a tbot identity file; current ones keep a tsh profile.
-IDENTITY="${TELEPORT_IDENTITY_FILE:-/var/run/tbot/identity/identity}"
 TSH_HOME="${TELEPORT_HOME:-$HOME/.tsh}"
-AGENT_DIR="${TELEPORT_LOGIN_AGENT_DIR:-${TELEPORT_KEY_AGENT_DIR:-/var/run/tbot/identity}}"
+AGENT_DIR="${TELEPORT_LOGIN_AGENT_DIR:-/var/run/tbot/identity}"
 
-if [[ ! -r $IDENTITY && ! -r $TSH_HOME/current-profile ]]; then
-    echo "error: no Beam credentials: neither a tbot identity file at" >&2
-    echo "       $IDENTITY nor a tsh profile in $TSH_HOME." >&2
-    echo "       beamsig signs with the Beam's Teleport certificate; without" >&2
+if [[ ! -r $TSH_HOME/current-profile ]]; then
+    echo "error: no beam credentials: no tsh profile in $TSH_HOME." >&2
+    echo "       beamsig signs with the beam's Teleport certificate; without" >&2
     echo "       one there is nothing to sign with." >&2
     exit 1
 fi
@@ -125,78 +99,35 @@ printf 'Configuring beamsig for beam %s (%s) on %s\n\n' \
 # beamsig needs grpcio (to speak to Teleport's hardware key agent) and
 # cryptography, neither of which ships with the Beam image, so it runs out of a
 # virtualenv. Debian splits the venv module into its own package.
-install_venv_pkg() {
-    local versioned
-    versioned="python3.$(python3 -I -c 'import sys; print(sys.version_info.minor)')-venv"
-    sudo apt-get install -y -q python3-venv >/dev/null 2>&1 ||
-        sudo apt-get install -y -q "$versioned" >/dev/null 2>&1
-}
-
 if ! python3 -I -c 'import ensurepip' >/dev/null 2>&1; then
     echo "Installing python3-venv..."
-    # A fresh Beam image can ship with no apt package lists at all, in which
-    # case the install fails with "has no installation candidate". Only pay for
-    # `apt-get update` when that happens.
-    if ! install_venv_pkg; then
-        echo "Refreshing package lists..."
-        sudo apt-get update -q >/dev/null
-        install_venv_pkg || {
-            echo "error: could not install the python3 venv package" >&2
-            exit 1
-        }
-    fi
-fi
-python3 -I -c 'import ensurepip' >/dev/null 2>&1 || {
-    echo "error: python3 venv module still unavailable" >&2
-    exit 1
-}
-
-# --- source ---------------------------------------------------------------
-STAGED_TARBALL=""
-
-if [[ -f "$HERE/bin/setup.sh" && -f "$HERE/beamsig/cli.py" ]]; then
-    # Already unpacked, and this script lives inside the tree.
-    if [[ "$HERE" != "$DIR" ]]; then
-        printf 'Installing from %s into %s\n' "$HERE" "$DIR"
-        remove_dir "$DIR" is_install || exit 1
-        mkdir -p "$DIR"
-        tar -C "$HERE" -cf - \
-            --exclude=./venv --exclude=./.git --exclude=./run \
-            --exclude='*.pyc' --exclude=__pycache__ . | tar -C "$DIR" -xf -
-    else
-        printf 'Using beamsig tree in place at %s\n' "$DIR"
-    fi
-else
-    TARBALL="${BEAMSIG_TARBALL:-$HERE/beamsig.tar.gz}"
-    test -f "$TARBALL" || {
-        echo "error: no beamsig source found." >&2
-        echo "       Looked for a tree at $HERE and a tarball at $TARBALL." >&2
-        echo "       Run ./main.sh <beam> from a machine holding the checkout;" >&2
-        echo "       it copies this script and a tarball of the tree across." >&2
+    sudo apt-get update -q && sudo apt-get install -y -q python3-venv || {
+        echo "error: could not install python3-venv with apt-get" >&2
         exit 1
     }
-    printf 'Unpacking %s into %s\n' "$TARBALL" "$DIR"
-    # Replace any previous install rather than merging into it, so a stale file
-    # from an older copy cannot survive and be picked up.
-    remove_dir "$DIR" is_install || exit 1
-    mkdir -p "$DIR"
-    # Ours from here on, so the next run can replace a failed or wrong unpack.
-    touch "$DIR/.beamsig-install"
-    tar -xzf "$TARBALL" -C "$DIR"
-    STAGED_TARBALL="$TARBALL"
 fi
 
-test -f "$DIR/bin/setup.sh" || {
-    echo "error: $DIR does not look like a beamsig tree (no bin/setup.sh)" >&2
+# --- source ---------------------------------------------------------------
+TARBALL="$HERE/beamsig.tar.gz"
+test -f "$TARBALL" || {
+    echo "error: no beamsig tarball at $TARBALL." >&2
+    echo "       Run ./main.sh <beam-name> from a clone of the repository;" >&2
+    echo "       it copies this script and the tarball across." >&2
     exit 1
 }
-chmod +x "$DIR"/bin/* "$DIR"/setup-beamsig.sh 2>/dev/null || true
+printf 'Unpacking %s into %s\n' "$TARBALL" "$DIR"
+# Replace any previous install rather than merging into it, so a stale file
+# from an older copy cannot survive and be picked up.
+remove_dir "$DIR" is_install || exit 1
+mkdir -p "$DIR"
+# Ours from here on, so the next run can replace a failed or wrong unpack.
 touch "$DIR/.beamsig-install"
+tar -xzf "$TARBALL" -C "$DIR"
 echo
 
 # --- build + configure ----------------------------------------------------
-# setup.sh builds the venv, generates the hardware key agent gRPC stubs and
-# exports the cluster CAs. install-global.sh writes ~/.gitconfig.
+# setup.sh builds the venv and generates the hardware key agent gRPC stubs;
+# install-global.sh pins the cluster CA and writes ~/.gitconfig.
 BEAMSIG_HOME="$DIR" "$DIR/bin/setup.sh"
 echo
 BEAMSIG_HOME="$DIR" "$DIR/bin/install-global.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
@@ -229,34 +160,11 @@ fi
 # checks git cannot make (pinned CA, bot-name must be a beam, commit time
 # inside the certificate window).
 "$DIR/bin/beamsig" verify-commit HEAD -C "$SMOKE" \
-    --ca "$CFG/pinned-user-ca.txt" --beam-id "$BEAM_ID" >/dev/null
+    --ca "$CFG/trusted/$TELEPORT_CLUSTER.ca" --beam-id "$BEAM_ID" >/dev/null || exit 1  # exit 3 is kept for a refused pin
 
 printf 'Signed and verified as beam-%s\n' "$BEAM_ID"
 
-# Transfer artifacts have served their purpose; don't leave them lying around.
-if [[ -n "$STAGED_TARBALL" ]]; then
-    rm -f "$STAGED_TARBALL"
-fi
-
 cat <<EOF
 
-beamsig is ready.
-
-  installed       $DIR
-  signer          beam-$BEAM_ID
-  alias           $BEAM_ALIAS
-  trust anchor    $CFG/pinned-user-ca.txt
-
-  git commit      signed automatically ($AUTOSIGN; otherwise git commit -S)
-  git log --show-signature  shows the beam that signed (plain git log too: $SHOWSIG)
-  $DIR/bin/beamsig --help
-
-Read "Limitations" in $DIR/README.md before relying on a signature. In
-particular: the owner named in a signature is the person the Beam acts for,
-not the signer; anything running in the Beam can sign as the Beam; and
-because the key never rotates while the certificate is reissued, a signer can
-choose which validity window a verifier sees.
-
-Nothing here outlives the Beam. To remove it now:
-  $DIR/setup-beamsig.sh --uninstall
+Read "Limitations" in $DIR/README.md before relying on a signature.
 EOF

@@ -46,30 +46,15 @@
     return null;
   }
 
-  // Pages that list many commits, where we annotate rows instead.
-  function parseListUrl(url) {
-    const u = new URL(url, location.origin);
-    if (u.hostname !== "github.com") return null;
-    const p = u.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
-    if (p.length < 3) return null;
-    const [owner, repo] = p;
-    if (p[2] === "commits") return { owner, repo, kind: "commits" };
-    if (p[2] === "pull" && p[4] === "commits") return { owner, repo, kind: "pr-commits" };
-    return null;
-  }
-
   // ---- settings and cache ---------------------------------------------------
 
   async function getSettings() {
     const defaults = {
       githubToken: "",
-      annotateLists: true,
-      listBudget: 10,
       // User-added trust anchors (options page); loadCAs() in content.js reads them.
       extraCAs: [],
-      // Discovery allowlist (globs), or null for the default: every Beams
-      // tenant, so it is hands-free. An empty list turns discovery off. See
-      // lib/discover.js.
+      // Discovery: null for on (every Beams tenant, so it is hands-free), []
+      // for off. See lib/discover.js.
       discoverAllow: null,
     };
     try {
@@ -145,7 +130,7 @@
     }
     if (res.status === 404) {
       throw new Error(
-        "commit not found via the API — a private repository needs a token with " +
+        "commit not found via the API; a private repository needs a token with " +
           "access to it (extension options)"
       );
     }
@@ -157,10 +142,7 @@
       sha: json.sha || sha,
       signature: v.signature || null,
       payload: v.payload || null,
-      githubVerified: !!v.verified,
       githubReason: v.reason || null,
-      committerLogin: (json.committer && json.committer.login) || null,
-      htmlUrl: json.html_url || null,
       fetchedAt: Date.now(),
     };
     // A hex-looking branch name passes SHA_RE and moves, even one that is a
@@ -197,14 +179,12 @@
   }
 
   ns.github = {
-    API,
+    CACHE_PREFIX,
     RateLimited,
     parseCommitUrl,
-    parseListUrl,
     getSettings,
     fetchCommitVerification,
     committerTime,
     looksLikeSSHSig,
-    SHA_RE,
   };
 })(typeof globalThis !== "undefined" ? globalThis : self);

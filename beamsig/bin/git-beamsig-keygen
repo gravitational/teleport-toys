@@ -1,54 +1,8 @@
 #!/usr/bin/env python3
-"""A drop-in `gpg.ssh.program` for git that makes signatures beam-aware.
+"""git's gpg.ssh.program: sign as this beam, and add beam checks to verify.
 
-Git drives `gpg.ssh.program` like this:
-
-    sign  : <prog> -Y sign -n git -f <user.signingkey> <payloadfile>
-            (writes <payloadfile>.sig)
-    verify: <prog> -Y find-principals -f <allowed_signers> -s <sig> -Overify-time=<date>
-            <prog> -Y verify -n git -f <allowed_signers> -I <first line of the above>
-                   -s <sig> -Overify-time=<date>                 payload on stdin
-
-Git uses the first line of `find-principals` as the signer it reports in `%GS`,
-and prints whatever `verify` writes as the body of `git log --show-signature`.
-Git reads `%GS` from the first line of the `verify` output, not from
-`find-principals`. So:
-
-  * find-principals -> passed through (retried in the hour DST ends, see
-                       later_fold), so git feeds a genuine cert principal
-                       back to us as -I
-  * verify          -> hand the real work to ssh-keygen, THEN additionally run
-                       beamsig's beam checks, and print a first line naming
-                       `beam-<uuid>@<cluster>` followed by a beam-aware report.
-
-This is not cosmetic. ssh-keygen still does the certificate-chain and
-time-window check, and on top of that we require the certificate to chain to a
-*pinned* Teleport user CA and to carry bot-name@goteleport.com = beam-<uuid>.
-If either fails we exit non-zero and git reports the signature as bad.
-
-Signing is also intercepted, for a practical reason: the beam's certificate is
-replaced every ~20 minutes, so any `user.signingkey` file goes stale and git
-starts failing with "agent refused operation". We therefore ignore the -f value
-entirely, read the *current* certificate out of the identity file on every
-signature, and talk to Teleport's hardware key agent directly. That means no
-ssh-agent daemon and no SSH_AUTH_SOCK are needed, which is what makes a global
-~/.gitconfig setup viable.
-
-Configure per-repo with:
-
-    git config gpg.ssh.program  "$PWD/bin/git-beamsig-keygen"
-    git config log.showSignature true
-
-or beam-wide with `bin/install-global.sh`.
-
-Environment:
-    BEAMSIG_TRUST_STORE directory of <cluster>.ca pins
-                        (default ~/.config/beamsig/trusted)
-    BEAMSIG_CA          single-file CA override
-    BEAMSIG_SSH_KEYGEN  real ssh-keygen (default: ssh-keygen on PATH)
-    BEAMSIG_FORCE_SIGN  set to 1 to sign as the beam whatever user.signingkey is
-    BEAMSIG_ALIAS_MAP   optional "<uuid> <alias>" lines, shown but marked unverified
-    BEAMSIG_PLAIN       set to 1 to disable colour
+Signing reads the current certificate every time, because a user.signingkey
+file goes stale once the beam's certificate is replaced.
 """
 import datetime
 import os
@@ -60,80 +14,18 @@ _HOME = os.environ.get("BEAMSIG_HOME") or os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _HOME)
 
-# git invokes this with whatever python is on PATH, which is usually the system
-# one and has none of our dependencies. Re-exec under the project venv once.
-#
-# Verifying needs only `cryptography`; signing also needs grpc and the
-# generated stubs. So prefer the venv whenever something is missing, but carry
-# on without one if what is here is enough to verify.
-if not os.environ.get("_BEAMSIG_REEXEC"):
-    try:
-        import grpc  # noqa: F401
-        import cryptography  # noqa: F401
-    except ImportError:
-        _venv = os.path.join(_HOME, "venv", "bin", "python")
-        try:
-            import cryptography  # noqa: F401,F811
-            _can_verify = True
-        except ImportError:
-            _can_verify = False
-        if os.path.exists(_venv):
-            os.environ["_BEAMSIG_REEXEC"] = "1"
-            os.environ.setdefault("BEAMSIG_HOME", _HOME)
-            os.execv(_venv, [_venv, os.path.abspath(__file__)] + sys.argv[1:])
-        if not _can_verify:
-            sys.stderr.write(
-                "beamsig: missing dependencies and no venv at %s; run bin/setup.sh\n"
-                % _venv)
-            sys.exit(1)
+# git runs this under whatever python3 is on PATH; the venv has our dependencies.
+_venv = os.path.join(_HOME, "venv", "bin", "python")
+if os.path.exists(_venv) and not os.environ.get("_BEAMSIG_REEXEC"):
+    os.environ["_BEAMSIG_REEXEC"] = "1"
+    os.execv(_venv, [_venv, os.path.abspath(__file__)] + sys.argv[1:])
 
-REAL = (os.environ.get("BEAMSIG_SSH_KEYGEN") or shutil.which("ssh-keygen")
-        or "/usr/bin/ssh-keygen")
-
-# Trust is per tenant. Prefer a directory of cluster-labelled pins so that
-# commits from beams in other tenants verify once their CA is dropped in;
-# BEAMSIG_CA remains as a single-file override.
-_CFG = os.environ.get("BEAMSIG_CONFIG_DIR",
-                      os.path.expanduser("~/.config/beamsig"))
-TRUST_STORE = os.environ.get("BEAMSIG_TRUST_STORE",
-                             os.path.join(_CFG, "trusted"))
-CA_FILE = os.environ.get("BEAMSIG_CA", "")
-
-
-def store_pins():
-    from beamsig import verify as vmod
-    return (vmod.load_trust_anchors([TRUST_STORE], allow_empty=True)
-            if os.path.isdir(TRUST_STORE) else [])
+REAL = shutil.which("ssh-keygen") or "/usr/bin/ssh-keygen"
 
 
 def trust_anchors():
-    """Operator pins first, then the discovery cache.
-
-    Anchors from the cache are flagged, so a discovered CA keeps reporting
-    itself as discovered in `git log` instead of looking operator-pinned.
-    """
-    from beamsig import verify as vmod
-    if CA_FILE:
-        return vmod.load_trust_anchors([CA_FILE], allow_empty=True)
-    out = store_pins()
-    cache = os.path.join(_CFG, "discovered")
-    if os.path.isdir(cache):
-        for a in vmod.load_trust_anchors([cache], allow_empty=True):
-            a.discovered = True
-            out.append(a)
-    if not out:
-        for fallback in (os.path.join(_CFG, "pinned-user-ca.txt"),
-                         os.path.join(_HOME, "ca", "pinned-user-ca.txt")):
-            if os.path.exists(fallback):
-                out += vmod.load_trust_anchors([fallback], allow_empty=True)
-                break
-    return out
-
-_TTY = sys.stdout.isatty() and not os.environ.get("BEAMSIG_PLAIN")
-
-
-def c(code, s):
-    return f"\033[{code}m{s}\033[0m" if _TTY else s
+    from beamsig import discover
+    return discover.trust_anchors()
 
 
 def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
@@ -141,11 +33,11 @@ def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
     git's local verify-time is ambiguous and the first try failed."""
     def run(args):
         return subprocess.run([REAL] + args, input=stdin_data,
-                              stdout=subprocess.PIPE, stderr=stderr)
-    p = run(argv)
-    alt = later_fold(argv) if p.returncode else None
-    if alt:
-        q = run(alt)
+                              stdout=subprocess.PIPE, stderr=stderr,
+                              env={**os.environ, "TZ": "UTC"})
+    p = run(in_utc(argv))
+    if p.returncode and verify_time(argv, fold=1) != verify_time(argv):
+        q = run(in_utc(argv, fold=1))
         if q.returncode == 0:
             return q
     return p
@@ -194,79 +86,29 @@ def verify_time(argv, fold=0):
     return None
 
 
-def later_fold(argv):
-    """argv with -Overify-time as the later instant, in UTC, when git's local
-    time names two (the hour repeated when DST ends); else None. ssh-keygen
-    reads the earlier one, so a short certificate that fits only the later
-    fails a good signature."""
-    # shortcut: assumes ssh-keygen reads the earlier instant (glibc mktime
-    # does) and reads a trailing Z as UTC (OpenSSH 9.6 does). Where either is
-    # false the retry fails and the first result stands; then try both
-    # instants under TZ=UTC instead.
-    late = verify_time(argv, fold=1)
-    if late == verify_time(argv):
-        return None
-    utc = datetime.datetime.fromtimestamp(late, datetime.timezone.utc)
-    return [utc.strftime("-Overify-time=%Y%m%d%H%M%SZ")
+def in_utc(argv, fold=0):
+    """argv with git's local -Overify-time as UTC, for ssh-keygen run under
+    TZ=UTC: before 10.6 it can read a local time an hour off in summer time
+    (10.0 does), and a Z suffix needs 9.1. fold=1 takes the later instant of
+    the hour repeated when DST ends."""
+    t = verify_time(argv, fold)
+    if t is None:
+        return argv
+    utc = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
+    return [utc.strftime("-Overify-time=%Y%m%d%H%M%S")
             if a.startswith("-Overify-time=") else a for a in argv]
 
 
 def claimed_time(payload, argv):
-    """When the signed object says it was made.
-
-    Read it from the committer (or tagger) line of the signed payload itself,
-    which is exact and carries its own zone; fall back to -Overify-time.
-    """
-    head = payload.split(b"\n\n", 1)[0]
-    for key in (b"committer ", b"tagger "):
-        for line in head.split(b"\n"):
-            if line.startswith(key):
-                try:
-                    return int(line.rsplit(b" ", 2)[1])
-                except (IndexError, ValueError):
-                    break
-    return verify_time(argv)
+    """When the signed commit or tag says it was made, else -Overify-time."""
+    from beamsig import gitobj
+    t = gitobj.timestamp(payload)
+    return verify_time(argv) if t is None else t
 
 
 def read_sig(path):
     with open(path, "rb") as f:
         return f.read()
-
-
-def beam_of(sig_bytes):
-    """Return (beam_id, cert) or (None, None) without doing any verification."""
-    try:
-        from beamsig import sshsig, sshcert, verify as vmod
-        s = sshsig.parse(sig_bytes)
-        if not s.is_certificate:
-            return None, None
-        cert = sshcert.parse(s.publickey)
-        name = cert.extensions.get(vmod.BOT_NAME_EXT, b"").decode("utf-8", "replace")
-        m = vmod.BEAM_BOT_RE.match(name)
-        return (m.group(1) if m else None), cert
-    except Exception:
-        return None, None
-
-
-def alias_for(beam_id):
-    """Best-effort, explicitly untrusted: the alias is in no certificate."""
-    if os.environ.get("BEAM_ID") == beam_id and os.environ.get("BEAM_ALIAS"):
-        return os.environ["BEAM_ALIAS"]
-    path = os.environ.get("BEAMSIG_ALIAS_MAP")
-    if path and os.path.exists(path):
-        with open(path) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) >= 2 and parts[0] == beam_id:
-                    return parts[1]
-    return None
-
-
-def iso(t):
-    if t >= 0xFFFFFFFFFFFFFFFF:
-        return "forever"
-    return datetime.datetime.fromtimestamp(
-        t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def false_claim(e):
@@ -278,7 +120,7 @@ def false_claim(e):
         return None
     try:
         disc_mod.discover(e.cluster_claimed, offline=True, ca_fp=e.ca_fp,
-                          known=trust_anchors() + store_pins())
+                          known=trust_anchors())
     except disc_mod.PinConflict as why:
         return f"FALSE CLUSTER CLAIM: {why}"
     except Exception:
@@ -304,9 +146,9 @@ def do_verify(argv):
             sig, payload, trust_anchors(),
             namespace="git",
             claimed_time=claimed_time(payload, argv),
-            claimed_time_source="git commit date", require_beam=True)
+            claimed_time_source="git commit date")
     except Exception as e:
-        print(c("31", f"BAD beam signature: {false_claim(e) or e}"))
+        print(f"BAD beam signature: {false_claim(e) or e}")
         return 1
 
     # The FIRST line must match the shape git's parse_ssh_output() expects:
@@ -332,61 +174,35 @@ def do_verify(argv):
         if link["kind"] == "cluster":
             note = mark.get(att.cluster_trust, "")
         elif link["kind"] == "user":
-            note = "  " + c("33", "(the beam acts for them; NOT the signer)")
-        elif link["kind"] == "beam" and not link.get("name"):
-            alias = alias_for(att.beam_id)
-            if alias:
-                line = line[:-1] + f", {alias}" + ")"
-                note = "  " + c("33", "(alias self-reported, not in the certificate)")
+            note = "  (the beam acts for them; NOT the signer)"
         body.append(f"  {line}{note}")
     body.append(f"  bot instance  {att.bot_instance_id}")
-    if att.delegation_session_id:
-        body.append(f"  delegation    {att.delegation_session_id}")
     body.append(f"  roles         {', '.join(att.roles)}")
-    body.append(f"  cert window   {iso(att.valid_after)} .. {iso(att.valid_before)}")
+    body.append(f"  cert window   {vmod._iso(att.valid_after)} .. {vmod._iso(att.valid_before)}")
     ct = att.claimed_time
-    body.append(f"  commit time   {iso(ct) if ct else '(unknown)'}"
+    body.append(f"  signing time  {vmod._iso(ct) if ct else '(unknown)'}"
                 + ("  in window" if ct else ""))
     body.append(f"  teleport CA   {att.ca_fp}")
 
-    # The robot goes beside the identity block. detect() returns "blocks" here
-    # because git has a pager open, so this is colour codes only -- an inline
-    # image would be eaten by less and its base64 sprayed across the screen.
-    try:
-        from beamsig import termavatar
-        # Seeded like the extension: a beam is (cluster, beam id).
-        robot = termavatar.render(f"{att.cluster}/{att.beam_id}", cols=12)
-        body = termavatar.side_by_side(robot, body)
-    except Exception:
-        pass
     for line in body:
         print(line)
 
     for w in att.warnings:
-        print("  " + c("33", "! " + w))
-    if ct is None:
-        print("  " + c("33", "! no commit time supplied; window not checked"))
+        print("  ! " + w)
     return 0
 
 
 def _is_beam_signingkey(path):
-    """Should we take over signing, or hand back to the real ssh-keygen?
-
-    Taking over unconditionally was wrong: installed globally, it hijacked
-    every signature in every repository, so a user could not sign with their
-    own key, and `user.signingkey` was silently ignored. Only claim the
-    signature when the configured key really is meant to be the beam.
-    """
-    if os.environ.get("BEAMSIG_FORCE_SIGN"):
-        return True
+    """Is user.signingkey the beam? If not, the real ssh-keygen signs, so a
+    user's own key still works."""
     if not path:
         return True
     # A placeholder like `beam`, or a path we manage, or a path that no longer
     # exists (a certificate file that rotated out from under git).
     if not os.path.exists(path):
         return True
-    cfg = os.path.realpath(os.environ.get(
-        "BEAMSIG_CONFIG_DIR", os.path.expanduser("~/.config/beamsig")))
+    from beamsig import discover
+    cfg = os.path.realpath(discover.config_dir())
     try:
         if os.path.realpath(path).startswith(cfg + os.sep):
             return True
@@ -405,12 +221,7 @@ def _is_beam_signingkey(path):
 
 
 def do_sign(argv):
-    """Sign with the CURRENT beam certificate, via the hardware key agent.
-
-    The -f value is ignored once we have decided this is a beam signature: a
-    file written even 20 minutes ago holds a superseded certificate, and
-    offering that to the agent fails with "agent refused operation".
-    """
+    """Sign with the current beam certificate: the -f file may hold a replaced one."""
     if not _is_beam_signingkey(opt_value(argv, "-f")):
         os.execv(REAL, [REAL] + argv)   # not ours; let OpenSSH handle it
     namespace = opt_value(argv, "-n") or "git"
@@ -432,33 +243,7 @@ def do_sign(argv):
         return 1
     with open(payload_file + ".sig", "wb") as f:
         f.write(armored)
-    _refresh_cert_cache()
     return 0
-
-
-def _refresh_cert_cache():
-    """Keep ~/.config/beamsig/beam-cert.pub current.
-
-    We ignore user.signingkey, but other tools (and anyone who disables this
-    shim) will read that file, and a certificate more than ~20 minutes old is
-    useless. Cheap to keep honest, so do it opportunistically.
-    """
-    cfg = os.environ.get("BEAMSIG_CONFIG_DIR",
-                         os.path.expanduser("~/.config/beamsig"))
-    dest = os.path.join(cfg, "beam-cert.pub")
-    if not os.path.isdir(cfg):
-        return
-    try:
-        from beamsig import identity as ident_mod
-        line = ident_mod.load().ssh_cert_line
-        if os.path.exists(dest) and open(dest, "rb").read().strip() == line.strip():
-            return
-        tmp = dest + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(line + b"\n")
-        os.replace(tmp, dest)
-    except Exception:
-        pass
 
 
 def do_check_novalidate(argv):
@@ -489,7 +274,7 @@ def do_check_novalidate(argv):
 def _explain_unknown_tenant(sig, payload, argv):
     """Say who the certificate claims to be, clearly marked unverified."""
     try:
-        from beamsig import verify as vmod
+        from beamsig import allowedsigners, verify as vmod
         from beamsig import discover as disc_mod
     except Exception:
         return
@@ -497,80 +282,54 @@ def _explain_unknown_tenant(sig, payload, argv):
     try:
         att = vmod.verify_sshsig(sig, payload, trust_anchors(),
                                  namespace="git",
-                                 claimed_time=claimed_time(payload, argv),
-                                 require_beam=True)
-        # We can verify it but stock ssh-keygen could not, which means
-        # allowed_signers has fallen behind the trust store -- e.g. after
-        # install-global.sh rewrote it, or a CA was pinned by hand. Without
-        # this the commit stays at %G?=U forever, because the discovery path
-        # that normally rewrites the file is never reached.
-        try:
-            from beamsig import allowedsigners
-            target = git_allowed_signers() or allowedsigners.default_path()
-            n = allowedsigners.sync(target)
-            if n >= 0:
-                print(c("33", f"allowed_signers was out of step with the trust "
-                              f"store for {att.cluster}; regenerated it "
-                              f"({n} CAs). Re-run git to verify."))
-            else:
-                print(c("33", f"{target} is hand-maintained and lacks the CA "
-                              f"for {att.cluster}; add it to verify this."))
-        except Exception:
-            pass
-        return
+                                 claimed_time=claimed_time(payload, argv))
     except vmod.UnknownTenant as exc:
         unknown = exc                     # `except ... as e` unbinds e on exit
     except Exception:
         return
     e = unknown
-    # Fetch the CA for the cluster named by the certificate. Verified HTTPS, so
-    # the hostname is authenticated; the cluster becomes part of the identity we
-    # report rather than a trust decision taken silently here.
+    if e is None:
+        # ssh-keygen failed where we pass, so allowed_signers is behind the store.
+        cluster = att.cluster
+        print(f"allowed_signers was out of step with the trust store for {cluster}.")
+    else:
+        cluster = e.cluster_claimed
+        try:
+            new = disc_mod.discover(
+                e.cluster_claimed,
+                offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
+                known=trust_anchors())
+        except disc_mod.PinConflict as why:
+            print("FALSE CLUSTER CLAIM: the signature is intact, but the "
+                  "cluster it names has a different CA here.")
+            print(f"  claims cluster  {e.cluster_claimed}  "
+                  "(from the certificate; not checked)")
+            print(f"  issuing CA      {e.ca_fp}")
+            print(f"  {why}")
+            return
+        except Exception as why:
+            print("UNTRUSTED CLUSTER: the signature is intact, but we have "
+                  "no CA for the cluster it names.")
+            print(f"  claims cluster  {e.cluster_claimed or '(unstated)'}  "
+                  "(from the certificate; not checked)")
+            if e.beam_id:
+                print(f"  claims beam     {e.beam_id}  (not checked)")
+            print(f"  issuing CA      {e.ca_fp}")
+            print(f"  {why}")
+            return
+        print(f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
+              f"({', '.join(a.fingerprint for a in new)}) and cached it.")
+    # git passes no -f to check-novalidate, so ask git which file it reads.
+    target = git_allowed_signers() or allowedsigners.default_path()
     try:
-        new = disc_mod.discover(
-            e.cluster_claimed,
-            patterns=disc_mod.allow_patterns(),
-            offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
-            known=trust_anchors() + store_pins())   # a pin wins under BEAMSIG_CA too
-    except disc_mod.PinConflict as why:
-        print(c("31", "FALSE CLUSTER CLAIM: the signature is intact, but the "
-                      "cluster it names has a different CA here."))
-        print(f"  claims cluster  {e.cluster_claimed}  "
-              + c("33", "(from the certificate; not checked)"))
-        print(f"  issuing CA      {e.ca_fp}")
-        print(f"  {why}")
-        return
-    except Exception as why:
-        print(c("33", "UNTRUSTED TENANT: the signature is intact, but we have "
-                      "no CA for the cluster it names."))
-        print(f"  claims cluster  {e.cluster_claimed or '(unstated)'}  "
-              + c("33", "(from the certificate; not checked)"))
-        if e.beam_id:
-            print(f"  claims beam     {e.beam_id}  " + c("33", "(not checked)"))
-        print(f"  issuing CA      {e.ca_fp}")
-        print(f"  {why}")
-        return
-    # discover() regenerates the default allowed_signers. git may be pointed at
-    # a different one, so sync that too -- otherwise find-principals keeps
-    # failing and git reports U forever.
-    #
-    # The path cannot be taken from argv here: git does not pass -f to
-    # check-novalidate (only to find-principals and verify), so ask git.
-    note = ""
-    try:
-        from beamsig import allowedsigners
-        target = git_allowed_signers()
-        if target and os.path.realpath(target) != os.path.realpath(
-                allowedsigners.default_path()):
-            if allowedsigners.sync(target) < 0:
-                note = (f" {target} is hand-maintained and was left alone; add "
-                        "the CA there to make git log verify this.")
+        n = allowedsigners.sync(target)
     except Exception:
-        pass
-    print(c("33", f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
-                  f"({', '.join(a.fingerprint for a in new)}) and cached it, "
-                  "and updated allowed_signers."))
-    print(c("33", "Re-run git to verify it." + note))
+        return
+    if n >= 0:
+        print(f"Regenerated {target} ({n} CAs). Re-run git to verify.")
+    else:
+        print(f"{target} is hand-maintained and lacks the CA for {cluster}; "
+              "add it there to verify this.")
 
 
 def main():

@@ -5,8 +5,7 @@ PIV slot reference; the actual key lives behind this agent. The agent listens
 on <agent dir>/agent.sock and speaks gRPC wrapped in TLS, using
 <agent dir>/cert.pem as both the server cert and the CA the client is
 expected to pin. There is NO client authentication. The agent dir is
-$TELEPORT_LOGIN_AGENT_DIR on current Beams, $TELEPORT_KEY_AGENT_DIR on earlier
-ones.
+$TELEPORT_LOGIN_AGENT_DIR.
 """
 import os
 import sys
@@ -21,14 +20,12 @@ from teleport.hardwarekeyagent.v1 import hardwarekeyagent_service_pb2_grpc as pb
 
 from .identity import DEFAULT_AGENT_DIR  # noqa: E402
 
-HASH_NONE = pb.HASH_NONE
 HASH_SHA256 = pb.HASH_SHA256
-HASH_SHA512 = pb.HASH_SHA512
 
 
 class HardwareKeyAgent:
-    def __init__(self, agent_dir: str = None):
-        self.dir = agent_dir or DEFAULT_AGENT_DIR
+    def __init__(self):
+        self.dir = DEFAULT_AGENT_DIR
         sock = os.path.join(self.dir, "agent.sock")
         cert = os.path.join(self.dir, "cert.pem")
         with open(cert, "rb") as f:
@@ -39,12 +36,8 @@ class HardwareKeyAgent:
             options=[("grpc.ssl_target_name_override", "localhost")])
         self.stub = pbg.HardwareKeyAgentServiceStub(self.channel)
 
-    def ping(self, timeout=10) -> int:
-        return self.stub.Ping(pb.PingRequest(), timeout=timeout).pid
-
     def sign(self, key_ref, digest: bytes, hash_alg=HASH_SHA256,
-             command="beamsig", proxy_host="", username="", cluster_name="",
-             timeout=30) -> bytes:
+             command="beamsig", timeout=30) -> bytes:
         """Return a DER-encoded ECDSA signature over `digest`."""
         req = pb.SignRequest(
             digest=digest,
@@ -58,9 +51,8 @@ class HardwareKeyAgent:
             key_info=pb.KeyInfo(
                 touch_required=key_ref.touch_required,
                 pin_required=key_ref.pin_required,
-                proxy_host=proxy_host or os.environ.get("TELEPORT_CLUSTER", ""),
-                username=username,
-                cluster_name=cluster_name or os.environ.get("TELEPORT_CLUSTER", ""),
+                proxy_host=os.environ.get("TELEPORT_CLUSTER", ""),
+                cluster_name=os.environ.get("TELEPORT_CLUSTER", ""),
             ),
             command=command,
         )

@@ -206,13 +206,5 @@
     throw new UnsupportedKey("unsupported key");
   }
 
-  ns.sshcrypto = {
-    verify,
-    loadSSHPublicKey,
-    mpintToFixed,
-    rsaSpki,
-    CURVES,
-    UnsupportedKey,
-    InvalidSignature,
-  };
+  ns.sshcrypto = { verify, InvalidSignature };
 })(typeof globalThis !== "undefined" ? globalThis : self);

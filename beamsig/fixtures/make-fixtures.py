@@ -23,18 +23,16 @@ import sys
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from beamsig import attest, sshsig  # noqa: E402
+from beamsig import attest, sshcrypto, sshsig  # noqa: E402
 from beamsig.wire import Writer  # noqa: E402
 
 CLUSTER = "example.beams.run"
 BEAM_ID = "3c9e1f7a-5b2d-4e8c-a61f-9d04b7e2c58a"
 BEAM_ALIAS = "copper-kite"
 BOT_INSTANCE_ID = "7d2a9c41-0e8b-4f63-b5d7-2a1c6e9f3b80"
-DELEGATION_SESSION_ID = "5e8b3f2d-9c47-4a1e-8d06-b3f7a2c9e514"
 OWNER = "owner@example.com"
 LOGIN_IP = "203.0.113.17"
 ROLES = ["editor", "access", "auditor", "beam-user"]
@@ -43,24 +41,6 @@ PRINCIPALS = ["root", "beams", "-teleport-internal-join"]
 VALID_AFTER = 1791210987   # 2026-10-05T14:36:27Z
 VALID_BEFORE = 1791214647  # 2026-10-05T15:37:27Z
 SIGNED_AT = "2026-10-05T15:15:40.570576+00:00"
-
-TRAITS = {
-    "aws_role_arns": None, "azure_identities": None, "db_names": None,
-    "db_roles": None, "db_users": None, "gcp_service_accounts": None,
-    "host_user_gid": [""], "host_user_uid": [""], "kubernetes_groups": None,
-    "kubernetes_users": None, "linux_desktop_logins": None, "logins": ["root"],
-    "mcp_tools": ["parallel"], "windows_logins": None,
-}
-
-# A beam on current Beams, whose certificate carries beam-id@ and a
-# delegation@ chain (owner -> beam, with the alias), has a bot Key ID, and
-# lives about 12 hours.
-DELEGATED_BEAM_ID = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34"
-DELEGATED_ALIAS = "brisk-otter"
-DELEGATED_BOT_INSTANCE_ID = "0b7e2f4c-9a13-4d58-8e6b-3c2f1a9d7e05"
-DELEGATED_VALID_AFTER = 1796057564   # 2026-11-30T16:52:44Z
-DELEGATED_VALID_BEFORE = 1796100819  # 2026-12-01T04:53:39Z
-DELEGATED_SIGNED_AT = 1796058000
 
 KEYTYPE = "ecdsa-sha2-nistp256"
 CERT_TYPE = KEYTYPE + "-cert-v01@openssh.com"
@@ -85,8 +65,7 @@ def point(key) -> bytes:
 
 def ssh_sign(key, data: bytes) -> bytes:
     der = key.sign(data, ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
-    r, s = decode_dss_signature(der)
-    return Writer().string(KEYTYPE).string(Writer().mpint(r).mpint(s).bytes()).bytes()
+    return sshcrypto.der_to_ssh_ecdsa_sig(KEYTYPE, der)
 
 
 def options(pairs: dict) -> bytes:
@@ -122,55 +101,35 @@ def delegation_chain(owner: str, beam_id: str, alias: str) -> str:
     return base64.b64encode(raw).decode().rstrip("=")
 
 
-def delegated_certificate(ca, beam_key, owner=OWNER, beam_id=DELEGATED_BEAM_ID,
-                          alias=DELEGATED_ALIAS, beam_id_ext=None) -> bytes:
+def beam_certificate(ca, beam_key, cluster=None, beam_id_ext=None) -> bytes:
+    """A beam's certificate, as current Beams issue it: beam-id@, a delegation@
+    chain (owner -> beam, with the alias) and a bot Key ID."""
     exts = {
-        "beam-id@goteleport.com": beam_id if beam_id_ext is None else beam_id_ext,
-        "bot-instance-id@goteleport.com": DELEGATED_BOT_INSTANCE_ID,
-        "bot-name@goteleport.com": f"beam-{beam_id}",
-        "delegation@goteleport.com": delegation_chain(owner, beam_id, alias),
-        "join-token@goteleport.com": f"beam-{beam_id}",
+        "beam-id@goteleport.com": BEAM_ID if beam_id_ext is None else beam_id_ext,
+        "bot-instance-id@goteleport.com": BOT_INSTANCE_ID,
+        "bot-name@goteleport.com": f"beam-{BEAM_ID}",
+        "delegation@goteleport.com": delegation_chain(OWNER, BEAM_ID, BEAM_ALIAS),
+        "join-token@goteleport.com": f"beam-{BEAM_ID}",
         "login-ip": LOGIN_IP,
         "permit-agent-forwarding": "",
         "permit-port-forwarding": "",
         "permit-pty": "",
         "private-key-policy": "none",
         "teleport-roles": json.dumps(
-            {"roles": ["beam", *ROLES, f"bot-beam-{beam_id}"]}, separators=(",", ":")),
-        "teleport-route-to-cluster": CLUSTER,
+            {"roles": ["beam", *ROLES, f"bot-beam-{BEAM_ID}"]}, separators=(",", ":")),
+        "teleport-route-to-cluster": cluster or CLUSTER,
         "teleport-traits": json.dumps({
             "host_user_gid": [""], "host_user_uid": [""], "logins": ["root"],
-            "mcp_tools": ["parallel"], "teleport.internal/beams/id": [beam_id],
-            "teleport.internal/beams/phase-owner": [owner],
+            "mcp_tools": ["parallel"], "teleport.internal/beams/id": [BEAM_ID],
+            "teleport.internal/beams/phase-owner": [OWNER],
         }, separators=(",", ":")),
     }
-    return certificate(ca, beam_key, f"bot-beam-{beam_id}", exts,
-                       DELEGATED_VALID_AFTER, DELEGATED_VALID_BEFORE,
-                       b"beamsig fixture: delegated nonce")
-
-
-def beam_certificate(ca, beam_key) -> bytes:
-    exts = {
-        "bot-instance-id@goteleport.com": BOT_INSTANCE_ID,
-        "bot-name@goteleport.com": f"beam-{BEAM_ID}",
-        "delegation-session-id@goteleport.com": DELEGATION_SESSION_ID,
-        "disallow-reissue": "",
-        "login-ip": LOGIN_IP,
-        "permit-agent-forwarding": "",
-        "permit-port-forwarding": "",
-        "permit-pty": "",
-        "private-key-policy": "none",
-        "teleport-roles": json.dumps({"roles": ROLES}, separators=(",", ":")),
-        "teleport-route-to-cluster": CLUSTER,
-        "teleport-traits": json.dumps(TRAITS, separators=(",", ":")),
-    }
-    # Key ID: on earlier Beams, the owner the beam impersonates.
-    return certificate(ca, beam_key, OWNER, exts, VALID_AFTER, VALID_BEFORE,
-                       b"beamsig fixture: nonce")
+    return certificate(ca, beam_key, f"bot-beam-{BEAM_ID}", exts, VALID_AFTER,
+                       VALID_BEFORE, b"beamsig fixture: nonce")
 
 
 def certificate(ca, beam_key, key_id, exts, valid_after, valid_before,
-                nonce_seed) -> bytes:
+                nonce_seed, cert_type=1) -> bytes:
     principals = Writer()
     for p in PRINCIPALS:
         principals.string(p)
@@ -180,7 +139,7 @@ def certificate(ca, beam_key, key_id, exts, valid_after, valid_before,
             .string("nistp256")
             .string(point(beam_key))
             .u64(0)            # serial: Teleport issues 0
-            .u32(1)            # user certificate
+            .u32(cert_type)    # 1 user, 2 host
             .string(key_id)
             .string(principals.bytes())
             .u64(valid_after)
@@ -199,6 +158,27 @@ def sshsig_over(key, publickey: bytes, message: bytes, namespace: str) -> bytes:
                                      ssh_sign(key, sdata)))
 
 
+def ca_line(label: str, cluster: str = "") -> str:
+    """seeded_key(label) as a CA line; with a cluster, in the shape
+    /webapi/auth/export?type=user returns."""
+    b64 = base64.b64encode(pubkey_blob(seeded_key(label))).decode()
+    return (f"cert-authority {KEYTYPE} {b64}"
+            + (f" clustername={cluster}&type=user" if cluster else "") + "\n")
+
+
+def signed_commit(tree: str, when: int, tz: str = "+0000", ca: str = "user CA") -> bytes:
+    """A commit object signed by the fixture beam under the CA seeded by `ca`,
+    built by hand so no agent is needed."""
+    payload = (f"tree {tree}\n"
+               f"author beam-{BEAM_ID} <{OWNER}> {when} {tz}\n"
+               f"committer beam-{BEAM_ID} <{OWNER}> {when} {tz}\n"
+               "\na beam did this\n").encode()
+    key = seeded_key("beam key")
+    sig = sshsig_over(key, beam_certificate(seeded_key(ca), key), payload, "git")
+    head, body = payload.split(b"\n\n", 1)
+    return head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
+
+
 def write(name: str, data):
     if isinstance(data, str):
         data = data.encode()
@@ -209,18 +189,12 @@ def write(name: str, data):
 
 def main():
     user_ca = seeded_key("user CA")
-    host_ca = seeded_key("host CA")
     beam_key = seeded_key("beam key")
     cert = beam_certificate(user_ca, beam_key)
 
     user_b64 = base64.b64encode(pubkey_blob(user_ca)).decode()
-    host_b64 = base64.b64encode(pubkey_blob(host_ca)).decode()
-    # The shapes /webapi/auth/export?type=user and ?type=host return.
-    write("teleport-user-ca.txt",
-          f"cert-authority {KEYTYPE} {user_b64} clustername={CLUSTER}&type=user\n")
-    write("teleport-host-ca.txt",
-          f"@cert-authority {CLUSTER},*.{CLUSTER} {KEYTYPE} {host_b64} type=host\n")
-    # What bin/make-allowed-signers.sh makes of the user CA export.
+    write("teleport-user-ca.txt", ca_line("user CA", CLUSTER))
+    # An allowed_signers line trusting the user CA for any principal.
     write("allowed_signers",
           f"* cert-authority {KEYTYPE} {user_b64} teleport-user-ca {CLUSTER} "
           f"clustername={CLUSTER}&type=user\n")
@@ -232,24 +206,32 @@ def main():
     write("sig-from-key.sig",
           sshsig_over(beam_key, pubkey_blob(beam_key), msg, "git"))
 
-    # An artifact that claims a time near the start of the certificate window.
-    # It verifies, which is the point: the signer chooses which certificate,
-    # and so which window, a verifier sees.
-    back = b"this artifact claims to be from early in the beam life\n"
-    write("backdated.txt", back)
-    write("backdated.sig",
-          sshsig_over(beam_key, cert, back, "beamsig.artifact.v1"))
-
-    # The same payload, signed by a beam on current Beams.
-    write("sig-delegated.sig",
-          sshsig_over(seeded_key("delegated beam key"),
-                      delegated_certificate(user_ca, seeded_key("delegated beam key")),
-                      msg, "git"))
+    # Certified by the real CA, but not for a beam: an ordinary user, a Machine
+    # ID bot that is not a beam, and a host certificate naming the beam. Last,
+    # a beam with no delegation chain and the owner as its Key ID: it verifies,
+    # and names no owner.
+    for name, exts, cert_type in (
+            ("sig-user-cert.sig", {}, 1),
+            ("sig-other-bot.sig", {"bot-name@goteleport.com": "bot-x"}, 1),
+            ("sig-host-cert.sig", {"bot-name@goteleport.com": f"beam-{BEAM_ID}"}, 2),
+            ("sig-no-chain.sig", {"bot-name@goteleport.com": f"beam-{BEAM_ID}"}, 1)):
+        write(name, sshsig_over(
+            beam_key, certificate(user_ca, beam_key, OWNER, exts, VALID_AFTER,
+                                  VALID_BEFORE, b"beamsig fixture: " + name.encode(),
+                                  cert_type),
+            msg, "git"))
 
     # A forgery: the same beam and cluster, but certified by a rogue CA.
     write("sig-forged.sig",
           sshsig_over(beam_key, beam_certificate(seeded_key("rogue CA"), beam_key),
                       msg, "git"))
+    # The same forgery, claiming the cluster in upper case and with a trailing
+    # dot: a pin must still catch both spellings.
+    for name, claim in (("sig-forged-upper.sig", "EXAMPLE.beams.run"),
+                        ("sig-forged-dot.sig", CLUSTER + ".")):
+        write(name, sshsig_over(
+            beam_key, beam_certificate(seeded_key("rogue CA"), beam_key, claim),
+            msg, "git"))
 
     subjects = []
     for name, body in (("out1.bin", b"beamsig attestation subject 1\n"),

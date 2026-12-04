@@ -25,7 +25,7 @@
   "use strict";
 
   const ns = (root.Beamsig = root.Beamsig || {});
-  const { Reader, Writer, concat, b64decode, b64encode, TE } = ns.wire;
+  const { Reader, Writer, concat, b64decode, TE } = ns.wire;
 
   const MAGIC = TE.encode("SSHSIG");
   const PEM_RE =
@@ -37,17 +37,6 @@
     const m = PEM_RE.exec(text);
     if (!m) throw new Error("no SSH SIGNATURE PEM block found");
     return b64decode(m[1]);
-  }
-
-  function armor(blob) {
-    const b = b64encode(blob);
-    const lines = [];
-    for (let i = 0; i < b.length; i += 70) lines.push(b.slice(i, i + 70));
-    return (
-      "-----BEGIN SSH SIGNATURE-----\n" +
-      lines.join("\n") +
-      "\n-----END SSH SIGNATURE-----\n"
-    );
   }
 
   function parse(input) {
@@ -78,7 +67,6 @@
       reserved,
       hashAlgorithm,
       signature,
-      raw: blob,
     };
 
     sig.isCertificate = (() => {
@@ -88,9 +76,6 @@
         return false;
       }
     })();
-
-    sig.publickeyType = () => new Reader(publickey).cstring();
-    sig.sigAlgorithm = () => new Reader(signature).cstring();
 
     return sig;
   }
@@ -111,5 +96,5 @@
     );
   }
 
-  ns.sshsig = { MAGIC, HASHES, dearmor, armor, parse, signedData };
+  ns.sshsig = { HASHES, parse, signedData };
 })(typeof globalThis !== "undefined" ? globalThis : self);

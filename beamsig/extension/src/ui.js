@@ -1,13 +1,11 @@
-// Rendering. The hard requirements here come from "Reading a beam signature"
-// in the top-level README:
+// Rendering. The hard requirements:
 //
-//   1. The signer is NOT the person. The owner is a human the beam acts for
-//      (the Key ID on earlier Beams, the delegation chain on current ones).
-//      Never render the owner or the committer email as "signed by".
-//   2. On earlier Beams the alias is in no certificate, so we cannot show one
-//      at all — only the UUID is attested. We say so rather than leaving a
-//      blank the reader fills in with a guess. Current Beams sign the alias
-//      into the delegation chain, and then it is attested.
+//   1. The signer is NOT the person. The owner is a human the beam acts for,
+//      named in the delegation chain. Never render the owner or the committer
+//      email as "signed by".
+//   2. The alias is attested only when the certificate's delegation chain
+//      carries it. Without it we say so, rather than leaving a blank the
+//      reader fills in with a guess.
 //   3. The timestamp is weaker than it looks. Show the certificate window as a
 //      range the signer chose, never a precise "signed at".
 //
@@ -29,17 +27,6 @@
     if (cls) e.className = cls;
     if (text !== undefined && text !== null) e.textContent = String(text);
     return e;
-  }
-
-  // The robot is a recognition aid seeded by the beam's identity, (cluster,
-  // beam UUID): the same beam always looks the same, and another tenant's beam
-  // with the same UUID does not. It is decoration, not evidence, and is omitted
-  // rather than breaking the panel if the generator is unavailable.
-  function avatar(att, size, cls) {
-    if (!ns.avatar || !att.beamId) return document.createDocumentFragment();
-    const a = ns.avatar.avatarElement(`${att.cluster}/${att.beamId}`, size);
-    if (cls) a.classList.add(cls);
-    return a;
   }
 
   function row(label, value, note, tier) {
@@ -67,7 +54,6 @@
     // commit came from; a checkmark reads as "trusted", which it is not: a
     // beam of any tenant verifies just as well as one of yours.
     const head = el("div", "beamsig-head");
-    head.appendChild(avatar(att, 40, "beamsig-avatar-lg"));
     const headText = el("div", "beamsig-head-text");
     headText.appendChild(el("div", "beamsig-head-title beamsig-cluster", att.cluster));
     headText.appendChild(
@@ -81,9 +67,7 @@
     );
     const how = att.caDiscovered
       ? "discovered from the cluster on first use"
-      : att.caUserAdded
-      ? "added in the extension's options"
-      : "configured in the extension";
+      : "added in the extension's options";
     headText.appendChild(
       el(
         "div",
@@ -106,7 +90,7 @@
             ? "the cluster whose CA verified this"
             : "from the certificate, unpinned"
           : link.kind === "user"
-          ? "the beam acts for them — NOT the signer"
+          ? "the beam acts for them; NOT the signer"
           : "the signer";
       const r = el("div", "beamsig-chain-line");
       r.appendChild(el("span", "beamsig-chain-link", line));
@@ -125,9 +109,6 @@
     if (att.beamAlias) {
       a.appendChild(row("beam alias", att.beamAlias, "from the signed delegation chain", "attested"));
     }
-    if (att.delegationSessionId) {
-      a.appendChild(row("delegation session", att.delegationSessionId, "", "attested"));
-    }
     a.appendChild(
       row(
         "cluster",
@@ -138,7 +119,7 @@
     );
     if (att.clusterClaimed && att.clusterClaimed !== att.cluster) {
       a.appendChild(
-        row("cluster claimed", att.clusterClaimed, "what the certificate says — NOT authoritative", "selfreported")
+        row("cluster claimed", att.clusterClaimed, "what the certificate says; NOT authoritative", "selfreported")
       );
     }
     a.appendChild(row("roles at issuance", att.roles.join(", "), "", "attested"));
@@ -148,17 +129,19 @@
     if (att.loginIp) a.appendChild(row("login ip", att.loginIp, "", "attested"));
     box.appendChild(a);
 
-    // -- the owner, carefully labelled
-    const o = section("On behalf of");
-    const ownerRow = row(
-      "owner",
-      att.owner,
-      "the beam acts for them — NOT the signer, and did not review this",
-      "attested"
-    );
-    ownerRow.classList.add("beamsig-owner");
-    o.appendChild(ownerRow);
-    box.appendChild(o);
+    // -- the owner, carefully labelled; a certificate without a chain names none
+    if (att.owner) {
+      const o = section("On behalf of");
+      const ownerRow = row(
+        "owner",
+        att.owner,
+        "the beam acts for them; NOT the signer, and may not have reviewed this",
+        "attested"
+      );
+      ownerRow.classList.add("beamsig-owner");
+      o.appendChild(ownerRow);
+      box.appendChild(o);
+    }
 
     // -- time, as a range
     const t = section("Time");
@@ -190,7 +173,7 @@
         "issuing CA",
         att.caFp,
         att.caDiscovered
-          ? `discovered from ${att.caCluster} · pinned on first use · NOT operator-pinned`
+          ? `discovered from ${att.caCluster} · pinned on first use · NOT pinned by you`
           : `pinned${att.caCluster ? ` · ${att.caCluster}` : ""}`,
         att.caDiscovered ? "selfreported" : "attested"
       )
@@ -206,7 +189,7 @@
         row(
           "beam alias",
           "unavailable",
-          "this certificate does not carry the alias — only the UUID is attested",
+          "this certificate does not carry the alias; only the UUID is attested",
           "unchecked"
         )
       );
@@ -262,34 +245,5 @@
     return f;
   }
 
-  // ---- compact badge for commit-list rows -----------------------------------
-
-  function badge(att) {
-    // Cluster first, and no tick: see panel().
-    const b = el("span", "beamsig-badge beamsig-badge-ok");
-    b.appendChild(avatar(att, 14, "beamsig-avatar-sm"));
-    b.appendChild(
-      el("span", "beamsig-badge-text", `${att.cluster} › beam ${att.beamAlias || SHORT(att.beamId)}`)
-    );
-    b.title =
-      `beam ${att.beamId}${att.beamAlias ? ` (${att.beamAlias})` : ""}\n` +
-      `cluster ${att.cluster}\n` +
-      `roles ${att.roles.join(", ")}\n` +
-      `on behalf of ${att.owner} (not the signer)\n` +
-      `window ${iso(att.validAfter)} .. ${iso(att.validBefore)} (chosen by signer)\n` +
-      "\nChecked in-browser against the cluster's CA, not by GitHub.\n" +
-      "Says where the commit came from, not whether to trust it.\n" +
-      "Attests to a sandbox, not to a program or human intent.";
-    return b;
-  }
-
-  function badgeFail(message) {
-    const b = el("span", "beamsig-badge beamsig-badge-bad");
-    b.appendChild(el("span", "beamsig-badge-check", "✕"));
-    b.appendChild(el("span", "beamsig-badge-text", "beam?"));
-    b.title = message;
-    return b;
-  }
-
-  ns.ui = { panel, failPanel, badge, badgeFail, el, row, section, SHORT };
+  ns.ui = { panel, failPanel };
 })(typeof globalThis !== "undefined" ? globalThis : self);

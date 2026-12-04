@@ -1,16 +1,18 @@
 """Apply beamsig's ~/.gitconfig settings, and undo them, keeping what was there.
 
-    python3 -m beamsig.gitconfig apply <record> key=value ...
-    python3 -m beamsig.gitconfig restore <record> [key ...]
+    python3 -I beamsig/gitconfig.py apply <record> key=value ...
+    python3 -I beamsig/gitconfig.py restore <record>
 
 `apply` remembers every key's previous value(s) in <record> (JSON) before
-changing it. `restore` puts those back, but only for keys that still hold the
-value beamsig set: anything the user changed since is theirs, and is left
-alone. Given keys, it restores only those and keeps the rest of the record.
+changing it; on a re-install, a value the user set since the last install
+becomes the one to put back. `restore` puts those back, but only for keys that
+still hold the value beamsig set, or still hold the previous one because the
+write failed: anything the user changed since is theirs, and is left alone.
 Standard library only, so it runs without the virtualenv.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -26,28 +28,23 @@ def get_all(key: str) -> list:
 
 
 def _set_all(key: str, values: list):
-    _git("--unset-all", key, check=False)
-    for v in values:
+    # One git write unless there are several values, so a failure leaves the old value.
+    if values:
+        _git("--replace-all", key, values[0])
+    else:
+        _git("--unset-all", key)           # only called for a key that is set
+    # shortcut: several values take several writes, so a lock taken between them keeps
+    # only the first; git reads one value of each beamsig key, so fix it only if that changes.
+    for v in values[1:]:
         _git("--add", key, v)
 
 
 def load(path: str) -> dict:
     try:
         with open(path) as f:
-            text = f.read()
+            return json.load(f)
     except FileNotFoundError:
         return {}
-    try:
-        return json.loads(text)
-    except ValueError:
-        # An older install wrote "key<TAB>value" lines and kept no previous
-        # values; restoring those means removing them.
-        out = {}
-        for line in text.splitlines():
-            k, _, v = line.partition("\t")
-            if k:
-                out[k] = {"ours": v, "prev": []}
-        return out
 
 
 def _save(path: str, record: dict):
@@ -58,40 +55,41 @@ def _save(path: str, record: dict):
     os.replace(tmp, path)
 
 
-def apply(path: str, settings: dict) -> dict:
+def apply(path: str, settings: dict):
     record = load(path)
     for key, value in settings.items():
         current = get_all(key)
-        if key in record:
-            entry = record[key]           # keep the value from before beamsig
-        elif current == [value]:
-            continue                      # already the user's own setting
-        else:
-            entry = {"prev": current}
+        if key not in record:
+            if current == [value]:
+                continue                  # already the user's own setting
+            record[key] = {"prev": current, "ours": value}
+            _save(path, record)           # before the write, so a failure loses nothing
+        # The user changed it since: theirs to give back. Not if it holds [value]: that
+        # may be our own write, which a crash kept the record from learning of.
+        elif current not in ([record[key]["ours"]], [value]):
+            record[key]["prev"] = [v for v in current if v != record[key]["ours"]]
+            _save(path, record)
         _set_all(key, [value])
-        entry["ours"] = value
-        record[key] = entry
-    _save(path, record)
-    return record
+        record[key]["ours"] = value       # after it, so a failed re-install keeps the old one
+        _save(path, record)
 
 
-def restore(path: str, keys=None):
+def restore(path: str):
     """Returns (restored, removed, kept) key lists."""
     record = load(path)
     restored, removed, kept = [], [], []
     for key, entry in sorted(record.items()):
-        if keys is not None and key not in keys:
-            continue
-        if get_all(key) != [entry["ours"]]:
+        current, prev = get_all(key), entry.get("prev") or []
+        if current == prev:               # beamsig's write never landed
+            restored.append(key)
+        elif current != [entry["ours"]]:
             kept.append(key)
-            continue
-        _set_all(key, entry.get("prev") or [])
-        (restored if entry.get("prev") else removed).append(key)
-    if keys is not None:
-        done = restored + removed + kept
-        if done:
-            _save(path, {k: v for k, v in record.items() if k not in done})
-        return restored, removed, kept
+        else:
+            _set_all(key, prev)
+            (restored if prev else removed).append(key)
+    gc = os.path.expanduser("~/.gitconfig")
+    if os.path.isfile(gc) and os.path.getsize(gc) == 0:   # beamsig's keys were all it held
+        os.remove(gc)
     try:
         os.remove(path)
     except FileNotFoundError:
@@ -105,7 +103,7 @@ def main(argv):
         apply(argv[1], settings)
         return 0
     if len(argv) >= 2 and argv[0] == "restore":
-        restored, removed, kept = restore(argv[1], argv[2:] or None)
+        restored, removed, kept = restore(argv[1])
         for title, keys in (("Restored to their previous values:", restored),
                             ("Removed (they were not set before beamsig):", removed),
                             ("Left alone (changed since beamsig set them):", kept)):
@@ -119,4 +117,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except subprocess.CalledProcessError as e:     # git's stderr says why
+        sys.exit(f"{e.stderr}error: {shlex.join(e.cmd)} failed")

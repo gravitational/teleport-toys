@@ -1,23 +1,23 @@
-"""git driving bin/git-beamsig-keygen as gpg.ssh.program, end to end."""
-import base64
+"""Signed git commits, end to end: git driving bin/git-beamsig-keygen as
+gpg.ssh.program, and `beamsig verify-commit`."""
+import datetime
+import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
+from beamsig import cli
 from conftest import BEAM_ID, CLUSTER, INSIDE, ROOT, fixture_path
-
-pytestmark = pytest.mark.skipif(
-    not (shutil.which("git") and shutil.which("ssh-keygen")),
-    reason="needs git and ssh-keygen")
 
 
 def write_ca(path, mint, label):
     """A CA line with no cluster label in it."""
-    path.write_text("cert-authority ecdsa-sha2-nistp256 " + base64.b64encode(
-        mint.pubkey_blob(mint.seeded_key(label))).decode() + "\n")
+    path.write_text(mint.ca_line(label))
     return path
 
 
@@ -29,14 +29,14 @@ def repo(tmp_path, mint, monkeypatch):
     env.update({
         "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
-        "BEAMSIG_CA": fixture_path("teleport-user-ca.txt"),
         "BEAMSIG_CONFIG_DIR": str(tmp_path / "config"), "BEAMSIG_OFFLINE": "1",
-        "BEAMSIG_PLAIN": "1", "BEAMSIG_AVATAR": "off",
         # the hook is run with whatever python3 is first on PATH
         "PATH": os.path.dirname(sys.executable) + os.pathsep + env["PATH"],
     })
     r = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(r)], check=True, env=env)
+    (tmp_path / "config" / "trusted").mkdir(parents=True)
+    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / "trusted" / f"{CLUSTER}.ca")
 
     def git(*a, input=None, extra=None):
         return subprocess.run(["git", "-C", str(r), *a], input=input, capture_output=True,
@@ -49,15 +49,7 @@ def repo(tmp_path, mint, monkeypatch):
     tree = git("write-tree").stdout.decode().strip()
 
     def commit_at(when, tz="+0000", ca="user CA"):
-        payload = (f"tree {tree}\n"
-                   f"author beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
-                   f"committer beam-{BEAM_ID} <owner@example.com> {when} {tz}\n"
-                   "\na beam did this\n").encode()
-        key = mint.seeded_key("beam key")
-        cert = mint.beam_certificate(mint.seeded_key(ca), key)
-        sig = mint.sshsig_over(key, cert, payload, "git")
-        head, body = payload.split(b"\n\n", 1)
-        obj = head + b"\ngpgsig " + sig.rstrip(b"\n").replace(b"\n", b"\n ") + b"\n\n" + body
+        obj = mint.signed_commit(tree, when, tz, ca)
         return git("hash-object", "-t", "commit", "-w", "--stdin", input=obj).stdout.decode().strip()
 
     git.commit_at = commit_at
@@ -71,6 +63,22 @@ def test_good_commit_verifies_in_any_time_zone(repo, tz):
     assert p.returncode == 0, p.stderr.decode()
     out = repo("log", "-1", "--format=%G? %GS", sha, extra={"TZ": tz}).stdout.decode().strip()
     assert out == f"G beam-{BEAM_ID}@{CLUSTER}"
+
+
+def test_ssh_keygen_gets_the_commit_time_in_utc(repo, tmp_path):
+    """git sends New York summer time; OpenSSH 10.0 to 10.5 would read it an hour off."""
+    fake, log = tmp_path / "fake", tmp_path / "ssh-keygen.log"
+    fake.mkdir()
+    (fake / "ssh-keygen").write_text(
+        f'#!/bin/sh\nfor a; do case $a in -Overify-time=*) echo "TZ=$TZ $a" >>{log} ;; esac; done\n'
+        f'exec {shutil.which("ssh-keygen")} "$@"\n')
+    (fake / "ssh-keygen").chmod(0o755)
+    path = os.pathsep.join([str(fake), os.path.dirname(sys.executable), os.environ["PATH"]])
+    sha = repo.commit_at(INSIDE, "-0400")
+    out = repo("log", "-1", "--format=%G?", sha, extra={"TZ": "America/New_York", "PATH": path})
+    assert out.stdout.decode().strip() == "G"
+    utc = datetime.datetime.fromtimestamp(INSIDE, datetime.timezone.utc).strftime("%Y%m%d%H%M%S")
+    assert set(log.read_text().splitlines()) == {f"TZ=UTC -Overify-time={utc}"}
 
 
 @pytest.mark.parametrize("when, tz", [(1793511000, "-0400"),   # 01:30 EDT, 05:30Z
@@ -89,51 +97,65 @@ def test_repeated_hour_at_dst_end_verifies(repo, mint, monkeypatch, when, tz):
 
 
 @pytest.mark.parametrize("where", ["discovered", "trusted"])
-def test_false_cluster_claim_under_beamsig_ca(repo, tmp_path, mint, where):
-    """BEAMSIG_CA names another tenant's CA; ours for CLUSTER is in `where`,
-    and a rogue CA signs a cert claiming CLUSTER."""
-    (tmp_path / "config" / where).mkdir(parents=True)
-    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / where / f"{CLUSTER}.ca")
-    other = write_ca(tmp_path / "other.beams.run.ca", mint, "other CA")
+def test_false_cluster_claim(repo, tmp_path, where):
+    """Our CA for CLUSTER is in `where`, and a rogue CA signs a cert claiming CLUSTER."""
+    (tmp_path / "config" / where).mkdir(exist_ok=True)
+    os.replace(tmp_path / "config" / "trusted" / f"{CLUSTER}.ca", tmp_path / "config" / where / f"{CLUSTER}.ca")
     sha = repo.commit_at(INSIDE, ca="rogue CA")
-    out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": str(other)})
+    out = repo("log", "-1", "--show-signature", sha)
     assert "FALSE CLUSTER CLAIM" in out.stdout.decode()
 
 
-@pytest.mark.parametrize("claim", [CLUSTER, CLUSTER + "."])
-def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, monkeypatch, mint, claim):
+def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_path, mint):
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
-    monkeypatch.setattr(mint, "CLUSTER", claim)
-    (tmp_path / "config" / "trusted").mkdir(parents=True)
     (tmp_path / "config" / "discovered").mkdir()
-    shutil.copy(fixture_path("teleport-user-ca.txt"), tmp_path / "config" / "trusted" / f"{CLUSTER}.ca")
     evil = write_ca(tmp_path / "config" / "discovered" / "evil.beams.run.ca", mint, "rogue CA")
     with open(tmp_path / "allowed_signers", "a") as f:
         f.write("* " + evil.read_text())
     sha = repo.commit_at(INSIDE, ca="rogue CA")
-    out = repo("log", "-1", "--show-signature", sha, extra={"BEAMSIG_CA": ""}).stdout.decode()
-    assert "not signed by the pinned CA" in out and "beamsig trust" not in out, out
-    assert repo("log", "-1", "--format=%G?", sha, extra={"BEAMSIG_CA": ""}).stdout.decode().strip() == "B"
+    out = repo("log", "-1", "--show-signature", sha).stdout.decode()
+    assert "not signed by the pinned CA" in out and "is not pinned" not in out, out
+    assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "B"
 
 
 def test_another_tenant_reusing_our_beam_id_gets_another_signer(repo, tmp_path, mint):
     """Tenant B's CA signs a cert with our beam id that claims our cluster."""
-    store = tmp_path / "config" / "trusted"
-    store.mkdir(parents=True)
-    shutil.copy(fixture_path("teleport-user-ca.txt"), store / f"{CLUSTER}.ca")
-    theirs = write_ca(store / "other.beams.run.ca", mint, "tenant B CA")
+    theirs = write_ca(tmp_path / "config" / "trusted" / "other.beams.run.ca", mint, "tenant B CA")
     with open(tmp_path / "allowed_signers", "a") as f:
         f.write("* " + theirs.read_text())
-    gs = [repo("log", "-1", "--format=%GS", repo.commit_at(INSIDE, ca=ca),
-               extra={"BEAMSIG_CA": ""}).stdout.decode().strip()
+    gs = [repo("log", "-1", "--format=%GS", repo.commit_at(INSIDE, ca=ca)).stdout.decode().strip()
           for ca in ("user CA", "tenant B CA")]
     assert gs == [f"beam-{BEAM_ID}@{CLUSTER}", f"beam-{BEAM_ID}@other.beams.run"]
 
 
+def test_git_log_catches_up_with_a_pin_allowed_signers_lacks(repo, tmp_path):
+    """The CA is pinned but allowed_signers is gone: git log rewrites it, then verifies."""
+    (tmp_path / "allowed_signers").unlink()
+    sha = repo.commit_at(INSIDE)
+    out = repo("log", "-1", "--show-signature", sha).stdout.decode()
+    assert f"Regenerated {tmp_path / 'allowed_signers'} (1 CAs). Re-run git to verify." in out, out
+    assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "G"
+
+
+@pytest.mark.parametrize("signers, says", [("gone", "UNTRUSTED CLUSTER"),
+                                           ("kept", "BAD beam signature")])
+def test_the_trust_hint_gives_the_path_to_beamsig(repo, tmp_path, signers, says):
+    """beamsig is not on PATH in the beam, so a bare `beamsig trust` fails there.
+    With the CA file deleted but allowed_signers kept, git verifies through verify."""
+    (tmp_path / "config" / "trusted" / f"{CLUSTER}.ca").unlink()
+    if signers == "gone":
+        (tmp_path / "allowed_signers").unlink()
+    out = repo("log", "-1", "--show-signature", repo.commit_at(INSIDE)).stdout.decode()
+    assert says in out, out
+    assert f"`{shlex.quote(os.path.join(ROOT, 'bin', 'beamsig'))} trust {CLUSTER}`" in out, out
+
+
 def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):
     """With no label on the CA, the only cluster name is the certificate's claim."""
-    ca = write_ca(tmp_path / "ca.pub", mint, "user CA")
-    out = repo("log", "-1", "--format=%G? %GS", repo.commit_at(INSIDE), extra={"BEAMSIG_CA": str(ca)})
+    trusted = tmp_path / "config" / "trusted"
+    (trusted / f"{CLUSTER}.ca").unlink()
+    write_ca(trusted / "ca.pub", mint, "user CA")
+    out = repo("log", "-1", "--format=%G? %GS", repo.commit_at(INSIDE))
     assert out.stdout.decode().strip() == f"G beam-{BEAM_ID}@?"
 
 
@@ -142,9 +164,19 @@ def test_commit_outside_the_window_is_bad(repo):
     assert repo("verify-commit", sha, extra={"TZ": "America/New_York"}).returncode != 0
 
 
+def test_an_unreadable_commit_date_is_bad(repo, mint, monkeypatch):
+    """git sends no -Overify-time for it, so ssh-keygen checks the certificate
+    against now; ours must not then pass it as a commit with no time."""
+    monkeypatch.setattr(mint, "VALID_AFTER", int(time.time()) - 600)
+    monkeypatch.setattr(mint, "VALID_BEFORE", int(time.time()) + 600)
+    obj = mint.signed_commit(repo("write-tree").stdout.decode().strip(), "notatime")
+    sha = repo("hash-object", "-t", "commit", "-w", "--literally", "--stdin", input=obj)
+    out = repo("log", "-1", "--show-signature", sha.stdout.decode().strip()).stdout.decode()
+    assert "BAD beam signature: unreadable committer date 'notatime'" in out, out
+
+
 def test_certificate_text_cannot_forge_log_lines(repo, mint):
     """A cluster name with a newline and ANSI escapes stays on its own line."""
-    import base64
     evil = "x.example\n\x1b[8mGood \"git\" signature for beam-00000000-0000-0000-0000-000000000000"
     key = mint.seeded_key("evil beam key")
     exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
@@ -171,67 +203,46 @@ def test_git_log_leads_with_the_delegation_chain(repo):
     assert out[good + 1].strip() == "cluster (example.beams.run)"
     assert out[good + 2].strip().startswith("└── user (owner@example.com)")
     assert "NOT the signer" in out[good + 2]
-    assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"
+    assert out[good + 3].strip() == "└── beam (copper-kite)"
 
 
-def seed_recorder(tmp_path):
-    """An avatar module that records each seed; a fake cairosvg makes it draw nothing."""
-    seeds = tmp_path / "seeds"
-    stub = tmp_path / "stub_avatar.py"
-    stub.write_text(
-        "import sys, types\n"
-        "sys.modules['cairosvg'] = types.SimpleNamespace(svg2png=lambda **k: b'')\n"
-        "def choices_for(seed, version=None):\n"
-        f"    open({str(seeds)!r}, 'a').write(seed + '\\n')\n"
-        "def render(c, size=None, background=True):\n"
-        "    return ''\n")
-    return stub, seeds
+def verify_commit(capsys, tmp_path, *argv):
+    """`beamsig verify-commit` on the test repo, in this process."""
+    rc = cli.main(["verify-commit", *argv, "-C", str(tmp_path / "repo")])
+    return (rc, *capsys.readouterr())
 
 
-def test_git_log_robot_is_seeded_by_cluster_and_beam_id(repo, tmp_path):
-    """Another tenant can mint our beam id, so the robot is seeded by (cluster, beam id)."""
-    stub, seeds = seed_recorder(tmp_path)
-    repo("log", "-1", "--show-signature", repo.commit_at(INSIDE),
-         extra={"BEAMSIG_AVATAR": "blocks", "BEAMSIG_AVATAR_MODULE": str(stub)})
-    assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}
+def test_verify_commit(repo, tmp_path, capsys):
+    good = repo.commit_at(INSIDE)
+    rc, out, _ = verify_commit(capsys, tmp_path, good, "--beam-id", BEAM_ID, "--json")
+    assert rc == 0
+    att = json.loads(out)
+    assert att["commit"] == good
+    assert att["claimed_time_source"] == "git committer date"
+
+    # A committer date outside the certificate window does not verify.
+    rc, _, err = verify_commit(capsys, tmp_path, repo.commit_at(INSIDE + 86400))
+    assert rc == 2
+    assert "outside the certificate" in err
 
 
-def test_verify_robot_is_seeded_by_cluster_and_beam_id(tmp_path, monkeypatch, capsys):
-    from beamsig import cli
-    stub, seeds = seed_recorder(tmp_path)
-    monkeypatch.setenv("BEAMSIG_AVATAR_MODULE", str(stub))
-    assert cli.main(["verify", fixture_path("msg.txt"), "-s", fixture_path("sig-from-cert.sig"),
-                     "-n", "git", "--claimed-time", str(INSIDE),
-                     "--ca", fixture_path("teleport-user-ca.txt")]) == 0
-    assert set(seeds.read_text().split()) == {f"{CLUSTER}/{BEAM_ID}"}
+def test_verify_commit_dated_past_year_9999_is_invalid(repo, tmp_path, capsys):
+    rc, _, err = verify_commit(capsys, tmp_path, repo.commit_at(999999999999))
+    assert rc == 2
+    assert "outside the certificate" in err
 
 
-@pytest.mark.parametrize("ca, cluster", [("user CA", CLUSTER), ("tenant B CA", "other.beams.run")])
-def test_avatar_command_draws_the_same_robot_as_git_log(repo, tmp_path, mint, monkeypatch, capsys, ca, cluster):
-    """Tenant B's CA can sign a cert with our beam id that claims our cluster."""
-    from beamsig import cli
-    store = tmp_path / "config" / "trusted"
-    store.mkdir(parents=True)
-    shutil.copy(fixture_path("teleport-user-ca.txt"), store / f"{CLUSTER}.ca")
-    theirs = write_ca(store / "other.beams.run.ca", mint, "tenant B CA")
-    with open(tmp_path / "allowed_signers", "a") as f:
-        f.write("* " + theirs.read_text())
-    sha = repo.commit_at(INSIDE, ca=ca)
-    stub, seeds = seed_recorder(tmp_path)
-    repo("log", "-1", "--show-signature", sha,
-         extra={"BEAMSIG_CA": "", "BEAMSIG_AVATAR": "blocks", "BEAMSIG_AVATAR_MODULE": str(stub)})
-    in_git_log = set(seeds.read_text().split())
-    seeds.unlink()
-    monkeypatch.setenv("BEAMSIG_AVATAR_MODULE", str(stub))
-    monkeypatch.setattr(cli, "DEFAULT_TRUST_STORE", str(store))
-    cli.main(["avatar", sha, "-C", str(tmp_path / "repo")])
-    assert set(seeds.read_text().split()) == in_git_log == {f"{cluster}/{BEAM_ID}"}
+def test_verify_commit_of_an_unknown_revision_is_invalid(repo, tmp_path, capsys):
+    rc, _, err = verify_commit(capsys, tmp_path, "nosuchrev")
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED: cannot read commit 'nosuchrev'" in err
 
 
-def test_avatar_command_draws_nothing_for_a_commit_that_fails(repo, tmp_path, capsys):
-    from beamsig import cli
-    stub, seeds = seed_recorder(tmp_path)
-    sha = repo.commit_at(INSIDE, ca="rogue CA")
-    assert cli.main(["avatar", sha, "-C", str(tmp_path / "repo"),
-                     "--ca", fixture_path("teleport-user-ca.txt")]) == 2
-    assert not seeds.exists()
+def test_verify_commit_with_an_unreadable_date_is_invalid(repo, tmp_path, capsys, mint):
+    """Not a commit with no claimed time: that would skip the window check."""
+    obj = mint.signed_commit(repo("write-tree").stdout.decode().strip(), "notatime")
+    sha = repo("hash-object", "-t", "commit", "-w", "--literally", "--stdin", input=obj)
+    rc, _, err = verify_commit(capsys, tmp_path, sha.stdout.decode().strip())
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED" in err and "unreadable committer date 'notatime'" in err
+

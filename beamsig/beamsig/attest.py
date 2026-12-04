@@ -41,7 +41,7 @@ def digest_file(path: str) -> str:
     return h.hexdigest()
 
 
-def build_statement(subjects, predicate_extra=None) -> dict:
+def build_statement(subjects) -> dict:
     now = datetime.datetime.now(datetime.timezone.utc)
     stmt = {
         "_type": STATEMENT_TYPE,
@@ -61,8 +61,6 @@ def build_statement(subjects, predicate_extra=None) -> dict:
             },
         },
     }
-    if predicate_extra:
-        stmt["predicate"].update(predicate_extra)
     return stmt
 
 

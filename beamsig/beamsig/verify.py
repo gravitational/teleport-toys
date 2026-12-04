@@ -14,10 +14,11 @@ matches certificate *principals*, which on a beam are the generic Unix logins
 """
 import base64
 import datetime
+import hashlib
+import json
 import os
 import re
-import urllib.parse
-import urllib.request
+import shlex
 from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidSignature
@@ -25,15 +26,17 @@ from cryptography.exceptions import InvalidSignature
 from . import sshcert, sshcrypto, sshsig
 from .wire import Reader
 
+# Hints give beamsig by its path: it is not on PATH, in a beam or on a laptop.
+BEAMSIG = shlex.quote(os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "beamsig"))
+
 BOT_NAME_EXT = "bot-name@goteleport.com"
 BOT_INSTANCE_EXT = "bot-instance-id@goteleport.com"
-DELEGATION_EXT = "delegation-session-id@goteleport.com"   # earlier Beams
-# Current Beams: the beam's UUID, and a protobuf delegation chain naming the
-# owner and the beam (with its alias). Both are signed by the CA.
+# The beam's UUID, and a protobuf delegation chain naming the owner and the
+# beam (with its alias). Both are signed by the CA.
 BEAM_ID_EXT = "beam-id@goteleport.com"
 DELEGATION_CHAIN_EXT = "delegation@goteleport.com"
 ROLES_EXT = "teleport-roles"
-TRAITS_EXT = "teleport-traits"
 ROUTE_EXT = "teleport-route-to-cluster"
 LOGIN_IP_EXT = "login-ip"
 
@@ -56,14 +59,11 @@ class UnknownTenant(VerifyError):
     cluster -- see beamsig.discover.
     """
 
-    def __init__(self, message, cluster_claimed="", beam_id="", bot_name="",
-                 ca_fp="", signing_key_fp=""):
+    def __init__(self, message, cluster_claimed="", beam_id="", ca_fp=""):
         super().__init__(message)
         self.cluster_claimed = cluster_claimed
         self.beam_id = beam_id
-        self.bot_name = bot_name
         self.ca_fp = ca_fp
-        self.signing_key_fp = signing_key_fp
 
 
 @dataclass
@@ -75,15 +75,13 @@ class Attestation:
     beam_id: str = ""
     bot_name: str = ""
     bot_instance_id: str = ""
-    delegation_session_id: str = ""
     owner: str = ""              # the human the beam acts for, NOT the signer
-    key_id: str = ""             # cert Key ID: the owner (earlier Beams) or bot-beam-<uuid>
+    key_id: str = ""             # cert Key ID: bot-beam-<uuid>
     beam_alias: str = ""         # from the delegation chain; "" if the cert has none
     # cluster -> owner -> beam, outermost first: [{"kind": "cluster"|"user"|
     # "beam", "name": ..., "beam_id": ... (beams)}]. Everything in it comes
-    # from the certificate; delegation_source says from where.
+    # from the certificate.
     delegation_chain: list = field(default_factory=list)
-    delegation_source: str = ""  # "delegation@goteleport.com" or "key id"
     roles: list = field(default_factory=list)
     principals: list = field(default_factory=list)
     login_ip: str = ""
@@ -119,11 +117,13 @@ def printable(s: str) -> str:
                    for ch in s)
 
 
-def _pb_fields(buf: bytes):
-    """Yield (field number, wire type, value) from a protobuf message.
+def _pb_fields(buf: bytes) -> list:
+    """(field number, wire type, value) for each field of a protobuf message.
 
     Just enough protobuf to read the delegation chain without a schema:
-    varints and length-delimited fields. Anything else ends the message.
+    varints, length-delimited fields, and fixed 8- and 4-byte fields (wire
+    types 1 and 5), which callers skip. Groups raise. The whole message is
+    read, so a bad field anywhere raises, as in the extension's pbFields.
     """
     def varint(i):
         n = shift = 0
@@ -136,20 +136,24 @@ def _pb_fields(buf: bytes):
             shift += 7
             if b < 0x80:
                 return n, i
+    out = []
     i = 0
     while i < len(buf):
         key, i = varint(i)
+        if key >> 32:  # keys are 32-bit; JS could not read a larger one exactly
+            raise ValueError("bad field key")
         num, wt = key >> 3, key & 7
         if wt == 0:
             v, i = varint(i)
-        elif wt == 2:
-            n, i = varint(i)
+        elif wt in (1, 2, 5):
+            n, i = varint(i) if wt == 2 else (8 if wt == 1 else 4, i)
             if i + n > len(buf):
                 raise ValueError("truncated field")
             v, i = buf[i:i + n], i + n
         else:
             raise ValueError(f"unsupported wire type {wt}")
-        yield num, wt, v
+        out.append((num, wt, v))
+    return out
 
 
 def _pb_str(buf: bytes, num: int) -> str:
@@ -216,9 +220,10 @@ def cert_owner(cert) -> str:
     """The human a beam certificate acts for, without verifying anything."""
     raw = cert.extensions.get(DELEGATION_CHAIN_EXT)
     if raw:
-        users = [x["name"] for x in parse_delegation(raw) if x["kind"] == "user"]
+        users = [x["name"] for x in parse_delegation(raw)
+                 if x["kind"] == "user" and x["name"]]
         return users[0] if users else ""
-    return printable(cert.key_id)
+    return ""
 
 
 FOREVER = 0xFFFFFFFFFFFFFFFF   # an OpenSSH certificate that never expires
@@ -227,7 +232,10 @@ FOREVER = 0xFFFFFFFFFFFFFFFF   # an OpenSSH certificate that never expires
 def _iso(v):
     if v >= FOREVER:
         return "forever"
-    return datetime.datetime.fromtimestamp(v, datetime.timezone.utc).isoformat()
+    try:
+        return datetime.datetime.fromtimestamp(v, datetime.timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):    # past year 9999, or before year 1
+        return "out of range"
 
 
 @dataclass
@@ -297,7 +305,7 @@ def parse_anchors(text: str, source: str, label: str = "",
 
 
 def load_trust_anchors(sources, allow_empty: bool = False) -> list:
-    """Build a trust store from files, directories and/or export URLs.
+    """Build a trust store from files and/or directories.
 
     A directory is treated as a trust store: every file in it is a pin, and the
     filename (minus extension) is the cluster label, so dropping
@@ -310,20 +318,16 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
     for src in sources:
         if not src:
             continue
-        if src.startswith("http://"):
+        if "://" in src:
             raise VerifyError(
-                f"refusing to fetch a trust anchor over plain HTTP: {src}; "
-                "use https://")
-        if src.startswith("https://"):
-            label = urllib.parse.urlsplit(src).hostname or ""
-            with urllib.request.urlopen(src, timeout=20) as r:
-                anchors += parse_anchors(r.read().decode(), src, label)
-        elif os.path.isdir(src):
+                f"--ca takes a file or a directory, not a URL ({src}); pin the "
+                f"cluster's CA with `{BEAMSIG} trust <cluster>` instead")
+        if os.path.isdir(src):
             for name in sorted(os.listdir(src)):
                 path = os.path.join(src, name)
                 if not os.path.isfile(path):
                     continue
-                with open(path) as f:
+                with open(path, errors="replace") as f:
                     anchors += parse_anchors(f.read(), path,
                                               _cluster_from_name(name))
         else:
@@ -331,7 +335,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
             label = ""
             if "=" in src and not os.path.exists(src):
                 label, _, src = src.partition("=")
-            with open(src) as f:
+            with open(src, errors="replace") as f:
                 anchors += parse_anchors(f.read(), src,
                                           label or _cluster_from_name(src))
     if not anchors and not allow_empty:
@@ -339,13 +343,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
     return anchors
 
 
-def load_ca_blobs(source) -> list:
-    """Backwards-compatible shim: just the key material, no cluster binding."""
-    return [a.blob for a in load_trust_anchors(source)]
-
-
 def fp(blob: bytes) -> str:
-    import hashlib
     return "SHA256:" + base64.b64encode(
         hashlib.sha256(blob).digest()).decode().rstrip("=")
 
@@ -353,13 +351,9 @@ def fp(blob: bytes) -> str:
 def verify_sshsig(sig_bytes: bytes, payload: bytes, trust, 
                   namespace: str = "git", claimed_time: int = None,
                   claimed_time_source: str = "caller",
-                  require_beam: bool = True,
                   expect_beam_id: str = None,
                   expect_cluster: str = None) -> Attestation:
-    """`trust` is a list of TrustAnchor, or of raw CA blobs (no cluster binding)."""
-    anchors = [a if isinstance(a, TrustAnchor) else TrustAnchor(blob=a)
-               for a in trust]
-    import hashlib
+    """`trust` is a list of TrustAnchor."""
 
     att = Attestation()
 
@@ -393,7 +387,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
     # ---- 3. the certificate must chain to a pinned Teleport user CA
     claimed = printable((cert.extensions.get(ROUTE_EXT, b"") or b"").decode("utf-8", "replace"))
     matched = None
-    for anchor in anchors:
+    for anchor in trust:
         # A CA fetched for one cluster vouches only for certificates naming
         # that cluster; only an operator pin may vouch across clusters.
         if anchor.discovered and norm_cluster(anchor.cluster) != norm_cluster(claimed):
@@ -413,6 +407,8 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         # cluster".
         self_ok = False
         try:
+            # The CA the certificate names must have signed it, or ca_fp below is a forger's choice.
+            sshcrypto.verify(cert.signature_key, cert.signature, cert.signed_bytes)
             sdata0 = sshsig.signed_data(s.namespace, s.hash_algorithm, payload,
                                         s.reserved)
             sshcrypto.verify(cert.pubkey_blob, s.signature, sdata0)
@@ -421,23 +417,24 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             self_ok = False
         bot = printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
         m0 = BEAM_BOT_RE.match(bot or "")
-        trusted = [(a.cluster or "?", a.fingerprint) for a in anchors]
+        trusted = [(a.cluster or "?", a.fingerprint) for a in trust]
         if self_ok:
+            # The signer picks the claimed cluster: quote it, so pasting the hint runs nothing else.
             raise UnknownTenant(
                 "the signature is intact, but its issuing Teleport user CA "
-                f"({cert.ca_fingerprint}) is not pinned. The certificate says "
+                f"({fp(cert.signature_key)}) is not pinned. The certificate says "
                 f"it came from cluster {claimed or '(unstated)'!r}. Pin that "
-                "cluster to verify it, e.g. `beamsig trust "
-                f"{claimed or '<cluster>'}`. Currently trusted: {trusted}",
+                f"cluster to verify it, e.g. `{BEAMSIG} trust "
+                f"{shlex.quote(claimed) if claimed else '<cluster>'}`. Currently trusted: {trusted}",
                 cluster_claimed=claimed, beam_id=(m0.group(1) if m0 else ""),
-                bot_name=bot, ca_fp=cert.ca_fingerprint,
-                signing_key_fp=cert.key_fingerprint)
+                ca_fp=fp(cert.signature_key))
         raise VerifyError(
             "certificate is not signed by any trusted Teleport user CA "
-            f"(cert says CA={cert.ca_fingerprint}, trusted={trusted})")
+            f"(cert says CA={fp(cert.signature_key)}, trusted={trusted}), and the "
+            "signature is not intact (tampered, or not made for this payload)")
     # The anchor that verified it, not merely the key the certificate names.
     att.ca_fp = matched.fingerprint
-    att.signing_key_fp = cert.key_fingerprint
+    att.signing_key_fp = fp(cert.pubkey_blob)
     att.cert_serial = cert.serial
 
     if cert.cert_type != CERT_TYPE_USER:
@@ -462,21 +459,16 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
 
     att.bot_name = ext(BOT_NAME_EXT)
     att.bot_instance_id = ext(BOT_INSTANCE_EXT)
-    att.delegation_session_id = ext(DELEGATION_EXT)
     att.key_id = printable(cert.key_id)
-    # Earlier Beams put the owner in the Key ID. Current ones make the Key ID
-    # bot-beam-<uuid> and name the owner, and the beam's alias, in a signed
-    # delegation chain instead.
-    att.owner = att.key_id
+    # The owner and the beam's alias come from the signed delegation chain.
     chain_raw = cert.extensions.get(DELEGATION_CHAIN_EXT)
     if chain_raw:
         try:
             chain = parse_delegation(chain_raw)
         except ValueError as e:
             raise VerifyError(f"malformed {DELEGATION_CHAIN_EXT} extension: {e}")
-        users = [x["name"] for x in chain if x["kind"] == "user" and x["name"]]
+        att.owner = cert_owner(cert)
         beams = [x for x in chain if x["kind"] == "beam"]
-        att.owner = users[0] if users else ""
         if beams:
             att.beam_alias = beams[-1].get("alias", "")
     att.principals = [printable(x) for x in cert.valid_principals]
@@ -491,10 +483,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                          else "pinned" if matched.cluster else "unlabelled")
     if matched.discovered:
         att.warnings.append(
-            f"the CA for {att.cluster!r} was discovered over HTTPS, not pinned "
-            "by an operator. WebPKI authenticates that hostname, so the "
-            "cluster name is sound -- but deciding whether you accept that "
-            "cluster is your policy call; use --cluster to enforce one")
+            f"the CA for {att.cluster!r} was discovered over HTTPS, not pinned")
     if not matched.cluster:
         att.warnings.append(
             "the trust anchor carries no cluster label, so the cluster name "
@@ -520,58 +509,48 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             f"{expect_cluster!r}")
     roles_raw = ext(ROLES_EXT)
     if roles_raw:
-        import json
         try:
             # Decoding JSON can turn `\u001b` back into a real ESC, so escape again.
             att.roles = [printable(str(r)) for r in json.loads(roles_raw).get("roles", [])]
         except Exception:
             att.warnings.append(f"could not parse teleport-roles: {roles_raw!r}")
 
-    if require_beam:
-        if not att.bot_name:
-            raise VerifyError(
-                "certificate has no bot-name@goteleport.com extension: this is "
-                "an ordinary Teleport user certificate, not a beam identity")
-        m = BEAM_BOT_RE.match(att.bot_name)
-        if not m:
-            raise VerifyError(
-                f"bot-name {att.bot_name!r} is not of the form beam-<uuid>; "
-                "this is a Machine ID bot but not a beam")
-        att.beam_id = m.group(1)
-        # Where the certificate also says which beam it is, in the dedicated
-        # extension or the delegation chain, all of them must agree.
-        named = {att.beam_id, ext(BEAM_ID_EXT) or att.beam_id}
-        if chain_raw:
-            named |= {x["beam_id"] for x in chain
-                      if x["kind"] == "beam" and x.get("beam_id")}
-        if len(named) != 1:
-            raise VerifyError(
-                f"certificate names more than one beam: {sorted(named)}")
-        if expect_beam_id and att.beam_id != expect_beam_id:
-            raise VerifyError(
-                f"beam id mismatch: signature is from beam {att.beam_id}, "
-                f"expected {expect_beam_id}")
-        if not att.bot_instance_id:
-            att.warnings.append("no bot-instance-id extension")
+    if not att.bot_name:
+        raise VerifyError(
+            "certificate has no bot-name@goteleport.com extension: this is "
+            "an ordinary Teleport user certificate, not a beam identity")
+    m = BEAM_BOT_RE.match(att.bot_name)
+    if not m:
+        raise VerifyError(
+            f"bot-name {att.bot_name!r} is not of the form beam-<uuid>; "
+            "this is a Machine ID bot but not a beam")
+    att.beam_id = m.group(1)
+    # Where the certificate also says which beam it is, in the dedicated
+    # extension or the delegation chain, all of them must agree.
+    named = {att.beam_id, ext(BEAM_ID_EXT) or att.beam_id}
+    if chain_raw:
+        named |= {x["beam_id"] for x in chain
+                  if x["kind"] == "beam" and x.get("beam_id")}
+    if len(named) != 1:
+        raise VerifyError(
+            f"certificate names more than one beam: {sorted(named)}")
+    if expect_beam_id and att.beam_id != expect_beam_id:
+        raise VerifyError(
+            f"beam id mismatch: signature is from beam {att.beam_id}, "
+            f"expected {expect_beam_id}")
+    if not att.bot_instance_id:
+        att.warnings.append("no bot-instance-id extension")
 
     # The provenance, root first: the cluster that issued the certificate, the
-    # person it acts for, and the beam. Current Beams sign the chain into
-    # delegation@goteleport.com; on earlier ones the owner is the Key ID.
+    # person it acts for, and the beam, as signed into delegation@goteleport.com.
     links = [{"kind": "cluster", "name": att.cluster}]
     if chain_raw:
-        att.delegation_source = DELEGATION_CHAIN_EXT
         for x in chain:
             if x["kind"] == "user":
                 links.append({"kind": "user", "name": x["name"]})
             elif x["kind"] == "beam":
                 links.append({"kind": "beam", "name": x.get("alias", ""),
                               "beam_id": x.get("beam_id", "")})
-    else:
-        att.delegation_source = "key id"
-        if att.owner:
-            links.append({"kind": "user", "name": att.owner})
-        if att.beam_id:
-            links.append({"kind": "beam", "name": "", "beam_id": att.beam_id})
     att.delegation_chain = links
 
     # ---- 6. time window
@@ -615,18 +594,16 @@ def render(att: Attestation) -> str:
         L.append(f"  beam alias           : {att.beam_alias}   (in the certificate)")
     L.append(f"  bot name             : {att.bot_name}")
     L.append(f"  bot instance id      : {att.bot_instance_id}   (stable per beam boot)")
-    if att.delegation_session_id:
-        L.append(f"  delegation session   : {att.delegation_session_id}")
-    suffix = {"pinned": "   (operator-pinned CA)",
+    suffix = {"pinned": "   (pinned CA)",
               "discovered": "   (CA discovered over HTTPS)",
               "unlabelled": "   (from the certificate; CA carries no cluster label)"}
     L.append(f"  teleport cluster     : {att.cluster}"
              + suffix.get(att.cluster_trust, ""))
     if att.cluster_claimed and att.cluster_claimed != att.cluster:
         L.append(f"  cluster claimed      : {att.cluster_claimed}   (NOT authoritative)")
-    L.append(f"  owner                : {att.owner}   (the human the beam acts for, NOT the signer)")
-    if att.key_id != att.owner:
-        L.append(f"  cert Key ID          : {att.key_id}")
+    if att.owner:
+        L.append(f"  owner                : {att.owner}   (the human the beam acts for, NOT the signer)")
+    L.append(f"  cert Key ID          : {att.key_id}")
     L.append(f"  teleport roles       : {', '.join(att.roles)}")
     L.append(f"  cert principals      : {', '.join(att.principals)}")
     L.append(f"  login ip             : {att.login_ip}")

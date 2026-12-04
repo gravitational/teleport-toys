@@ -53,10 +53,6 @@ class SSHSig:
     def publickey_type(self) -> str:
         return Reader(self.publickey).string().decode()
 
-    @property
-    def sig_algorithm(self) -> str:
-        return Reader(self.signature).string().decode()
-
 
 def dearmor(data: bytes) -> bytes:
     m = PEM_RE.search(data)

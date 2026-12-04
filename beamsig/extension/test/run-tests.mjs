@@ -14,12 +14,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
 const lib = join(here, "..", "src", "lib");
 
-for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "ca.js", "verify.js", "discover.js", "avatar.js"]) {
+for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "verify.js", "discover.js"]) {
   // eslint-disable-next-line no-eval
   eval(readFileSync(join(lib, f), "utf8"));
 }
 
-const { wire, sshsig, sshcert, verify, ca } = globalThis.Beamsig;
+const { wire, verify } = globalThis.Beamsig;
 
 const fixture = (p) => readFileSync(join(repo, "fixtures", p));
 const text = (p) => fixture(p).toString("utf8");
@@ -59,8 +59,7 @@ async function expectFail(name, fn, wantSubstring) {
 const INSIDE_WINDOW = 1791212000;
 const EXPECTED_BEAM_ID = "3c9e1f7a-5b2d-4e8c-a61f-9d04b7e2c58a";
 
-console.log("\nshipped CAs");
-ok("no CA is shipped: Beams tenants are discovered", ca.PINNED_CAS.length === 0);
+console.log("\npinned CAs");
 ok("an empty CA set loads, so discovery can run", (await verify.loadPinnedCAs([])).length === 0);
 
 // The fixtures are synthetic (fixtures/make-fixtures.py), signed by a CA whose
@@ -78,41 +77,11 @@ await expectFail(
   "does not match its recorded"
 );
 
-console.log("\nSSHSIG envelope parsing");
-const sigText = text("sig-from-cert.sig");
-const parsed = sshsig.parse(sigText);
-ok("version is 1", parsed.version === 1);
-ok("namespace is git", parsed.namespace === "git", parsed.namespace);
-ok("hash algorithm is sha512", parsed.hashAlgorithm === "sha512", parsed.hashAlgorithm);
-ok("carries a certificate", parsed.isCertificate === true);
-ok(
-  "publickey type is an ecdsa cert",
-  parsed.publickeyType() === "ecdsa-sha2-nistp256-cert-v01@openssh.com",
-  parsed.publickeyType()
-);
-
-console.log("\ncertificate parsing");
-const cert = sshcert.parse(parsed.publickey);
-ok("key id is the owner, not the beam", cert.keyId === "owner@example.com", cert.keyId);
-ok(
-  "bot-name extension names the beam",
-  wire.TD.decode(cert.extensions.get("bot-name@goteleport.com")) ===
-    `beam-${EXPECTED_BEAM_ID}`
-);
-ok("serial is 0", cert.serial === 0, String(cert.serial));
-ok("cert type is user", cert.certType === 1);
-ok(
-  "principals are the generic logins",
-  cert.validPrincipals.join(",") === "root,beams,-teleport-internal-join",
-  cert.validPrincipals.join(",")
-);
-ok("has disallow-reissue", cert.extensions.has("disallow-reissue"));
-
 console.log("\npositive verification");
+const sigText = text("sig-from-cert.sig");
 const att = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
   namespace: "git",
   claimedTime: INSIDE_WINDOW,
-  claimedTimeSource: "test",
 });
 ok("verifies", att.ok === true);
 ok("beam id", att.beamId === EXPECTED_BEAM_ID, att.beamId);
@@ -121,19 +90,19 @@ ok(
   att.botInstanceId === "7d2a9c41-0e8b-4f63-b5d7-2a1c6e9f3b80",
   att.botInstanceId
 );
-ok(
-  "delegation session id",
-  att.delegationSessionId === "5e8b3f2d-9c47-4a1e-8d06-b3f7a2c9e514",
-  att.delegationSessionId
-);
 ok("cluster", att.cluster === "example.beams.run", att.cluster);
 ok("owner is the impersonated human", att.owner === "owner@example.com", att.owner);
 ok(
   "roles",
-  att.roles.join(",") === "editor,access,auditor,beam-user",
+  att.roles.join(",") === `beam,editor,access,auditor,beam-user,bot-beam-${EXPECTED_BEAM_ID}`,
   att.roles.join(",")
 );
 ok("login ip", att.loginIp === "203.0.113.17", att.loginIp);
+ok(
+  "principals are the generic logins",
+  att.principals.join(",") === "root,beams,-teleport-internal-join",
+  att.principals.join(",")
+);
 ok(
   "signing key fingerprint",
   att.signingKeyFp === "SHA256:9n9fPnjmPFQFPxzlp/bHtK3SFmNB1NkGAaxUdz0w/GQ",
@@ -202,24 +171,6 @@ await expectFail(
 );
 
 await expectFail(
-  "certificate from an untrusted CA",
-  () =>
-    verify.verifySSHSig(sigText, bytes("msg.txt"), cas.map((c) => ({
-      ...c,
-      // flip a byte in the pinned CA key
-      blob: (() => {
-        const b = c.blob.slice();
-        b[b.length - 1] ^= 0xff;
-        return b;
-      })(),
-    })), {
-      namespace: "git",
-      claimedTime: INSIDE_WINDOW,
-    }),
-  "not signed by any pinned"
-);
-
-await expectFail(
   "beam id mismatch",
   () =>
     verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
@@ -230,35 +181,37 @@ await expectFail(
   "beam id mismatch"
 );
 
+for (const [name, sig, want] of [
+  ["an ordinary user certificate is not a beam", "sig-user-cert.sig", "not a beam identity"],
+  ["a Machine ID bot that is not a beam", "sig-other-bot.sig", "not of the form beam-"],
+  ["a host certificate from the user CA is not a beam", "sig-host-cert.sig", "not a user certificate"],
+]) {
+  await expectFail(
+    name,
+    () => verify.verifySSHSig(text(sig), bytes("msg.txt"), cas, { namespace: "git", claimedTime: INSIDE_WINDOW }),
+    want
+  );
+}
+
 console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
 {
-  const DELEGATED = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34";
-  const d = await verify.verifySSHSig(text("sig-delegated.sig"), bytes("msg.txt"), cas, {
-    namespace: "git",
-    claimedTime: 1796058000,
-  });
-  ok("verifies", d.ok && d.beamId === DELEGATED, d.beamId);
-  ok("alias comes from the signed chain", d.beamAlias === "brisk-otter", d.beamAlias);
-  ok("owner comes from the chain, not the Key ID", d.owner === "owner@example.com", d.owner);
-  ok("Key ID is the bot", d.keyId === `bot-beam-${DELEGATED}`, d.keyId);
+  ok("alias comes from the signed chain", att.beamAlias === "copper-kite", att.beamAlias);
+  ok("Key ID is the bot", att.keyId === `bot-beam-${EXPECTED_BEAM_ID}`, att.keyId);
   ok(
     "chain is cluster -> owner -> beam",
-    verify.chainLines(d).join(" | ") ===
-      "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (brisk-otter)",
-    verify.chainLines(d).join(" | ")
-  );
-  ok("chain came from the delegation extension", d.delegationSource === "delegation@goteleport.com");
-  ok("no delegation session on current Beams", d.delegationSessionId === "");
-  ok("no warnings, though the certificate lacks disallow-reissue", d.warnings.length === 0, JSON.stringify(d.warnings));
-  ok("earlier Beams have no attested alias", att.beamAlias === "");
-  ok(
-    "earlier Beams: chain from the Key ID",
-    att.delegationSource === "key id" &&
-      verify.chainLines(att).join(" | ") ===
-        `cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (${EXPECTED_BEAM_ID})`,
+    verify.chainLines(att).join(" | ") ===
+      "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (copper-kite)",
     verify.chainLines(att).join(" | ")
   );
-  ok("earlier Beams: owner is the Key ID", att.owner === att.keyId);
+  const n = await verify.verifySSHSig(text("sig-no-chain.sig"), bytes("msg.txt"), cas, {
+    namespace: "git",
+    claimedTime: INSIDE_WINDOW,
+  });
+  ok(
+    "without a chain there is no owner, even when the Key ID looks like one",
+    n.ok && n.owner === "" && n.beamAlias === "" && n.keyId === "owner@example.com",
+    JSON.stringify([n.owner, n.beamAlias, n.keyId])
+  );
   {
     // Python accepts a padded value too; so must the port.
     const padded = verify.parseDelegation(wire.TE.encode("CgUKAwoBYQ=="));
@@ -274,30 +227,24 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
     bad = true;
   }
   ok("a truncated chain is refused", bad);
-}
-
-console.log("\nknown break: backdating");
-// Note the namespace: this fixture is an artifact signature, not a commit, so
-// it carries beamsig.artifact.v1. Namespaces are per-use and enforced above.
-const back = await verify.verifySSHSig(
-  text("backdated.sig"),
-  bytes("backdated.txt"),
-  cas,
-  {
-    namespace: "beamsig.artifact.v1",
-    claimedTime: 1791211047,
-    claimedTimeSource: "test",
+  // The same values and results as test_delegation_like_the_extension in tests/test_verify.py.
+  const chainOf = (b64) => {
+    try {
+      return JSON.stringify(verify.parseDelegation(wire.TE.encode(b64)));
+    } catch (e) {
+      return `refused: ${e.message}`;
+    }
+  };
+  for (const [b64, want, name] of [
+    ["CgoKCAoBYRUAAAAA", '[{"kind":"user","name":"a"}]', "a 4-byte field after the user's name is skipped"],
+    ["Cg4KDAkAAAAAAAAAAAoBYQ", '[{"kind":"user","name":"a"}]', "an 8-byte field before the user's name is skipped"],
+    ["CgIKAA", '[{"kind":"unknown"}]', "an empty user is no user"],
+    ["CgcKBQoBYQoF", "refused: truncated field", "a truncated field after the user's name is refused"],
+    ["gYCAgICAgIABAAoFCgMKAXgKCQoHCgVhbGljZQ", "refused: bad field key", "a field key over 32 bits is refused"],
+  ]) {
+    ok(name, chainOf(b64) === want, chainOf(b64));
   }
-);
-ok(
-  "a deliberately backdated signature still verifies — this is expected",
-  back.ok === true && back.beamId === EXPECTED_BEAM_ID
-);
-console.log(
-  `       attested window ${verify.iso(back.validAfter)} .. ${verify.iso(
-    back.validBefore
-  )} (chosen by the signer)`
-);
+}
 
 console.log("\nmissing claimed time downgrades to a warning, not a pass");
 const noTime = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
@@ -345,11 +292,6 @@ ok(
   github.parseCommitUrl("https://github.com/o/r/commit/not-a-sha-zzzz") === null
 );
 
-const l1 = github.parseListUrl("https://github.com/gravitational/teleport-toys/commits/main");
-ok("commit list page", l1 && l1.kind === "commits" && l1.repo === "teleport-toys");
-const l2 = github.parseListUrl("https://github.com/o/r/pull/7/commits");
-ok("PR commits tab", l2 && l2.kind === "pr-commits");
-
 console.log("\ngithub.js committer date");
 // The shape GitHub returns in verification.payload.
 const payload =
@@ -380,29 +322,6 @@ ok(
   github.looksLikeSSHSig("-----BEGIN PGP SIGNATURE-----\nabc\n-----END PGP SIGNATURE-----") === false
 );
 ok("a null signature is handled", github.looksLikeSSHSig(null) === false);
-
-console.log("\navatar (JS port vs Python golden)");
-{
-  const { avatar } = globalThis.Beamsig;
-  const golden = JSON.parse(readFileSync(join(here, "avatar-golden.json"), "utf8"));
-  ok("version matches the Python", avatar.VERSION === golden.version, avatar.VERSION);
-  const bad = golden.cases.filter((c) => avatar.avatar(c.seed, 24) !== c.svg);
-  ok(
-    `${golden.cases.length} seeds render byte-identical SVG`,
-    bad.length === 0,
-    bad.length ? `first mismatch: ${JSON.stringify(bad[0].seed)}` : ""
-  );
-  const sha = avatar.sha256(new TextEncoder().encode("abc"));
-  ok(
-    "sync sha256 known-answer",
-    Buffer.from(sha).toString("hex") ===
-      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-  );
-  ok(
-    "seed is trimmed and case-folded",
-    avatar.avatar("  JEFF@Example.com ") === avatar.avatar("jeff@example.com")
-  );
-}
 
 console.log("\ndiscover: which clusters may be asked for a CA");
 {
@@ -436,13 +355,14 @@ console.log("\ndiscover: which clusters may be asked for a CA");
   no("brisk-otter.beams.run", [""]);
   no("brisk-otter.beams.run", ["example.com"]);
   no("brisk-otter.beams.run", ["*.corp.example"]);
-  // Staging tenants are in the default, and only there.
+  // Only [] turns discovery off; any other stored value, including a custom
+  // list an older build saved, is the default, staging tenants included.
   const E = discover.effectiveAllow;
   yes("brisk-otter.beams.sh", E(null));
   yes("brisk-otter.beams.sh", E(undefined));
   yes("brisk-otter.beams.run", E(null));
-  no("brisk-otter.beams.sh", E(["*.beams.run"]));
-  no("brisk-otter.beams.sh", E(["*.corp.example"]));
+  yes("brisk-otter.beams.sh", E(["*.beams.run"]));
+  yes("brisk-otter.beams.run", E(["*.corp.example"]));
   no("brisk-otter.beams.sh", E([]));
   no("evilbeams.sh", E(null));
 
@@ -489,7 +409,22 @@ console.log("\ndiscovered CA, and which cluster is authoritative");
     await verify.verifySSHSig(text("sig-from-cert.sig"), bytes("msg.txt"), [{ ...cas[0], blob: new Uint8Array(cas[0].blob).reverse() }], {});
     ok("untrusted CA throws", false);
   } catch (e) {
-    ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run", `${e.code} ${e.clusterHint}`);
+    ok("untrusted-ca error carries clusterHint", e.code === "untrusted-ca" && e.clusterHint === "example.beams.run" && e.message.includes("not signed by any pinned"), `${e.code} ${e.clusterHint} ${e.message}`);
+  }
+  // As verify.py: an unknown CA is untrusted-ca only when the signature is
+  // intact. A tampered one is a plain failure (the CLI's VERIFY FAILED).
+  const badCert = Buffer.from(wire.b64decode(sigText.split("-----")[2]));
+  badCert[badCert.indexOf("bot-beam-")] ^= 1; // the key id, inside the part the CA signed
+  for (const [name, sig, msg] of [
+    ["payload changed", sigText, wire.TE.encode("tampered")],
+    ["certificate changed", badCert, bytes("msg.txt")],
+  ]) {
+    try {
+      await verify.verifySSHSig(sig, msg, [], {});
+      ok(`unknown CA, ${name}: fails`, false, "it verified");
+    } catch (e) {
+      ok(`unknown CA, ${name}: fails, not untrusted-ca`, e.code === undefined && e.message.includes("signature is not intact"), `${e.code} ${e.message}`);
+    }
   }
 }
 

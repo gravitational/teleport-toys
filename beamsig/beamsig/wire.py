@@ -7,21 +7,12 @@ class Reader:
         self.d = data
         self.i = 0
 
-    def remaining(self) -> bytes:
-        return self.d[self.i:]
-
     def eof(self) -> bool:
         return self.i >= len(self.d)
 
     def _need(self, n: int):
         if self.i + n > len(self.d):
             raise ValueError("truncated data")
-
-    def u8(self) -> int:
-        self._need(1)
-        v = self.d[self.i]
-        self.i += 1
-        return v
 
     def u32(self) -> int:
         self._need(4)
@@ -49,22 +40,10 @@ class Reader:
     def mpint(self) -> int:
         return int.from_bytes(self.string(), "big")
 
-    def namelist(self) -> list:
-        """A string containing a sequence of embedded strings."""
-        inner = Reader(self.string())
-        out = []
-        while not inner.eof():
-            out.append(inner.cstring())
-        return out
-
 
 class Writer:
     def __init__(self):
         self.b = bytearray()
-
-    def u8(self, v):
-        self.b.append(v)
-        return self
 
     def u32(self, v):
         self.b += struct.pack(">I", v)
@@ -78,10 +57,6 @@ class Writer:
         if isinstance(v, str):
             v = v.encode()
         self.b += struct.pack(">I", len(v)) + v
-        return self
-
-    def raw(self, v):
-        self.b += v
         return self
 
     def mpint(self, v: int):

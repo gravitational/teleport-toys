@@ -20,9 +20,8 @@
 
   const BOT_NAME_EXT = "bot-name@goteleport.com";
   const BOT_INSTANCE_EXT = "bot-instance-id@goteleport.com";
-  const DELEGATION_EXT = "delegation-session-id@goteleport.com"; // earlier Beams
-  // Current Beams: the beam's UUID, and a protobuf delegation chain naming the
-  // owner and the beam (with its alias). Both are signed by the CA.
+  // The beam's UUID, and a protobuf delegation chain naming the owner and the
+  // beam (with its alias). Both are signed by the CA.
   const BEAM_ID_EXT = "beam-id@goteleport.com";
   const DELEGATION_CHAIN_EXT = "delegation@goteleport.com";
   const ROLES_EXT = "teleport-roles";
@@ -42,8 +41,9 @@
     }
   }
   // ---- delegation@goteleport.com (port of parse_delegation in verify.py) ----
-  // Just enough protobuf to read the chain without a schema: varints and
-  // length-delimited fields. Repeated field 1 is the chain, outermost first;
+  // Just enough protobuf to read the chain without a schema: varints,
+  // length-delimited fields, and fixed 8- and 4-byte fields (wire types 1 and
+  // 5), which callers skip. Repeated field 1 is the chain, outermost first;
   // a link is a user (1: {1: name}) or a bot (2: {1: bot name, 3: {1: beam
   // id, 2: alias}}).
   function pbFields(buf) {
@@ -63,12 +63,14 @@
     };
     while (i < buf.length) {
       const key = varint();
+      // Keys are 32-bit; past 2^53 this float math would misread the wire type.
+      if (key > 0xffffffff) throw new Error("bad field key");
       const num = Math.floor(key / 8);
       const wt = key % 8;
       if (wt === 0) {
         out.push([num, wt, varint()]);
-      } else if (wt === 2) {
-        const n = varint();
+      } else if (wt === 1 || wt === 2 || wt === 5) {
+        const n = wt === 2 ? varint() : wt === 1 ? 8 : 4;
         if (i + n > buf.length) throw new Error("truncated field");
         out.push([num, wt, buf.subarray(i, i + n)]);
         i += n;
@@ -78,9 +80,10 @@
     }
     return out;
   }
+  // An empty submessage is a missing one, as in verify.py.
   const pbMsg = (buf, num) => {
     const f = pbFields(buf).find(([n, wt]) => n === num && wt === 2);
-    return f ? f[2] : null;
+    return f && f[2].length ? f[2] : null;
   };
   const pbStr = (buf, num) => {
     const v = buf && pbMsg(buf, num);
@@ -128,7 +131,7 @@
   // and `example.beams.run.` is `example.beams.run` (as norm_cluster in verify.py).
   const normCluster = (name) => String(name || "").trim().toLowerCase().replace(/\.$/, "");
 
-  const NOT_BEAM_CODES = new Set(["bare-key", "untrusted-ca", "no-bot-name", "not-beam-name"]);
+  const NOT_BEAM_CODES = new Set(["bare-key", "no-bot-name", "not-beam-name"]);
 
   function iso(v) {
     if (!Number.isFinite(v)) return "forever";
@@ -148,8 +151,8 @@
     for (const entry of pinned) {
       let cert;
       try {
-        // parseLine pulls the AAAA... token; for a CA line that token is a bare
-        // public key blob, not a certificate, so parse it as a key blob.
+        // For a CA line the AAAA... token is a bare public key blob, not a
+        // certificate, so parse it as a key blob.
         const tok = entry.line.trim().split(/\s+/).find((t) => t.startsWith("AAAA"));
         if (!tok) throw new Error("no base64 blob in pinned CA line");
         cert = ns.wire.b64decode(tok);
@@ -168,7 +171,6 @@
         cluster: entry.cluster,
         blob: cert,
         fingerprint: fp,
-        userAdded: !!entry.userAdded,
         // True for a CA found by discovery (see discover.js), not chosen
         // by the user. Mirrors TrustAnchor.discovered in verify.py.
         discovered: !!entry.discovered,
@@ -185,8 +187,6 @@
     const o = opts || {};
     const namespace = o.namespace === undefined ? "git" : o.namespace;
     const claimedTime = o.claimedTime;
-    const claimedTimeSource = o.claimedTimeSource || "caller";
-    const requireBeam = o.requireBeam !== false;
     const expectBeamId = o.expectBeamId;
 
     const att = {
@@ -197,13 +197,11 @@
       beamId: "",
       botName: "",
       botInstanceId: "",
-      delegationSessionId: "",
       owner: "",
       keyId: "",
       beamAlias: "",
       // cluster -> owner -> beam, outermost first; see verify.py
       delegationChain: [],
-      delegationSource: "",
       roles: [],
       principals: [],
       loginIp: "",
@@ -212,12 +210,10 @@
       clusterPinned: false,
       signingKeyFp: "",
       caFp: "",
-      certSerial: 0,
       sigAlgorithm: "",
       validAfter: 0,
       validBefore: 0,
       claimedTime: claimedTime === undefined ? null : claimedTime,
-      claimedTimeSource,
     };
 
     // ---- 1. parse the SSHSIG envelope
@@ -276,13 +272,28 @@
       }
     }
     if (!matched) {
+      // As verify.py: only an intact signature is somebody else's (untrusted-ca).
+      // The CA the certificate names must have signed it, and its key the
+      // payload; otherwise this is a plain failure, not a reason to discover.
+      let intact = true;
+      try {
+        await sshcrypto.verify(cert.signatureKey, cert.signature, cert.signedBytes);
+        await sshcrypto.verify(
+          cert.pubkeyBlob,
+          s.signature,
+          await sshsig.signedData(s.namespace, s.hashAlgorithm, payload, s.reserved)
+        );
+      } catch (e) {
+        intact = false;
+      }
       const certCaFp = await fingerprint(cert.signatureKey);
       const err = new VerifyError(
         "certificate is not signed by any pinned Teleport user CA " +
           `(certificate says CA=${certCaFp}; pinned=${cas
             .map((c) => c.fingerprint)
-            .join(", ")})`,
-        "untrusted-ca"
+            .join(", ")})` +
+          (intact ? "" : ", and the signature is not intact (tampered, or not made for this payload)"),
+        intact ? "untrusted-ca" : undefined
       );
       // UNAUTHENTICATED: the cluster the cert claims, read before its chain is
       // checked. It may only be used to decide where to fetch a CA from (and
@@ -295,22 +306,13 @@
     att.caDiscovered = !!matched.discovered;
     if (att.caDiscovered) {
       att.warnings.push(
-        `the trust anchor for ${matched.cluster} was discovered, not chosen: it ` +
+        `the CA for ${matched.cluster} was discovered, not chosen: it ` +
           "was fetched over HTTPS from a cluster named by a certificate and pinned " +
           "on first use. It shows the signer controls a Teleport cluster at that " +
-          "hostname, which is not the same statement as an operator-pinned CA"
-      );
-    }
-    att.caUserAdded = !!matched.userAdded;
-    if (att.caUserAdded) {
-      att.warnings.push(
-        `the trust anchor that accepted this certificate (${matched.cluster}) was ` +
-          "added in the extension's options, not shipped with it — it is only as " +
-          "trustworthy as wherever you got it"
+          "hostname, which is not the same statement as a CA you pinned"
       );
     }
     att.signingKeyFp = await fingerprint(cert.pubkeyBlob);
-    att.certSerial = cert.serial;
 
     if (cert.certType !== sshcert.CERT_TYPE_USER) {
       throw new VerifyError(
@@ -345,12 +347,9 @@
 
     att.botName = ext(BOT_NAME_EXT);
     att.botInstanceId = ext(BOT_INSTANCE_EXT);
-    att.delegationSessionId = ext(DELEGATION_EXT);
     att.keyId = cert.keyId;
-    // Earlier Beams put the owner in the Key ID. Current ones make the Key ID
-    // bot-beam-<uuid> and name the owner, and the beam's alias, in a signed
-    // delegation chain instead. Either way the owner is NOT the signer.
-    att.owner = cert.keyId;
+    // The owner and the beam's alias come from the signed delegation chain.
+    // The owner is NOT the signer.
     const chainRaw = cert.extensions.get(DELEGATION_CHAIN_EXT);
     let chain = null;
     if (chainRaw && chainRaw.length) {
@@ -397,54 +396,46 @@
       }
     }
 
-    if (requireBeam) {
-      if (!att.botName) {
-        throw new VerifyError(
-          "certificate has no bot-name@goteleport.com extension: this is an " +
-            "ordinary Teleport user certificate, not a beam identity",
-          "no-bot-name"
-        );
-      }
-      const m = BEAM_BOT_RE.exec(att.botName);
-      if (!m) {
-        throw new VerifyError(
-          `bot-name "${att.botName}" is not of the form beam-<uuid>; this is a ` +
-            "Machine ID bot but not a beam",
-          "not-beam-name"
-        );
-      }
-      att.beamId = m[1];
-      // Where the certificate also says which beam it is, in the dedicated
-      // extension or the delegation chain, all of them must agree.
-      const named = new Set([att.beamId, ext(BEAM_ID_EXT) || att.beamId]);
-      if (chain) {
-        for (const l of chain) if (l.kind === "beam" && l.beamId) named.add(l.beamId);
-      }
-      if (named.size !== 1) {
-        throw new VerifyError(`certificate names more than one beam: ${[...named].sort().join(", ")}`);
-      }
-      if (expectBeamId && att.beamId !== expectBeamId) {
-        throw new VerifyError(
-          `beam id mismatch: signature is from beam ${att.beamId}, expected ${expectBeamId}`
-        );
-      }
-      if (!att.botInstanceId) att.warnings.push("no bot-instance-id extension");
+    if (!att.botName) {
+      throw new VerifyError(
+        "certificate has no bot-name@goteleport.com extension: this is an " +
+          "ordinary Teleport user certificate, not a beam identity",
+        "no-bot-name"
+      );
     }
+    const m = BEAM_BOT_RE.exec(att.botName);
+    if (!m) {
+      throw new VerifyError(
+        `bot-name "${att.botName}" is not of the form beam-<uuid>; this is a ` +
+          "Machine ID bot but not a beam",
+        "not-beam-name"
+      );
+    }
+    att.beamId = m[1];
+    // Where the certificate also says which beam it is, in the dedicated
+    // extension or the delegation chain, all of them must agree.
+    const named = new Set([att.beamId, ext(BEAM_ID_EXT) || att.beamId]);
+    if (chain) {
+      for (const l of chain) if (l.kind === "beam" && l.beamId) named.add(l.beamId);
+    }
+    if (named.size !== 1) {
+      throw new VerifyError(`certificate names more than one beam: ${[...named].sort().join(", ")}`);
+    }
+    if (expectBeamId && att.beamId !== expectBeamId) {
+      throw new VerifyError(
+        `beam id mismatch: signature is from beam ${att.beamId}, expected ${expectBeamId}`
+      );
+    }
+    if (!att.botInstanceId) att.warnings.push("no bot-instance-id extension");
 
     // The provenance, root first: the cluster that issued the certificate, the
-    // person it acts for, and the beam. Current Beams sign the chain into
-    // delegation@goteleport.com; on earlier ones the owner is the Key ID.
+    // person it acts for, and the beam, as signed into delegation@goteleport.com.
     const links = [{ kind: "cluster", name: att.cluster }];
     if (chain) {
-      att.delegationSource = DELEGATION_CHAIN_EXT;
       for (const l of chain) {
         if (l.kind === "user") links.push({ kind: "user", name: l.name });
         else if (l.kind === "beam") links.push({ kind: "beam", name: l.alias || "", beamId: l.beamId || "" });
       }
-    } else {
-      att.delegationSource = "key id";
-      if (att.owner) links.push({ kind: "user", name: att.owner });
-      if (att.beamId) links.push({ kind: "beam", name: "", beamId: att.beamId });
     }
     att.delegationChain = links;
 
@@ -475,10 +466,10 @@
       "Anything running inside the beam can sign as the beam (the signing agent " +
         "has no client auth, no PIN and no touch). This attests to a SANDBOX, " +
         "never to a program, an author, or human intent.",
-      "The beam's key never rotates — only its certificate is reissued. A " +
+      "The beam's key never rotates; only its certificate is reissued. A " +
         "signer can embed an older certificate it still holds and so " +
-        "choose the window shown here. The time can be backdated within the " +
-        "beam's lifetime, and forward-dated up to the embedded certificate's expiry.",
+        "choose the window shown here. It can backdate the time within the " +
+        "beam's lifetime, and forward-date it up to the embedded certificate's expiry.",
     ];
 
     att.ok = true;
@@ -486,15 +477,12 @@
   }
 
   ns.verify = {
-    VerifyError,
     NOT_BEAM_CODES,
     normCluster,
     loadPinnedCAs,
     verifySSHSig,
     fingerprint,
     iso,
-    BEAM_BOT_RE,
-    BOT_NAME_EXT,
     parseDelegation,
     chainLines,
   };

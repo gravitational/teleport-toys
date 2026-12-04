@@ -4,9 +4,7 @@
   "description": "Dev tooling only. The extension itself has no dependencies and nothing to build.",
   "scripts": {
     "test": "node test/run-tests.mjs && node test/e2e-jsdom.mjs",
-    "test:e2e": "node test/e2e-jsdom.mjs",
-    "test:live": "node test/verify-live.mjs",
-    "test:chrome": "node test/chrome-check.mjs"
+    "test:e2e": "node test/e2e-jsdom.mjs"
   },
   "devDependencies": {
     "jsdom": "^26.0.0"
