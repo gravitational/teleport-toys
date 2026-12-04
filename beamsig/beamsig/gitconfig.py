@@ -47,7 +47,7 @@ def _save(path: str, record: dict):
     os.replace(tmp, path)
 
 
-def apply(path: str, settings: dict) -> dict:
+def apply(path: str, settings: dict):
     record = load(path)
     for key, value in settings.items():
         current = get_all(key)
@@ -57,11 +57,10 @@ def apply(path: str, settings: dict) -> dict:
             continue                      # already the user's own setting
         else:
             entry = {"prev": current}
-        _set_all(key, [value])
         entry["ours"] = value
         record[key] = entry
-    _save(path, record)
-    return record
+        _save(path, record)               # before the write, so a failure loses nothing
+        _set_all(key, [value])
 
 
 def restore(path: str):

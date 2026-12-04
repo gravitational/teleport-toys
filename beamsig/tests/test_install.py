@@ -66,6 +66,16 @@ def test_an_identical_user_setting_is_not_claimed(home):
     assert cfg("gpg.format") == "ssh"
 
 
+def test_a_failed_write_loses_no_earlier_value(home):
+    cfg("user.name", "Real Person")
+    rec = str(home / "record.json")
+    with pytest.raises(subprocess.CalledProcessError):    # git rejects the key
+        gitconfig.apply(rec, {"user.name": "beam-x", "nodot": "v"})
+    assert gitconfig.load(rec)["user.name"]["prev"] == ["Real Person"]
+    gitconfig.restore(rec)
+    assert cfg("user.name") == "Real Person"
+
+
 @pytest.fixture
 def install(home, mint):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
