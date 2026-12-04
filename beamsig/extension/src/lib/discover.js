@@ -8,12 +8,12 @@
 
   const ns = (root.Beamsig = root.Beamsig || {});
 
-  // Every Beams tenant, production and staging. Anything else must be added
-  // by the user. Mirrors DEFAULT_ALLOW in discover.py.
+  // Every Beams tenant, production and staging. Mirrors DEFAULT_ALLOW in
+  // discover.py.
   const DEFAULT_ALLOW = ["*.beams.run", "*.beams.sh"];
 
-  // The allowlist in force. `stored` is the user's list from the options page,
-  // or null/undefined if they never set one.
+  // The allowlist in force. `stored` is what the options page saved: [] when
+  // discovery is off, or null/undefined for the default.
   function effectiveAllow(stored) {
     return stored == null ? DEFAULT_ALLOW : stored;
   }

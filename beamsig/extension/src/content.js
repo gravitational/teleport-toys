@@ -78,10 +78,7 @@
   function discoverCluster(cluster, settings) {
     const patterns = ns.discover.effectiveAllow(settings.discoverAllow);
     if (!patterns.length) {
-      throw new DiscoveryRefused(
-        "discovery is turned off (the discovery allowlist in the extension " +
-          "options is empty)"
-      );
+      throw new DiscoveryRefused("discovery is turned off in the extension options");
     }
     if (!ns.discover.allowed(cluster, patterns)) {
       throw new DiscoveryRefused(

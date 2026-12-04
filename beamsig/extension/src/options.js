@@ -36,7 +36,7 @@
   async function load() {
     const s = await chrome.storage.local.get(DEFAULTS);
     $("githubToken").value = s.githubToken || "";
-    $("discoverAllow").value = globalThis.Beamsig.discover.effectiveAllow(s.discoverAllow).join("\n");
+    $("discoverAllow").checked = globalThis.Beamsig.discover.effectiveAllow(s.discoverAllow).length > 0;
     $("extraCAs").value = (s.extraCAs || []).map((c) => c.line).join("\n");
     await renderDiscovered();
   }
@@ -67,36 +67,11 @@
       status(e.message);
       return;
     }
-    const discoverAllow = $("discoverAllow")
-      .value.split(/[\s,]+/)
-      .map((d) => d.trim().toLowerCase())
-      .filter(Boolean);
-    const badGlob = discoverAllow.find((d) => !/^[a-z0-9*?.-]+$/.test(d) || !d.includes("."));
-    if (badGlob) {
-      status(`not a hostname pattern: ${badGlob}`);
-      return;
-    }
-    // Hosts beyond *.beams.run and *.beams.sh need permission to fetch from.
-    // Chrome only grants it in response to a click, which this is.
-    const origins = discoverAllow
-      .filter((d) => !d.endsWith(".beams.run") && !d.endsWith(".beams.sh"))
-      .map((d) => `https://${d}/*`);
-    if (origins.length && chrome.permissions) {
-      try {
-        const granted = await chrome.permissions.request({ origins });
-        if (!granted) {
-          status("Permission to contact those hosts was declined; discovery will fail for them.");
-          return;
-        }
-      } catch (e) {
-        status(`could not request host permission: ${e.message}`);
-        return;
-      }
-    }
     await chrome.storage.local.set({
       githubToken: $("githubToken").value.trim(),
       extraCAs,
-      discoverAllow,
+      // null is the default allowlist (every Beams tenant); [] turns discovery off.
+      discoverAllow: $("discoverAllow").checked ? null : [],
     });
     status("Saved. Reload any open GitHub tab.");
   }

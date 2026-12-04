@@ -96,20 +96,20 @@
 
     <h2>Trust anchor</h2>
 
-    <label for="discoverAllow">Discover CAs for unseen clusters</label>
+    <div class="check">
+      <input type="checkbox" id="discoverAllow" />
+      <label for="discoverAllow">Discover CAs for <code>*.beams.run</code> and <code>*.beams.sh</code></label>
+    </div>
     <div class="hint">
-      On by default for every Beams tenant (<code>*.beams.run</code> and
-      <code>*.beams.sh</code>), so commits
-      from a tenant you have not seen verify with no setup. A signature's
+      On by default, so commits from a Beams tenant you have not seen verify
+      with no setup. A signature's
       certificate names the cluster it claims to come from; that name is only a
       claim by whoever signed it, so a fetched CA shows the signer controls a
       Teleport cluster at that hostname, not that you should trust it. Panels say
       the CA was <em>discovered</em>. The first CA fetched for a cluster is pinned
-      and never overwritten. One glob pattern per line; empty turns discovery off.
+      and never overwritten.
       See <code>beamsig/discover.py</code> for the full argument.
     </div>
-    <textarea id="discoverAllow" spellcheck="false" style="min-height: 48px"
-      placeholder="*.beams.run"></textarea>
     <p class="hint">Discovered so far (compare these with the cluster out of band):</p>
     <div class="pin" id="discovered-ca">none</div>
     <button id="forgetDiscovered" type="button">Forget discovered CAs</button>
