@@ -14,12 +14,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
 const lib = join(here, "..", "src", "lib");
 
-for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "ca.js", "verify.js", "discover.js"]) {
+for (const f of ["wire.js", "sshcert.js", "sshsig.js", "sshcrypto.js", "verify.js", "discover.js"]) {
   // eslint-disable-next-line no-eval
   eval(readFileSync(join(lib, f), "utf8"));
 }
 
-const { wire, sshsig, sshcert, verify, ca } = globalThis.Beamsig;
+const { wire, sshsig, sshcert, verify } = globalThis.Beamsig;
 
 const fixture = (p) => readFileSync(join(repo, "fixtures", p));
 const text = (p) => fixture(p).toString("utf8");
@@ -59,8 +59,7 @@ async function expectFail(name, fn, wantSubstring) {
 const INSIDE_WINDOW = 1791212000;
 const EXPECTED_BEAM_ID = "3c9e1f7a-5b2d-4e8c-a61f-9d04b7e2c58a";
 
-console.log("\nshipped CAs");
-ok("no CA is shipped: Beams tenants are discovered", ca.PINNED_CAS.length === 0);
+console.log("\npinned CAs");
 ok("an empty CA set loads, so discovery can run", (await verify.loadPinnedCAs([])).length === 0);
 
 // The fixtures are synthetic (fixtures/make-fixtures.py), signed by a CA whose

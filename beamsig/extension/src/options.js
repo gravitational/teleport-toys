@@ -16,15 +16,6 @@
     }, 2500);
   }
 
-  // Show the shipped pin so it can be eyeballed against the cluster's own
-  // export without trusting anything this page fetched.
-  function renderShippedCA() {
-    const lines = globalThis.Beamsig.ca.PINNED_CAS.map(
-      (c) => `${c.cluster}\n${c.fingerprint}`
-    );
-    $("shipped-ca").textContent = lines.length ? lines.join("\n\n") : "none";
-  }
-
   // Accept Teleport export / authorized_keys / allowed_signers shaped lines.
   // We keep the whole line and let verify.loadPinnedCAs pull the blob out, so
   // the parsing stays in exactly one place.
@@ -43,7 +34,6 @@
   }
 
   async function load() {
-    renderShippedCA();
     const s = await chrome.storage.local.get(DEFAULTS);
     $("githubToken").value = s.githubToken || "";
     $("discoverAllow").value = globalThis.Beamsig.discover.effectiveAllow(s.discoverAllow).join("\n");

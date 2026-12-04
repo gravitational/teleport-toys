@@ -10,7 +10,7 @@
   "use strict";
 
   const ns = globalThis.Beamsig;
-  const { github, ui, verify, ca } = ns;
+  const { github, ui, verify } = ns;
 
   const PANEL_ID = "beamsig-panel";
 
@@ -21,7 +21,7 @@
 
   // ---- trust anchors --------------------------------------------------------
 
-  // Shipped pins, then the user's extra CAs, then CAs discovered earlier and
+  // The user's extra CAs, then CAs discovered earlier and
   // pinned on first use (see lib/discover.js). Order does not matter for
   // verification; it is only the set that counts.
   let casPromise = null;
@@ -43,7 +43,7 @@
     if (!casPromise) {
       const extra = (settings.extraCAs || []).map((e) => ({ ...e, userAdded: true }));
       casPromise = storedDiscoveredPins()
-        .then((pins) => verify.loadPinnedCAs([...ca.PINNED_CAS, ...extra, ...pins]))
+        .then((pins) => verify.loadPinnedCAs([...extra, ...pins]))
         .catch((e) => {
           casPromise = null;
           throw e;

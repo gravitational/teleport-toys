@@ -69,9 +69,7 @@
     );
     const how = att.caDiscovered
       ? "discovered from the cluster on first use"
-      : att.caUserAdded
-      ? "added in the extension's options"
-      : "configured in the extension";
+      : "added in the extension's options";
     headText.appendChild(
       el(
         "div",

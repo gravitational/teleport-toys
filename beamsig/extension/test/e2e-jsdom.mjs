@@ -38,12 +38,16 @@ const FIXTURE_CA = fx("teleport-user-ca.txt").trim();
 // The CA that signed sig-forged.sig (seeded_key("rogue CA") in make-fixtures.py).
 const ROGUE_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM5jcU426mkKpI07+WYdU8e3cBLrWxZewGOrixnPAFwdmxfQIoIrHOtquHg+fFfmfCnvMGSyxEHmddBI70rQc0E= clustername=other.beams.run&type=user";
 
-// The extension ships no CA. Each page pins the synthetic fixture CA as if it
-// were shipped, or with `pinOther` an unrelated CA, so only an on-demand fetch
-// can verify.
+// The extension ships no CA. Each page adds the synthetic fixture CA as an
+// extraCAs entry, as if pasted in the options, or with `pinOther` an unrelated
+// CA, so only an on-demand fetch can verify. A store that already has extraCAs
+// keeps them.
 // `exportFor(cluster)`: what the background worker would return for it.
 // `refs`: branch name -> sha, resolved as the API does.
 async function page(url, html, { status, store = {}, slow = [], pinOther = false, pinNone = false, exportFor, refs = {} } = {}) {
+  if (!pinNone && !store.extraCAs) {
+    store.extraCAs = [pinOther ? { cluster: "other.beams.run", line: OTHER_CA } : { cluster: "example.beams.run", line: FIXTURE_CA }];
+  }
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, "crypto", { value: globalThis.crypto });
@@ -75,14 +79,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
       setTimeout(() => cb(text === null ? { ok: false, error: "unreachable" } : { ok: true, text }), 5);
     },
   };
-  for (const s of scripts) {
-    w.eval(readFileSync(join(ext, s), "utf8"));
-    if (s.endsWith("/ca.js") && !pinNone) {
-      w.Beamsig.ca.PINNED_CAS.push(
-        pinOther ? { cluster: "other.beams.run", line: OTHER_CA } : { cluster: "example.beams.run", line: FIXTURE_CA }
-      );
-    }
-  }
+  for (const s of scripts) w.eval(readFileSync(join(ext, s), "utf8"));
   await sleep(700);
   return { w, d: w.document, calls, store, asked };
 }
@@ -200,7 +197,7 @@ ok("cluster serves a different CA => FAILED (false claim)", T(p).includes("did N
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: ["*.example.com"] } });
 ok("cluster outside the allowlist is never contacted", p.asked.length === 0 && T(p).includes("not covered by the discovery allowlist"), `${p.asked}`);
 p = await page(GOODURL, HEADER);
-ok("a matching shipped pin is preferred: no discovery", p.asked.length === 0 && !T(p).includes("discovered"));
+ok("a matching user-added CA is preferred: no discovery", p.asked.length === 0 && !T(p).includes("discovered"));
 
 console.log("\na forgery claiming a cluster whose CA we already hold");
 {
@@ -238,7 +235,7 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
   const rogue = { "pin:other.beams.run": { text: ROGUE_CA + "\n", fetchedAt: 1 } };
   const ours = { "pin:example.beams.run": { text: FIXTURE_CA + "\n", fetchedAt: 1 } };
   const forgedUrl = `https://github.com/o/r/commit/${SHAS.forged}`;
-  for (const [name, opts] of [["ours shipped, theirs discovered", { store: { ...rogue } }],
+  for (const [name, opts] of [["ours user-added, theirs discovered", { store: { ...rogue } }],
     ["ours discovered, theirs discovered", { pinNone: true, store: { ...ours, ...rogue } }]]) {
     p = await page(forgedUrl, HEADER, { ...opts, store: { ...opts.store } });
     ok(`${name}: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 120));
@@ -252,7 +249,7 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
     COMMITS[file] = { signature: fx(file), payload: MSG, verified: false, reason: "unknown_signature_type" };
     SHAS[file] = sha.repeat(40);
     bySha[SHAS[file]] = file;
-    for (const [name, opts] of [["shipped", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
+    for (const [name, opts] of [["user-added", {}], ["discovered", { pinNone: true, store: { ...ours } }]]) {
       p = await page(`https://github.com/o/r/commit/${SHAS[file]}`, HEADER, { ...opts, store: { ...opts.store, ...rogue } });
       ok(`claim ${spelling}, ours ${name}, theirs discovered: a red failure, nothing fetched`, T(p).includes("did NOT verify") && p.d.querySelector(".beamsig-bad") && p.asked.length === 0, T(p).slice(0, 160));
     }

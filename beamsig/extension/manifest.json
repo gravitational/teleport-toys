@@ -21,7 +21,6 @@
         "src/lib/sshcert.js",
         "src/lib/sshsig.js",
         "src/lib/sshcrypto.js",
-        "src/lib/ca.js",
         "src/lib/verify.js",
         "src/lib/discover.js",
         "src/github.js",
