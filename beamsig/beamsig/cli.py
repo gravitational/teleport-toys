@@ -15,25 +15,17 @@ from . import allowedsigners as as_mod, attest as attest_mod, \
 
 # ---------------------------------------------------------------- signing
 
-def _sign_blob(payload: bytes, namespace: str, hash_alg: str = "sha512",
-               identity_path=None, agent_dir=None, cert_from=None) -> bytes:
+def _sign_blob(payload: bytes, namespace: str, hash_alg: str = "sha512") -> bytes:
     # Imported here so that verifying needs neither grpc nor the generated
     # stubs: only signing talks to the hardware key agent.
     from .hwagent import HardwareKeyAgent, HASH_SHA256
     from .sshcrypto import SUPPORTED_KEY_TYPE, der_to_ssh_ecdsa_sig
-    ident = ident_mod.load(identity_path)
+    ident = ident_mod.load()
     if not ident.hw_key:
         raise SystemExit("identity has no hardware key reference")
-    hw = HardwareKeyAgent(agent_dir)
+    hw = HardwareKeyAgent()
     parts = ident.ssh_cert_line.split()
     cert_blob = base64.b64decode(parts[1])
-    if cert_from:
-        # Deliberately embed a DIFFERENT (e.g. archived, already-expired)
-        # certificate for the same key. Demonstrates that because the beam key
-        # never rotates, the signer chooses which validity window a verifier
-        # will see.
-        other = ident_mod.load(cert_from)
-        cert_blob = base64.b64decode(other.ssh_cert_line.split()[1])
     keytype = parts[0].decode().replace("-cert-v01@openssh.com", "")
     if keytype != SUPPORTED_KEY_TYPE:
         raise SystemExit(f"beam key type {keytype} is not supported; "
@@ -47,8 +39,7 @@ def _sign_blob(payload: bytes, namespace: str, hash_alg: str = "sha512",
 
 def cmd_sign(a):
     data = sys.stdin.buffer.read() if a.file == "-" else open(a.file, "rb").read()
-    out = _sign_blob(data, a.namespace, identity_path=a.identity,
-                     agent_dir=a.agent_dir, cert_from=a.cert_from)
+    out = _sign_blob(data, a.namespace)
     if a.out:
         with open(a.out, "wb") as f:
             f.write(out)
@@ -124,7 +115,7 @@ def cmd_verify(a):
         att = vmod.verify_sshsig(
             sig, data, anchors, namespace=a.namespace,
             claimed_time=a.claimed_time, claimed_time_source="--claimed-time",
-            require_beam=not a.allow_non_beam, expect_beam_id=a.beam_id,
+            expect_beam_id=a.beam_id,
             expect_cluster=a.cluster)
         _emit(att, a.json)
         return 0
@@ -148,7 +139,7 @@ def cmd_verify_commit(a):
         att = vmod.verify_sshsig(
             sig, payload, anchors, namespace="git",
             claimed_time=ctime, claimed_time_source="git committer date",
-            require_beam=not a.allow_non_beam, expect_beam_id=a.beam_id,
+            expect_beam_id=a.beam_id,
             expect_cluster=a.cluster)
         _emit_commit(a, att, rev, meta)
         return 0
@@ -181,10 +172,7 @@ def cmd_attest(a):
         subjects.append({"name": os.path.basename(f),
                          "digest": {"sha256": attest_mod.digest_file(f)}})
     stmt = attest_mod.build_statement(subjects)
-    env = attest_mod.build_envelope(
-        stmt, lambda payload, ns: _sign_blob(payload, ns,
-                                             identity_path=a.identity,
-                                             agent_dir=a.agent_dir))
+    env = attest_mod.build_envelope(stmt, _sign_blob)
     out = json.dumps(env, indent=2, sort_keys=True) + "\n"
     if a.out:
         with open(a.out, "w") as fh:
@@ -207,7 +195,7 @@ def cmd_verify_attestation(a):
         att = vmod.verify_sshsig(
             sig, raw, anchors, namespace=attest_mod.NAMESPACE,
             claimed_time=a.claimed_time, claimed_time_source="--claimed-time",
-            require_beam=not a.allow_non_beam, expect_beam_id=a.beam_id,
+            expect_beam_id=a.beam_id,
             expect_cluster=a.cluster)
         return _finish_attestation(a, att, stmt)
 
@@ -371,20 +359,12 @@ def main(argv=None):
         q.add_argument("--offline", action="store_true",
                        help="never fetch a CA; only use local pins and cache")
         q.add_argument("--beam-id", help="require this exact beam id")
-        q.add_argument("--allow-non-beam", action="store_true",
-                       help="accept any Teleport user cert, not just beams")
         q.add_argument("--json", action="store_true")
 
     s = sub.add_parser("sign", help="sign a file as this beam")
     s.add_argument("file")
     s.add_argument("-n", "--namespace", default="beamsig.artifact.v1")
     s.add_argument("-o", "--out")
-    s.add_argument("--identity")
-    s.add_argument("--agent-dir")
-    s.add_argument("--cert-from", metavar="IDENTITY_FILE",
-                   help="embed the certificate from another identity file "
-                        "(e.g. an archived, expired one) instead of the "
-                        "current cert; for backdating experiments")
     s.set_defaults(fn=cmd_sign)
 
     s = sub.add_parser("verify", help="verify a detached signature over a file")
@@ -405,8 +385,6 @@ def main(argv=None):
     s = sub.add_parser("attest", help="emit a signed attestation envelope")
     s.add_argument("files", nargs="+")
     s.add_argument("-o", "--out")
-    s.add_argument("--identity")
-    s.add_argument("--agent-dir")
     s.set_defaults(fn=cmd_attest)
 
     s = sub.add_parser("verify-attestation", help="verify an attestation envelope")
