@@ -465,6 +465,29 @@ def test_the_closing_hint_says_how_to_sign(home, args, hint):
     assert p.returncode == 0 and hint in p.stdout, p.stdout + p.stderr
 
 
+def main_sh(home, tsh):
+    """Run main.sh from a git clone, with tsh the given script and home/bin first on PATH.
+    The Beam's setup-beamsig.sh succeeds."""
+    clone = home / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    shutil.copy(os.path.join(ROOT, "main.sh"), clone)
+    (clone / "setup-beamsig.sh").write_text("exit 0\n")
+    (home / "bin").mkdir(exist_ok=True)
+    (home / "bin" / "tsh").write_text(tsh)
+    (home / "bin" / "tsh").chmod(0o755)
+    return subprocess.run(["bash", str(clone / "main.sh"), "beam"],
+                          env={**os.environ, "PATH": f"{home / 'bin'}:{os.environ['PATH']}"},
+                          capture_output=True, text=True)
+
+
+def test_the_packed_size_has_no_padding(home):
+    (home / "bin").mkdir()
+    (home / "bin" / "wc").write_text(f'#!/bin/sh\nprintf "%8s\\n" "$({shutil.which("wc")} "$@")"\n')  # as on macOS
+    (home / "bin" / "wc").chmod(0o755)
+    p = main_sh(home, "#!/bin/sh\n")
+    assert re.search(r"^Packed \d+ bytes\.$", p.stdout, re.M), p.stdout + p.stderr
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout

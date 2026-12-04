@@ -117,7 +117,7 @@ git -C "$script_dir" ls-files --cached --others --exclude-standard -z |
         if [[ -e $script_dir/$f || -L $script_dir/$f ]]; then printf '%s\0' "$f"; fi
     done |
     tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" --null -T - -czf "$tarball"
-printf 'Packed %s bytes.\n' "$(wc -c <"$tarball")"
+printf 'Packed %s bytes.\n' "$(wc -c <"$tarball" | tr -d ' ')"
 
 echo 'Copying the installer and the beamsig tree...'
 tsh beams scp "$script_dir/setup-beamsig.sh" "$beam:$remote_home/setup-beamsig.sh"
