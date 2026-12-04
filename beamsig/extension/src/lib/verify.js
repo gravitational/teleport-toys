@@ -127,7 +127,7 @@
   // and `example.beams.run.` is `example.beams.run` (as norm_cluster in verify.py).
   const normCluster = (name) => String(name || "").trim().toLowerCase().replace(/\.$/, "");
 
-  const NOT_BEAM_CODES = new Set(["bare-key", "untrusted-ca", "no-bot-name", "not-beam-name"]);
+  const NOT_BEAM_CODES = new Set(["bare-key", "no-bot-name", "not-beam-name"]);
 
   function iso(v) {
     if (!Number.isFinite(v)) return "forever";

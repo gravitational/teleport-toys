@@ -73,8 +73,7 @@
     }
     if (!ns.discover.allowed(cluster, patterns)) {
       throw new DiscoveryRefused(
-        `cluster ${cluster} is not covered by the discovery allowlist ` +
-          `[${patterns.join(", ")}]; add its CA in the extension options if you mean to trust it`
+        `cluster ${cluster} is not covered by the discovery allowlist [${patterns.join(", ")}]`
       );
     }
     if (!discovering.has(cluster)) {
@@ -110,6 +109,7 @@
   // Returns {state, att?, message?} where state is one of:
   //   "verified"  a beam signature that passed every check
   //   "notbeam"   a valid signature that simply is not a beam signature
+  //   "untrusted" signed by a CA we do not hold (verify.py: UNTRUSTED TENANT)
   //   "failed"    beam-shaped but a check failed — this one matters
   //   "nosig" | "notsshsig" | "error"
   async function verifyCommit(owner, repo, sha, settings) {
@@ -141,7 +141,8 @@
       const msg = e.message || String(e);
       // Distinguish "this is somebody else's signature, which is fine" from
       // "this looks like a beam signature and something is wrong".
-      return { state: verify.NOT_BEAM_CODES.has(e.code) ? "notbeam" : "failed", message: msg, record };
+      const state = e.code === "untrusted-ca" ? "untrusted" : verify.NOT_BEAM_CODES.has(e.code) ? "notbeam" : "failed";
+      return { state, message: msg, record };
     };
 
     try {
@@ -277,6 +278,16 @@
             result.message,
             fromCache,
             "bad"
+          )
+        );
+        break;
+      case "untrusted":
+        mount(
+          ui.failPanel(
+            "Untrusted cluster: its CA is not added",
+            `${result.message}. To trust it, add the cluster's CA in the extension options.`,
+            fromCache,
+            "info"
           )
         );
         break;
