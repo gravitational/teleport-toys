@@ -111,7 +111,7 @@ The extension's options page has:
 ## Troubleshooting
 
 - **`Beam <beam-name> is not reachable`.** The beam's SSH didn't answer after 15 tries. Check that it's still running with `tsh beams ls`, then retry.
-- **`could not install the python3 venv package`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
+- **`could not install python3-venv with apt-get`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
 - **`Setup failed. Undo with: ./main.sh <beam-name> --uninstall`.** The lines above it say why. Run the printed command, fix the cause, and install again.
 - **`%G?` is `U`, or `beamsig` exits `3` with `UNTRUSTED TENANT`.** You have no CA for the commit's cluster. Pin it with `./bin/beamsig trust <cluster>`, as in step 3.
 - **`already pins other keys for <cluster>`.** The cluster serves a different CA now. Confirm the new fingerprint with its operator, delete the old pin at `~/.config/beamsig/trusted/<cluster>.ca`, and retry.
