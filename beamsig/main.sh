@@ -62,7 +62,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 remote_home=/home/beams
 
 if [[ $uninstall == false ]] && ! git -C "$script_dir" rev-parse --git-dir >/dev/null 2>&1; then
-    echo 'This is not a git clone; clone the repository with git and run main.sh from the clone.' >&2
+    echo 'Run main.sh from a git clone of the repository.' >&2
     exit 1
 fi
 

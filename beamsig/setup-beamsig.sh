@@ -111,8 +111,8 @@ fi
 TARBALL="$HERE/beamsig.tar.gz"
 test -f "$TARBALL" || {
     echo "error: no beamsig tarball at $TARBALL." >&2
-    echo "       Run ./main.sh <beam> from a machine holding the checkout;" >&2
-    echo "       it copies this script and a tarball of the tree across." >&2
+    echo "       Run ./main.sh <beam-name> from a clone of the repository;" >&2
+    echo "       it copies this script and the tarball across." >&2
     exit 1
 }
 printf 'Unpacking %s into %s\n' "$TARBALL" "$DIR"
