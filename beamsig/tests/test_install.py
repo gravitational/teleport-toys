@@ -172,15 +172,17 @@ def test_undo_removes_the_gitconfig_it_left_empty(home):
 @pytest.fixture
 def install(home, tsh_home):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
-    interpreter, with a curl that serves the fixture CA (install-global.sh
-    calls it as curl -fsS URL -o FILE). --uninstall runs setup-beamsig.sh."""
+    interpreter, with a curl that serves home/served, the fixture CA unless a
+    test changes it (install-global.sh calls it as curl -fsS URL -o FILE).
+    --uninstall runs setup-beamsig.sh."""
     lab, stub = home / "lab", home / "stub"
     (lab / "venv" / "bin").mkdir(parents=True)
     stub.mkdir()
     for d in ("beamsig", "bin"):
         (lab / d).symlink_to(os.path.join(ROOT, d))
     (lab / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
-    (stub / "curl").write_text(f'#!/bin/sh\ncp {fixture_path("teleport-user-ca.txt")} "$4"\n')
+    shutil.copy(fixture_path("teleport-user-ca.txt"), home / "served")
+    (stub / "curl").write_text(f'#!/bin/sh\ncp {home / "served"} "$4"\n')
     for f in (lab / "venv" / "bin" / "python", stub / "curl"):
         f.chmod(0o755)
     (lab / ".beamsig-install").touch()
@@ -253,6 +255,16 @@ def test_installer_refuses_to_replace_a_pin_ssh_keygen_cannot_read(install, mint
     p = install(check=False)
     assert p.returncode != 0 and "(no keys ssh-keygen can read)" in p.stderr, p.stderr
     assert open(pin).read() == before
+
+
+def test_installer_refuses_a_pin_that_lacks_a_served_key(home, install, mint):
+    """Mid-rotation the cluster serves its old and new CA; the pin holds only the old one."""
+    old = open(fixture_path("teleport-user-ca.txt")).read()
+    pin = write_pin(old)
+    (home / "served").write_text(old + mint.ca_line("other CA", CLUSTER))
+    p = install(check=False)
+    assert p.returncode != 0 and "refusing to replace" in p.stderr, p.stderr
+    assert open(pin).read() == old
 
 
 def test_installer_keeps_an_old_ca_pinned_next_to_the_served_one(install, mint):

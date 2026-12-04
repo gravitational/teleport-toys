@@ -175,6 +175,16 @@ def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
     assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
+def test_trust_refuses_a_pin_that_lacks_a_served_key(capsys, monkeypatch, mint):
+    """Mid-rotation the cluster serves its old and new CA; the pin holds only the old one."""
+    shutil.copy(CA, store() / f"{CLUSTER}.ca")
+    monkeypatch.setattr(discover, "fetch_ca",
+                        lambda *a, **k: fixture("teleport-user-ca.txt") + mint.ca_line("other CA", CLUSTER).encode())
+    rc, _, err = run(capsys, "trust", CLUSTER)
+    assert rc == 1 and "refusing to replace" in err
+    assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
+
+
 # Signed under seeded_key("rogue CA"), which stands in for a cluster's new CA here.
 NEW_CA_SIG = "sig-forged.sig"
 
