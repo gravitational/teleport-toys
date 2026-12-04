@@ -35,6 +35,10 @@ class PinConflict(DiscoveryRefused):
     never a reason to fetch and trust whatever the cluster serves now."""
 
 
+class PinLeftOut(DiscoveryRefused):
+    """The CA that signed the certificate is pinned, but --ca left that pin out."""
+
+
 def valid_cluster(cluster: str) -> bool:
     if not cluster or ".." in cluster:
         return False
@@ -151,9 +155,10 @@ def discover(cluster: str, timeout: float = 10.0,
             if a.cluster and norm_cluster(a.cluster) == c]
     for a in pins:
         if a.fingerprint == ca_fp:      # only when --ca replaced the store
-            raise DiscoveryRefused(
-                f"the CA that signed it is pinned for {cluster!r} in {a.source}, "
-                f"but --ca leaves that pin out; add --ca {a.source} or drop --ca")
+            raise PinLeftOut(
+                f"the signature is intact, and the CA that signed it is pinned "
+                f"for {cluster!r} in {a.source}, but --ca leaves that pin out; "
+                f"add --ca {a.source} or drop --ca")
     if pins:
         raise _conflict(cluster, pins[0])
     if not valid_cluster(c):

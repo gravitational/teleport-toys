@@ -77,6 +77,9 @@ def _verify_with_discovery(a, fn):
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
+        except disc_mod.PinLeftOut as left_out:
+            print(f"BEAMSIG UNTRUSTED TENANT: {left_out}", file=sys.stderr)
+            return 3
         except disc_mod.DiscoveryRefused as refused:
             print(f"BEAMSIG UNTRUSTED TENANT: {e}", file=sys.stderr)
             print(f"  {refused}", file=sys.stderr)

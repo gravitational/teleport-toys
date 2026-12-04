@@ -293,6 +293,8 @@ def test_a_pinned_signer_left_out_by_ca_is_untrusted_not_forged(capsys, tmp_path
     rc, _, err = run(capsys, *verify_args(ca=str(other)))
     assert rc == 3
     assert "--ca leaves that pin out" in err and "not signed by" not in err
+    assert len(err.splitlines()) == 1
+    assert "is not pinned" not in err and "beamsig trust" not in err
 
 
 def test_a_certificate_naming_the_pinned_ca_but_signed_by_another_is_invalid(capsys, tmp_path, mint):
