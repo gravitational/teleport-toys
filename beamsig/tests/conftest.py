@@ -26,8 +26,7 @@ In0=
 
 def cert_line(mint):
     import base64
-    blob = mint.delegated_certificate(mint.seeded_key("user CA"),
-                                      mint.seeded_key("delegated beam key"))
+    blob = mint.beam_certificate(mint.seeded_key("user CA"), mint.seeded_key("beam key"))
     return f"{mint.CERT_TYPE} {base64.b64encode(blob).decode()}"
 
 
@@ -54,7 +53,7 @@ def mint():
 def tsh_home(tmp_path, mint, monkeypatch):
     """A Beam's tsh profile, in $TELEPORT_HOME."""
     home = tmp_path / "tsh"
-    user = "bot-beam-6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34"
+    user = f"bot-beam-{BEAM_ID}"
     keys = home / "keys" / "example.beams.run"
     (keys / f"{user}-ssh").mkdir(parents=True)
     (home / "current-profile").write_text("example.beams.run")

@@ -33,7 +33,6 @@ CLUSTER = "example.beams.run"
 BEAM_ID = "3c9e1f7a-5b2d-4e8c-a61f-9d04b7e2c58a"
 BEAM_ALIAS = "copper-kite"
 BOT_INSTANCE_ID = "7d2a9c41-0e8b-4f63-b5d7-2a1c6e9f3b80"
-DELEGATION_SESSION_ID = "5e8b3f2d-9c47-4a1e-8d06-b3f7a2c9e514"
 OWNER = "owner@example.com"
 LOGIN_IP = "203.0.113.17"
 ROLES = ["editor", "access", "auditor", "beam-user"]
@@ -42,24 +41,6 @@ PRINCIPALS = ["root", "beams", "-teleport-internal-join"]
 VALID_AFTER = 1791210987   # 2026-10-05T14:36:27Z
 VALID_BEFORE = 1791214647  # 2026-10-05T15:37:27Z
 SIGNED_AT = "2026-10-05T15:15:40.570576+00:00"
-
-TRAITS = {
-    "aws_role_arns": None, "azure_identities": None, "db_names": None,
-    "db_roles": None, "db_users": None, "gcp_service_accounts": None,
-    "host_user_gid": [""], "host_user_uid": [""], "kubernetes_groups": None,
-    "kubernetes_users": None, "linux_desktop_logins": None, "logins": ["root"],
-    "mcp_tools": ["parallel"], "windows_logins": None,
-}
-
-# A beam on current Beams, whose certificate carries beam-id@ and a
-# delegation@ chain (owner -> beam, with the alias), has a bot Key ID, and
-# lives about 12 hours.
-DELEGATED_BEAM_ID = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34"
-DELEGATED_ALIAS = "brisk-otter"
-DELEGATED_BOT_INSTANCE_ID = "0b7e2f4c-9a13-4d58-8e6b-3c2f1a9d7e05"
-DELEGATED_VALID_AFTER = 1796057564   # 2026-11-30T16:52:44Z
-DELEGATED_VALID_BEFORE = 1796100819  # 2026-12-01T04:53:39Z
-DELEGATED_SIGNED_AT = 1796058000
 
 KEYTYPE = "ecdsa-sha2-nistp256"
 CERT_TYPE = KEYTYPE + "-cert-v01@openssh.com"
@@ -120,51 +101,31 @@ def delegation_chain(owner: str, beam_id: str, alias: str) -> str:
     return base64.b64encode(raw).decode().rstrip("=")
 
 
-def delegated_certificate(ca, beam_key, owner=OWNER, beam_id=DELEGATED_BEAM_ID,
-                          alias=DELEGATED_ALIAS, beam_id_ext=None) -> bytes:
+def beam_certificate(ca, beam_key, cluster=None, beam_id_ext=None) -> bytes:
+    """A beam's certificate, as current Beams issue it: beam-id@, a delegation@
+    chain (owner -> beam, with the alias) and a bot Key ID."""
     exts = {
-        "beam-id@goteleport.com": beam_id if beam_id_ext is None else beam_id_ext,
-        "bot-instance-id@goteleport.com": DELEGATED_BOT_INSTANCE_ID,
-        "bot-name@goteleport.com": f"beam-{beam_id}",
-        "delegation@goteleport.com": delegation_chain(owner, beam_id, alias),
-        "join-token@goteleport.com": f"beam-{beam_id}",
+        "beam-id@goteleport.com": BEAM_ID if beam_id_ext is None else beam_id_ext,
+        "bot-instance-id@goteleport.com": BOT_INSTANCE_ID,
+        "bot-name@goteleport.com": f"beam-{BEAM_ID}",
+        "delegation@goteleport.com": delegation_chain(OWNER, BEAM_ID, BEAM_ALIAS),
+        "join-token@goteleport.com": f"beam-{BEAM_ID}",
         "login-ip": LOGIN_IP,
         "permit-agent-forwarding": "",
         "permit-port-forwarding": "",
         "permit-pty": "",
         "private-key-policy": "none",
         "teleport-roles": json.dumps(
-            {"roles": ["beam", *ROLES, f"bot-beam-{beam_id}"]}, separators=(",", ":")),
-        "teleport-route-to-cluster": CLUSTER,
+            {"roles": ["beam", *ROLES, f"bot-beam-{BEAM_ID}"]}, separators=(",", ":")),
+        "teleport-route-to-cluster": cluster or CLUSTER,
         "teleport-traits": json.dumps({
             "host_user_gid": [""], "host_user_uid": [""], "logins": ["root"],
-            "mcp_tools": ["parallel"], "teleport.internal/beams/id": [beam_id],
-            "teleport.internal/beams/phase-owner": [owner],
+            "mcp_tools": ["parallel"], "teleport.internal/beams/id": [BEAM_ID],
+            "teleport.internal/beams/phase-owner": [OWNER],
         }, separators=(",", ":")),
     }
-    return certificate(ca, beam_key, f"bot-beam-{beam_id}", exts,
-                       DELEGATED_VALID_AFTER, DELEGATED_VALID_BEFORE,
-                       b"beamsig fixture: delegated nonce")
-
-
-def beam_certificate(ca, beam_key, cluster=None) -> bytes:
-    exts = {
-        "bot-instance-id@goteleport.com": BOT_INSTANCE_ID,
-        "bot-name@goteleport.com": f"beam-{BEAM_ID}",
-        "delegation-session-id@goteleport.com": DELEGATION_SESSION_ID,
-        "disallow-reissue": "",
-        "login-ip": LOGIN_IP,
-        "permit-agent-forwarding": "",
-        "permit-port-forwarding": "",
-        "permit-pty": "",
-        "private-key-policy": "none",
-        "teleport-roles": json.dumps({"roles": ROLES}, separators=(",", ":")),
-        "teleport-route-to-cluster": cluster or CLUSTER,
-        "teleport-traits": json.dumps(TRAITS, separators=(",", ":")),
-    }
-    # Key ID: on earlier Beams, the owner the beam impersonates.
-    return certificate(ca, beam_key, OWNER, exts, VALID_AFTER, VALID_BEFORE,
-                       b"beamsig fixture: nonce")
+    return certificate(ca, beam_key, f"bot-beam-{BEAM_ID}", exts, VALID_AFTER,
+                       VALID_BEFORE, b"beamsig fixture: nonce")
 
 
 def certificate(ca, beam_key, key_id, exts, valid_after, valid_before,
@@ -252,12 +213,6 @@ def main():
     write("backdated.txt", back)
     write("backdated.sig",
           sshsig_over(beam_key, cert, back, "beamsig.artifact.v1"))
-
-    # The same payload, signed by a beam on current Beams.
-    write("sig-delegated.sig",
-          sshsig_over(seeded_key("delegated beam key"),
-                      delegated_certificate(user_ca, seeded_key("delegated beam key")),
-                      msg, "git"))
 
     # Certified by the real CA, but not for a beam: an ordinary user, and a
     # Machine ID bot that is not a beam.

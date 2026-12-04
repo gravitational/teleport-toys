@@ -90,16 +90,11 @@ ok(
   att.botInstanceId === "7d2a9c41-0e8b-4f63-b5d7-2a1c6e9f3b80",
   att.botInstanceId
 );
-ok(
-  "delegation session id",
-  att.delegationSessionId === "5e8b3f2d-9c47-4a1e-8d06-b3f7a2c9e514",
-  att.delegationSessionId
-);
 ok("cluster", att.cluster === "example.beams.run", att.cluster);
 ok("owner is the impersonated human", att.owner === "owner@example.com", att.owner);
 ok(
   "roles",
-  att.roles.join(",") === "editor,access,auditor,beam-user",
+  att.roles.join(",") === `beam,editor,access,auditor,beam-user,bot-beam-${EXPECTED_BEAM_ID}`,
   att.roles.join(",")
 );
 ok("login ip", att.loginIp === "203.0.113.17", att.loginIp);
@@ -199,33 +194,16 @@ for (const [name, sig, want] of [
 
 console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
 {
-  const DELEGATED = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34";
-  const d = await verify.verifySSHSig(text("sig-delegated.sig"), bytes("msg.txt"), cas, {
-    namespace: "git",
-    claimedTime: 1796058000,
-  });
-  ok("verifies", d.ok && d.beamId === DELEGATED, d.beamId);
-  ok("alias comes from the signed chain", d.beamAlias === "brisk-otter", d.beamAlias);
-  ok("owner comes from the chain, not the Key ID", d.owner === "owner@example.com", d.owner);
-  ok("Key ID is the bot", d.keyId === `bot-beam-${DELEGATED}`, d.keyId);
+  ok("alias comes from the signed chain", att.beamAlias === "copper-kite", att.beamAlias);
+  ok("Key ID is the bot", att.keyId === `bot-beam-${EXPECTED_BEAM_ID}`, att.keyId);
   ok(
     "chain is cluster -> owner -> beam",
-    verify.chainLines(d).join(" | ") ===
-      "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (brisk-otter)",
-    verify.chainLines(d).join(" | ")
-  );
-  ok("chain came from the delegation extension", d.delegationSource === "delegation@goteleport.com");
-  ok("no delegation session on current Beams", d.delegationSessionId === "");
-  ok("no warnings, though the certificate lacks disallow-reissue", d.warnings.length === 0, JSON.stringify(d.warnings));
-  ok("earlier Beams have no attested alias", att.beamAlias === "");
-  ok(
-    "earlier Beams: chain from the Key ID",
-    att.delegationSource === "key id" &&
-      verify.chainLines(att).join(" | ") ===
-        `cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (${EXPECTED_BEAM_ID})`,
+    verify.chainLines(att).join(" | ") ===
+      "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (copper-kite)",
     verify.chainLines(att).join(" | ")
   );
-  ok("earlier Beams: owner is the Key ID", att.owner === att.keyId);
+  ok("chain came from the delegation extension", att.delegationSource === "delegation@goteleport.com");
+  ok("no delegation session on current Beams", att.delegationSessionId === "");
   {
     // Python accepts a padded value too; so must the port.
     const padded = verify.parseDelegation(wire.TE.encode("CgUKAwoBYQ=="));

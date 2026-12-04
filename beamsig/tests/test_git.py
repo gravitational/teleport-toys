@@ -176,5 +176,5 @@ def test_git_log_leads_with_the_delegation_chain(repo):
     assert out[good + 1].strip() == "cluster (example.beams.run)"
     assert out[good + 2].strip().startswith("└── user (owner@example.com)")
     assert "NOT the signer" in out[good + 2]
-    assert out[good + 3].strip() == f"└── beam ({BEAM_ID})"
+    assert out[good + 3].strip() == "└── beam (copper-kite)"
 

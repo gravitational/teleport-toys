@@ -2,7 +2,7 @@
 import pytest
 
 from beamsig import identity
-from conftest import cert_line
+from conftest import INSIDE, cert_line
 
 
 def test_tsh_profile(tsh_home, mint):
@@ -32,7 +32,7 @@ def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, tmp_path):
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, utils
 
-    key = mint.seeded_key("delegated beam key")
+    key = mint.seeded_key("beam key")
 
     class Agent:
         def sign(self, ref, digest, hash_alg, command=""):
@@ -48,5 +48,5 @@ def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, tmp_path):
     sig = cli._sign_blob(b"hello", "beamsig.artifact.v1")
     att = verify.verify_sshsig(
         sig, b"hello", verify.load_trust_anchors([fixture_path("teleport-user-ca.txt")]),
-        namespace="beamsig.artifact.v1", claimed_time=1796058000)
-    assert att.beam_alias == "brisk-otter"
+        namespace="beamsig.artifact.v1", claimed_time=INSIDE)
+    assert att.beam_alias == "copper-kite"

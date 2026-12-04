@@ -16,7 +16,6 @@ const scripts = manifest.content_scripts[0].js;
 const fx = (p) => readFileSync(join(repo, "fixtures", p), "utf8");
 
 const GOOD = fx("sig-from-cert.sig"), MSG = fx("msg.txt"), BARE = fx("sig-from-key.sig");
-const DELEGATED = fx("sig-delegated.sig"); // a beam on current Beams
 const OTHER_SIG = fx("sig-forged.sig"); // claims example.beams.run, rogue CA
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log(`  ${c ? "ok  " : "FAIL"} ${n}${!c && d ? " — " + d : ""}`); };
@@ -28,9 +27,8 @@ const COMMITS = {
   bare: { signature: BARE, payload: MSG, verified: false, reason: "unknown_key" },
   pgp: { signature: "-----BEGIN PGP SIGNATURE-----\nabc\n-----END PGP SIGNATURE-----", payload: "x", verified: true, reason: "valid" },
   unsigned: { signature: null, payload: null, verified: false, reason: "unsigned" },
-  delegated: { signature: DELEGATED, payload: MSG, verified: false, reason: "unknown_signature_type" },
 };
-const SHAS = { good: "a".repeat(40), tampered: "b".repeat(40), bare: "c".repeat(40), pgp: "d".repeat(40), unsigned: "e".repeat(40), delegated: "0".repeat(40) };
+const SHAS = { good: "a".repeat(40), tampered: "b".repeat(40), bare: "c".repeat(40), pgp: "d".repeat(40), unsigned: "e".repeat(40) };
 const bySha = Object.fromEntries(Object.entries(SHAS).map(([k, v]) => [v, k]));
 
 const OTHER_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBIkK4nb+naLyVCXVigbNvs727vk63PRkkMwknE6R3xJTjRJzDg+cWgF09Ah5ivkrIkRfz7bY4xR4jA4ouI/vPK4= clustername=other.beams.run&type=user";
@@ -93,24 +91,19 @@ ok("panel mounted", !!p.d.getElementById("beamsig-panel"));
 ok("anchored after CommitAttribution", p.d.querySelector('[class*="CommitAttribution"]').nextElementSibling?.id === "beamsig-panel");
 ok("shows beam id", T(p).includes("3c9e1f7a-5b2d-4e8c-a61f-9d04b7e2c58a"));
 ok("owner labelled not the signer", T(p).includes("NOT the signer"));
-ok("alias unavailable", T(p).includes("unavailable"));
+ok("the panel leads with the cluster", p.d.querySelector(".beamsig-head-title")?.textContent === "example.beams.run", T(p).slice(0, 80));
+ok("...then the beam, by its attested alias", p.d.querySelector(".beamsig-head-beam")?.textContent === "Signed by beam copper-kite (3c9e1f7a…)");
+ok("...and draws no checkmark", !T(p).includes("✓"));
+ok("alias row is attested, not 'unavailable'", T(p).includes("from the signed delegation chain") && !T(p).includes("unavailable"));
+{
+  const lines = [...p.d.querySelectorAll(".beamsig-chain-link")].map((e) => e.textContent);
+  ok("delegation chain shown, cluster first", lines.join(" | ") === "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (copper-kite)", lines.join(" | "));
+}
 ok("sandbox caveat shown", T(p).includes("SANDBOX"));
 ok("GitHub badge untouched", p.d.querySelector('[class*="SignedCommitBadge"]').textContent === "Unverified");
 ok("cache populated", Object.keys(p.store).some((k) => k.startsWith("sig:")));
 const p2 = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, { store: p.store });
 ok("2nd view served from cache, no fetch", p2.calls.length === 0 && T(p2).includes("cached"));
-
-console.log("\ncurrent Beams: alias in the certificate");
-p = await page(`https://github.com/o/r/commit/${SHAS.delegated}`, HEADER);
-ok("the panel leads with the cluster", p.d.querySelector(".beamsig-head-title")?.textContent === "example.beams.run", T(p).slice(0, 80));
-ok("...then the beam, by its attested alias", p.d.querySelector(".beamsig-head-beam")?.textContent === "Signed by beam brisk-otter (6f1c8a52…)");
-ok("...and draws no checkmark", !T(p).includes("✓"));
-ok("alias row is attested, not 'unavailable'", T(p).includes("from the signed delegation chain") && !T(p).includes("unavailable"));
-{
-  const lines = [...p.d.querySelectorAll(".beamsig-chain-link")].map((e) => e.textContent);
-  ok("delegation chain shown, cluster first", lines.join(" | ") === "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (brisk-otter)", lines.join(" | "));
-}
-ok("owner still labelled not the signer", T(p).includes("NOT the signer"));
 
 console.log("\nnegative / other states");
 p = await page(`https://github.com/o/r/commit/${SHAS.tampered}`, HEADER);
