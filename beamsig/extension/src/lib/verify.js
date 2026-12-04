@@ -186,7 +186,6 @@
     const namespace = o.namespace === undefined ? "git" : o.namespace;
     const claimedTime = o.claimedTime;
     const claimedTimeSource = o.claimedTimeSource || "caller";
-    const requireBeam = o.requireBeam !== false;
     const expectBeamId = o.expectBeamId;
 
     const att = {
@@ -397,39 +396,37 @@
       }
     }
 
-    if (requireBeam) {
-      if (!att.botName) {
-        throw new VerifyError(
-          "certificate has no bot-name@goteleport.com extension: this is an " +
-            "ordinary Teleport user certificate, not a beam identity",
-          "no-bot-name"
-        );
-      }
-      const m = BEAM_BOT_RE.exec(att.botName);
-      if (!m) {
-        throw new VerifyError(
-          `bot-name "${att.botName}" is not of the form beam-<uuid>; this is a ` +
-            "Machine ID bot but not a beam",
-          "not-beam-name"
-        );
-      }
-      att.beamId = m[1];
-      // Where the certificate also says which beam it is, in the dedicated
-      // extension or the delegation chain, all of them must agree.
-      const named = new Set([att.beamId, ext(BEAM_ID_EXT) || att.beamId]);
-      if (chain) {
-        for (const l of chain) if (l.kind === "beam" && l.beamId) named.add(l.beamId);
-      }
-      if (named.size !== 1) {
-        throw new VerifyError(`certificate names more than one beam: ${[...named].sort().join(", ")}`);
-      }
-      if (expectBeamId && att.beamId !== expectBeamId) {
-        throw new VerifyError(
-          `beam id mismatch: signature is from beam ${att.beamId}, expected ${expectBeamId}`
-        );
-      }
-      if (!att.botInstanceId) att.warnings.push("no bot-instance-id extension");
+    if (!att.botName) {
+      throw new VerifyError(
+        "certificate has no bot-name@goteleport.com extension: this is an " +
+          "ordinary Teleport user certificate, not a beam identity",
+        "no-bot-name"
+      );
     }
+    const m = BEAM_BOT_RE.exec(att.botName);
+    if (!m) {
+      throw new VerifyError(
+        `bot-name "${att.botName}" is not of the form beam-<uuid>; this is a ` +
+          "Machine ID bot but not a beam",
+        "not-beam-name"
+      );
+    }
+    att.beamId = m[1];
+    // Where the certificate also says which beam it is, in the dedicated
+    // extension or the delegation chain, all of them must agree.
+    const named = new Set([att.beamId, ext(BEAM_ID_EXT) || att.beamId]);
+    if (chain) {
+      for (const l of chain) if (l.kind === "beam" && l.beamId) named.add(l.beamId);
+    }
+    if (named.size !== 1) {
+      throw new VerifyError(`certificate names more than one beam: ${[...named].sort().join(", ")}`);
+    }
+    if (expectBeamId && att.beamId !== expectBeamId) {
+      throw new VerifyError(
+        `beam id mismatch: signature is from beam ${att.beamId}, expected ${expectBeamId}`
+      );
+    }
+    if (!att.botInstanceId) att.warnings.push("no bot-instance-id extension");
 
     // The provenance, root first: the cluster that issued the certificate, the
     // person it acts for, and the beam. Current Beams sign the chain into

@@ -278,7 +278,7 @@ def do_verify(argv):
             sig, payload, trust_anchors(),
             namespace="git",
             claimed_time=claimed_time(payload, argv),
-            claimed_time_source="git commit date", require_beam=True)
+            claimed_time_source="git commit date")
     except Exception as e:
         print(c("31", f"BAD beam signature: {false_claim(e) or e}"))
         return 1
@@ -461,8 +461,7 @@ def _explain_unknown_tenant(sig, payload, argv):
     try:
         att = vmod.verify_sshsig(sig, payload, trust_anchors(),
                                  namespace="git",
-                                 claimed_time=claimed_time(payload, argv),
-                                 require_beam=True)
+                                 claimed_time=claimed_time(payload, argv))
         # We can verify it but stock ssh-keygen could not, which means
         # allowed_signers has fallen behind the trust store -- e.g. after
         # install-global.sh rewrote it, or a CA was pinned by hand. Without

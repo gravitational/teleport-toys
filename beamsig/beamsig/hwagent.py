@@ -25,8 +25,8 @@ HASH_SHA256 = pb.HASH_SHA256
 
 
 class HardwareKeyAgent:
-    def __init__(self, agent_dir: str = None):
-        self.dir = agent_dir or DEFAULT_AGENT_DIR
+    def __init__(self):
+        self.dir = DEFAULT_AGENT_DIR
         sock = os.path.join(self.dir, "agent.sock")
         cert = os.path.join(self.dir, "cert.pem")
         with open(cert, "rb") as f:

@@ -61,9 +61,6 @@ def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, tmp_path):
     key = mint.seeded_key("delegated beam key")
 
     class Agent:
-        def __init__(self, agent_dir=None):
-            pass
-
         def sign(self, ref, digest, hash_alg, command=""):
             return key.sign(digest, ec.ECDSA(utils.Prehashed(hashes.SHA256())))
 

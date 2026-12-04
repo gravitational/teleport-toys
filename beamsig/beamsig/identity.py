@@ -86,10 +86,10 @@ def default_source() -> str:
     return tsh_home()
 
 
-def load(path: str = None) -> Identity:
-    """Load from `path` (an identity file or a tsh home directory), else from
-    $TELEPORT_IDENTITY_FILE / the tbot identity file, else the tsh profile."""
-    path = path or default_source()
+def load() -> Identity:
+    """Load from $TELEPORT_IDENTITY_FILE / the tbot identity file, else the
+    tsh profile."""
+    path = default_source()
     if os.path.isdir(path):
         return load_profile(path)
     with open(path, "r") as f:

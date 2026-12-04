@@ -347,7 +347,6 @@ def fp(blob: bytes) -> str:
 def verify_sshsig(sig_bytes: bytes, payload: bytes, trust, 
                   namespace: str = "git", claimed_time: int = None,
                   claimed_time_source: str = "caller",
-                  require_beam: bool = True,
                   expect_beam_id: str = None,
                   expect_cluster: str = None) -> Attestation:
     """`trust` is a list of TrustAnchor, or of raw CA blobs (no cluster binding)."""
@@ -521,32 +520,31 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         except Exception:
             att.warnings.append(f"could not parse teleport-roles: {roles_raw!r}")
 
-    if require_beam:
-        if not att.bot_name:
-            raise VerifyError(
-                "certificate has no bot-name@goteleport.com extension: this is "
-                "an ordinary Teleport user certificate, not a beam identity")
-        m = BEAM_BOT_RE.match(att.bot_name)
-        if not m:
-            raise VerifyError(
-                f"bot-name {att.bot_name!r} is not of the form beam-<uuid>; "
-                "this is a Machine ID bot but not a beam")
-        att.beam_id = m.group(1)
-        # Where the certificate also says which beam it is, in the dedicated
-        # extension or the delegation chain, all of them must agree.
-        named = {att.beam_id, ext(BEAM_ID_EXT) or att.beam_id}
-        if chain_raw:
-            named |= {x["beam_id"] for x in chain
-                      if x["kind"] == "beam" and x.get("beam_id")}
-        if len(named) != 1:
-            raise VerifyError(
-                f"certificate names more than one beam: {sorted(named)}")
-        if expect_beam_id and att.beam_id != expect_beam_id:
-            raise VerifyError(
-                f"beam id mismatch: signature is from beam {att.beam_id}, "
-                f"expected {expect_beam_id}")
-        if not att.bot_instance_id:
-            att.warnings.append("no bot-instance-id extension")
+    if not att.bot_name:
+        raise VerifyError(
+            "certificate has no bot-name@goteleport.com extension: this is "
+            "an ordinary Teleport user certificate, not a beam identity")
+    m = BEAM_BOT_RE.match(att.bot_name)
+    if not m:
+        raise VerifyError(
+            f"bot-name {att.bot_name!r} is not of the form beam-<uuid>; "
+            "this is a Machine ID bot but not a beam")
+    att.beam_id = m.group(1)
+    # Where the certificate also says which beam it is, in the dedicated
+    # extension or the delegation chain, all of them must agree.
+    named = {att.beam_id, ext(BEAM_ID_EXT) or att.beam_id}
+    if chain_raw:
+        named |= {x["beam_id"] for x in chain
+                  if x["kind"] == "beam" and x.get("beam_id")}
+    if len(named) != 1:
+        raise VerifyError(
+            f"certificate names more than one beam: {sorted(named)}")
+    if expect_beam_id and att.beam_id != expect_beam_id:
+        raise VerifyError(
+            f"beam id mismatch: signature is from beam {att.beam_id}, "
+            f"expected {expect_beam_id}")
+    if not att.bot_instance_id:
+        att.warnings.append("no bot-instance-id extension")
 
     # The provenance, root first: the cluster that issued the certificate, the
     # person it acts for, and the beam. Current Beams sign the chain into
