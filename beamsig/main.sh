@@ -4,10 +4,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: ./main.sh [beam-name-or-uuid] [options]
-
-Creates a Beam by default, then installs and configures beamsig on it.
-Pass an existing Beam name or UUID to set up that Beam instead.
+Usage: ./main.sh <beam-name-or-uuid> [options]
 
 Setup makes every git repository on the Beam sign its commits with the Beam's
 own Teleport identity, and makes `git log` report which Beam signed. A
@@ -20,11 +17,10 @@ the checkout, copies it across with `tsh beams scp`, and runs the setup over
 
 Options:
   --no-autosign   Install, but do not sign commits by default.
-  --uninstall     Remove beamsig from the Beam. Requires a Beam argument.
+  --uninstall     Remove beamsig from the Beam.
   -h, --help      Show this help and exit.
 
 Examples:
-  ./main.sh                       # create a new Beam, then set up beamsig
   ./main.sh my-beam            # set up beamsig on an existing Beam
   ./main.sh my-beam --uninstall
 EOF
@@ -58,6 +54,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+[[ -n $beam ]] || { usage >&2; exit 2; }
 
 command -v tsh >/dev/null || { echo 'Install tsh and log in to your Beams cluster first.' >&2; exit 1; }
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -68,21 +65,11 @@ test -f "$script_dir/setup-beamsig.sh" || {
     exit 1
 }
 
-if [[ $uninstall == true && -z $beam ]]; then
-    echo 'Pass the Beam to uninstall from; refusing to create one just to tear it down.' >&2
-    exit 2
-fi
-
 if [[ $uninstall == false ]] && ! git -C "$script_dir" rev-parse --git-dir >/dev/null 2>&1; then
     echo 'This is not a git clone; clone the repository with git and run main.sh from the clone.' >&2
     exit 1
 fi
 
-if [[ -z $beam ]]; then
-    command -v jq >/dev/null || { echo 'Install jq to parse the new Beam ID.' >&2; exit 1; }
-    echo 'Creating a new Beam...'
-    beam=$(tsh beams add --no-console --format=json | jq -er '.id | select(type == "string" and length > 0)')
-fi
 if [[ ! $beam =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]]; then
     echo 'Expected a Beam name or UUID.' >&2
     exit 2
