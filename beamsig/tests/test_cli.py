@@ -202,12 +202,6 @@ def test_verify_commit_with_an_unreadable_date_is_invalid(capsys, tmp_path, mint
     assert "BEAMSIG VERIFY FAILED" in err and "unreadable committer date 'notatime'" in err
 
 
-def test_plain_http_ca_is_a_clean_failure(capsys):
-    rc, _, err = run(capsys, *verify_args(ca="http://example.beams.run/ca"))
-    assert rc == 2
-    assert "plain HTTP" in err
-
-
 def test_missing_file_is_a_clean_error(capsys, tmp_path):
     rc, _, err = run(capsys, "verify", str(tmp_path / "nope"), "-s", fixture_path("sig-from-cert.sig"))
     assert rc == 1

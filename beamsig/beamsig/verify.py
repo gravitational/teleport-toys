@@ -16,8 +16,6 @@ import base64
 import datetime
 import os
 import re
-import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidSignature
@@ -293,7 +291,7 @@ def parse_anchors(text: str, source: str, label: str = "",
 
 
 def load_trust_anchors(sources, allow_empty: bool = False) -> list:
-    """Build a trust store from files, directories and/or export URLs.
+    """Build a trust store from files and/or directories.
 
     A directory is treated as a trust store: every file in it is a pin, and the
     filename (minus extension) is the cluster label, so dropping
@@ -306,15 +304,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
     for src in sources:
         if not src:
             continue
-        if src.startswith("http://"):
-            raise VerifyError(
-                f"refusing to fetch a trust anchor over plain HTTP: {src}; "
-                "use https://")
-        if src.startswith("https://"):
-            label = urllib.parse.urlsplit(src).hostname or ""
-            with urllib.request.urlopen(src, timeout=20) as r:
-                anchors += parse_anchors(r.read().decode(), src, label)
-        elif os.path.isdir(src):
+        if os.path.isdir(src):
             for name in sorted(os.listdir(src)):
                 path = os.path.join(src, name)
                 if not os.path.isfile(path):

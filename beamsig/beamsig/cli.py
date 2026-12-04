@@ -332,8 +332,8 @@ def main(argv=None):
     def add_verify_opts(q):
         q.add_argument("--ca", action="append", metavar="SRC",
                        help="trust anchor: a file, a directory of "
-                            "<cluster>.ca pins, an export URL, or "
-                            "cluster=path. Repeatable; defaults to "
+                            "<cluster>.ca pins, or cluster=path. "
+                            "Repeatable; defaults to "
                             f"{disc_mod.default_store()}")
         q.add_argument("--cluster", help="require this exact Teleport cluster")
         q.add_argument("--trust-store",

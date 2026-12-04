@@ -170,10 +170,6 @@ class TestTrustAnchors:
             [f"pinned.example={fixture_path('allowed_signers')}"])
         assert a[0].cluster == "pinned.example"
 
-    def test_plain_http_is_refused(self):
-        with pytest.raises(verify.VerifyError, match="plain HTTP"):
-            verify.load_trust_anchors(["http://example.beams.run/ca"])
-
     def test_empty(self, tmp_path):
         with pytest.raises(verify.VerifyError):
             verify.load_trust_anchors([str(tmp_path)])
