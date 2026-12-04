@@ -33,11 +33,11 @@ def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
     git's local verify-time is ambiguous and the first try failed."""
     def run(args):
         return subprocess.run([REAL] + args, input=stdin_data,
-                              stdout=subprocess.PIPE, stderr=stderr)
-    p = run(argv)
-    alt = later_fold(argv) if p.returncode else None
-    if alt:
-        q = run(alt)
+                              stdout=subprocess.PIPE, stderr=stderr,
+                              env={**os.environ, "TZ": "UTC"})
+    p = run(in_utc(argv))
+    if p.returncode and verify_time(argv, fold=1) != verify_time(argv):
+        q = run(in_utc(argv, fold=1))
         if q.returncode == 0:
             return q
     return p
@@ -86,20 +86,16 @@ def verify_time(argv, fold=0):
     return None
 
 
-def later_fold(argv):
-    """argv with -Overify-time as the later instant, in UTC, when git's local
-    time names two (the hour repeated when DST ends); else None. ssh-keygen
-    reads the earlier one, so a short certificate that fits only the later
-    fails a good signature."""
-    # shortcut: assumes ssh-keygen reads the earlier instant (glibc mktime
-    # does) and reads a trailing Z as UTC (OpenSSH 9.6 does). Where either is
-    # false the retry fails and the first result stands; then try both
-    # instants under TZ=UTC instead.
-    late = verify_time(argv, fold=1)
-    if late == verify_time(argv):
-        return None
-    utc = datetime.datetime.fromtimestamp(late, datetime.timezone.utc)
-    return [utc.strftime("-Overify-time=%Y%m%d%H%M%SZ")
+def in_utc(argv, fold=0):
+    """argv with git's local -Overify-time as UTC, for ssh-keygen run under
+    TZ=UTC: before 10.6 it can read a local time an hour off in summer time
+    (10.0 does), and a Z suffix needs 9.1. fold=1 takes the later instant of
+    the hour repeated when DST ends."""
+    t = verify_time(argv, fold)
+    if t is None:
+        return argv
+    utc = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
+    return [utc.strftime("-Overify-time=%Y%m%d%H%M%S")
             if a.startswith("-Overify-time=") else a for a in argv]
 
 
