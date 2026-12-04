@@ -105,8 +105,9 @@ def allowed(cluster: str, patterns) -> bool:
 
 def config_dir() -> str:
     # Read on every call, not at import, so BEAMSIG_CONFIG_DIR set later wins.
-    return os.environ.get("BEAMSIG_CONFIG_DIR",
-                          os.path.expanduser("~/.config/beamsig"))
+    # Empty counts as unset, as in the shell scripts; "" would mean the current folder.
+    return (os.environ.get("BEAMSIG_CONFIG_DIR")
+            or os.path.expanduser("~/.config/beamsig"))
 
 
 def default_store() -> str:

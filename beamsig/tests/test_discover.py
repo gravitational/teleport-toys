@@ -83,3 +83,9 @@ def test_cache_lookup_needs_a_valid_cluster(tmp_path):
     (tmp_path / "cache").mkdir()
     with pytest.raises(discover.DiscoveryRefused, match="not a valid hostname"):
         discover.discover("../evil", cache=str(tmp_path / "cache"))
+
+
+def test_empty_config_dir_is_the_default_not_the_current_folder(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("BEAMSIG_CONFIG_DIR", "")
+    assert discover.default_store() == str(tmp_path / ".config" / "beamsig" / "trusted")
