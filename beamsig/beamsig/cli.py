@@ -125,15 +125,23 @@ def cmd_verify(a):
 
 def cmd_verify_commit(a):
     repo = a.repo
-    rev = subprocess.check_output(
-        ["git", "-C", repo, "rev-parse", a.commit]).decode().strip()
-    obj = gitobj.raw_object(rev, repo, "commit")
+    try:
+        rev = subprocess.check_output(
+            ["git", "-C", repo, "rev-parse", a.commit]).decode().strip()
+        obj = gitobj.raw_object(rev, repo, "commit")
+    except subprocess.CalledProcessError:
+        print(f"BEAMSIG VERIFY FAILED: cannot read commit {a.commit!r}", file=sys.stderr)
+        return 2
     payload, sig = gitobj.split_signature(obj)
     if not sig:
         print(f"BEAMSIG VERIFY FAILED: commit {rev} is not signed", file=sys.stderr)
         return 2
     meta = gitobj.commit_metadata(obj)
-    ctime = meta.get("committer", {}).get("timestamp")
+    try:
+        ctime = gitobj.timestamp(obj)
+    except ValueError as e:
+        print(f"BEAMSIG VERIFY FAILED: commit {rev}: {e}", file=sys.stderr)
+        return 2
 
     def run(anchors):
         att = vmod.verify_sshsig(

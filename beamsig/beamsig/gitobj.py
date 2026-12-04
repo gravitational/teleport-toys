@@ -43,21 +43,30 @@ def split_signature(obj: bytes):
 
 
 def commit_metadata(obj: bytes) -> dict:
-    """Pull author/committer identity and timestamps out of a commit object."""
+    """Pull author/committer identity out of a commit object."""
     meta = {}
     head_end = obj.find(b"\n\n")
     head = obj[:head_end] if head_end != -1 else obj
     for line in head.split(b"\n"):
         if line.startswith(b"author ") or line.startswith(b"committer "):
             k, v = line.split(b" ", 1)
-            v = v.decode("utf-8", "replace")
             # "Name <email> <unixtime> <tzoffset>"
-            parts = v.rsplit(" ", 2)
-            meta[k.decode()] = {
-                "identity": parts[0],
-                "timestamp": int(parts[1]),
-                "tz": parts[2],
-            }
+            meta[k.decode()] = {"identity": v.decode("utf-8", "replace").rsplit(" ", 2)[0]}
         elif line.startswith(b"tree "):
             meta["tree"] = line.split(b" ", 1)[1].decode()
     return meta
+
+
+def timestamp(obj: bytes):
+    """The committer time of a commit, or the tagger time of a tag; None if
+    it has neither. Raises ValueError if that time is unreadable."""
+    head = obj.split(b"\n\n", 1)[0].split(b"\n")
+    for key in (b"committer ", b"tagger "):
+        for line in head:
+            if line.startswith(key):
+                when = line.rsplit(b" ", 2)[1]     # "Name <email> <unixtime> <tz>"
+                if not when.isdigit():
+                    raise ValueError(f"unreadable {key.decode().strip()} date "
+                                     f"{when.decode('utf-8', 'replace')!r}")
+                return int(when)
+    return None

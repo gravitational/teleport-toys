@@ -179,6 +179,29 @@ def test_verify_commit(capsys, tmp_path, mint):
     assert "outside the certificate" in err
 
 
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+def test_verify_commit_of_an_unknown_revision_is_invalid(capsys, tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    rc, _, err = run(capsys, "verify-commit", "nosuchrev", "-C", str(tmp_path), "--ca", CA)
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED: cannot read commit 'nosuchrev'" in err
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+def test_verify_commit_with_an_unreadable_date_is_invalid(capsys, tmp_path, mint):
+    """Not a commit with no claimed time: that would skip the window check."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    git = lambda *a, **k: subprocess.run(["git", "-C", str(tmp_path), *a], check=True,
+                                         capture_output=True, **k).stdout.strip().decode()
+    good = mint.signed_commit(git("write-tree"), INSIDE)
+    bad = good.replace(f"{INSIDE} +0000\ngpgsig".encode(), b"notatime +0000\ngpgsig")
+    assert bad != good
+    sha = git("hash-object", "-t", "commit", "-w", "--literally", "--stdin", input=bad)
+    rc, _, err = run(capsys, "verify-commit", sha, "-C", str(tmp_path), "--ca", CA)
+    assert rc == 2
+    assert "BEAMSIG VERIFY FAILED" in err and "unreadable committer date 'notatime'" in err
+
+
 def test_plain_http_ca_is_a_clean_failure(capsys):
     rc, _, err = run(capsys, *verify_args(ca="http://example.beams.run/ca"))
     assert rc == 2
