@@ -167,7 +167,6 @@
         cluster: entry.cluster,
         blob: cert,
         fingerprint: fp,
-        userAdded: !!entry.userAdded,
         // True for a CA found by discovery (see discover.js), not chosen
         // by the user. Mirrors TrustAnchor.discovered in verify.py.
         discovered: !!entry.discovered,
@@ -292,14 +291,6 @@
           "was fetched over HTTPS from a cluster named by a certificate and pinned " +
           "on first use. It shows the signer controls a Teleport cluster at that " +
           "hostname, which is not the same statement as an operator-pinned CA"
-      );
-    }
-    att.caUserAdded = !!matched.userAdded;
-    if (att.caUserAdded) {
-      att.warnings.push(
-        `the trust anchor that accepted this certificate (${matched.cluster}) was ` +
-          "added in the extension's options, not shipped with it — it is only as " +
-          "trustworthy as wherever you got it"
       );
     }
     att.signingKeyFp = await fingerprint(cert.pubkeyBlob);

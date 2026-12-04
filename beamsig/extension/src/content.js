@@ -37,9 +37,8 @@
 
   function loadCAs(settings) {
     if (!casPromise) {
-      const extra = (settings.extraCAs || []).map((e) => ({ ...e, userAdded: true }));
       casPromise = storedDiscoveredPins()
-        .then((pins) => verify.loadPinnedCAs([...extra, ...pins]))
+        .then((pins) => verify.loadPinnedCAs([...(settings.extraCAs || []), ...pins]))
         .catch((e) => {
           casPromise = null;
           throw e;

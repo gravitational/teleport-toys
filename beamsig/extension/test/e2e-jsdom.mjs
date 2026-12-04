@@ -259,7 +259,7 @@ p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, {
   store: { extraCAs: [{ cluster: "example.beams.run", line: FIXTURE_CA }] },
 });
 ok("extraCAs saved in options are used", T(p).includes("Signed by beam"), T(p).slice(0, 120));
-ok("and flagged as a user-added trust anchor", T(p).includes("added in the extension's options"));
+ok("...and the heading says it was added in the options, with no extra warning", T(p).includes("(added in the extension's options)") && !T(p).includes("not shipped"), T(p));
 
 console.log("\nnavigating between commits");
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER);
