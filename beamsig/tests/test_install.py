@@ -220,11 +220,11 @@ def test_uninstall_without_a_record_keeps_the_config_git_still_reads(home, insta
 
 
 # tsh beams exec and scp, run here, with $HOME standing in for the Beam's /home/beams.
+# Only the Beam-side paths are rewritten: on a Beam this checkout is under /home/beams too.
 FAKE_TSH = r"""#!/bin/bash
-set -- "${@//\/home\/beams/$HOME}"
 case $2 in
-    exec) shift 4; exec "$@" ;;
-    scp) cp "$3" "${4#*:}" ;;
+    exec) shift 4; exec "${@/#\/home\/beams/$HOME}" ;;
+    scp) dest=${4#*:}; cp "$3" "${dest/#\/home\/beams/$HOME}" ;;
 esac
 """
 
