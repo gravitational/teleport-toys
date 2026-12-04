@@ -552,11 +552,16 @@ def setup_sh(home, python3):
                           capture_output=True, text=True)
 
 
-def test_setup_names_a_python3_that_is_too_old(tmp_path):
+@pytest.mark.parametrize("version, too_old", [((3, 9, 6), True), ((3, 10, 0), False)])
+def test_setup_names_a_python3_that_is_too_old(tmp_path, version, too_old):
     """macOS ships Python 3.9.6, which used to fail deep in pip, on grpcio."""
-    p = setup_sh(tmp_path, "#!/bin/sh\necho 3.9.6\nexit 1\n")   # 3.9.6, as setup's version check sees it
-    assert p.returncode == 1 and not (tmp_path / "venv").exists()
-    assert "3.9.6" in p.stderr and "3.10 or later" in p.stderr, p.stdout + p.stderr
+    # This interpreter claiming another version, for setup's python3 -I -c <check>.
+    p = setup_sh(tmp_path, f'#!/bin/sh\nexec {sys.executable} -I -c '
+                           f'"import sys; sys.version_info = {version}; exec(sys.argv[1])" "$3"\n')
+    assert ("3.10 or later" in p.stderr) == too_old, p.stdout + p.stderr
+    if too_old:
+        assert p.returncode == 1 and not (tmp_path / "venv").exists()
+        assert "python3 is 3.9.6." in p.stderr, p.stderr
 
 
 def beamsig_help(lab):
@@ -574,11 +579,15 @@ def test_beamsig_does_not_run_from_a_venv_setup_did_not_finish(tmp_path):
     assert p.returncode == 1 and "Traceback" not in p.stderr and "bin/setup.sh" in p.stderr, p.stderr
 
 
-def test_a_rerun_of_setup_rebuilds_the_venv_a_failed_run_left(tmp_path):
-    """The venv came from an older python3; a rerun used to keep it and fail the same way."""
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_rerun_of_setup_rebuilds_the_venv_a_failed_run_left(tmp_path, finished):
+    """The venv came from an older python3, or its python is gone since setup finished.
+    A rerun used to keep it and fail."""
     (tmp_path / "venv" / "bin").mkdir(parents=True)
     (tmp_path / "venv" / "bin" / "python").write_text("#!/bin/sh\nexit 1\n")
     (tmp_path / "venv" / "bin" / "python").chmod(0o755)
+    if finished:
+        (tmp_path / "venv" / ".beamsig-ready").touch()
     for f in ("beamsig", "proto", "requirements.txt"):
         (tmp_path / f).symlink_to(os.path.join(ROOT, f))
     # python3 -m venv makes a venv of this interpreter, whose pip installs nothing.
