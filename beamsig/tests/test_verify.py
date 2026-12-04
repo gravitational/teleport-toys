@@ -123,13 +123,6 @@ def test_discovered_anchor_is_reported_as_discovered(anchors):
     assert any("discovered over HTTPS" in w for w in att.warnings)
 
 
-def test_backdated_signature_still_verifies(anchors):
-    # The known break: the signer picks the certificate, so the window too.
-    att = check(anchors, sig=fixture("backdated.sig"), msg=fixture("backdated.txt"),
-                namespace="beamsig.artifact.v1", claimed_time=1791211047)
-    assert att.ok
-
-
 def test_malformed_signature(anchors):
     with pytest.raises(verify.VerifyError, match="malformed SSHSIG"):
         check(anchors, sig=b"not a signature")

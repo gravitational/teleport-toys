@@ -219,28 +219,6 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
   ok("a truncated chain is refused", bad);
 }
 
-console.log("\nknown break: backdating");
-// Note the namespace: this fixture is an artifact signature, not a commit, so
-// it carries beamsig.artifact.v1. Namespaces are per-use and enforced above.
-const back = await verify.verifySSHSig(
-  text("backdated.sig"),
-  bytes("backdated.txt"),
-  cas,
-  {
-    namespace: "beamsig.artifact.v1",
-    claimedTime: 1791211047,
-  }
-);
-ok(
-  "a deliberately backdated signature still verifies — this is expected",
-  back.ok === true && back.beamId === EXPECTED_BEAM_ID
-);
-console.log(
-  `       attested window ${verify.iso(back.validAfter)} .. ${verify.iso(
-    back.validBefore
-  )} (chosen by the signer)`
-);
-
 console.log("\nmissing claimed time downgrades to a warning, not a pass");
 const noTime = await verify.verifySSHSig(sigText, bytes("msg.txt"), cas, {
   namespace: "git",

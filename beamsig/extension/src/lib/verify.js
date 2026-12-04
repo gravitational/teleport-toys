@@ -458,8 +458,8 @@
         "never to a program, an author, or human intent.",
       "The beam's key never rotates — only its certificate is reissued. A " +
         "signer can embed an older certificate it still holds and so " +
-        "choose the window shown here. The time can be backdated within the " +
-        "beam's lifetime, and forward-dated up to the embedded certificate's expiry.",
+        "choose the window shown here. It can backdate the time within the " +
+        "beam's lifetime, and forward-date it up to the embedded certificate's expiry.",
     ];
 
     att.ok = true;

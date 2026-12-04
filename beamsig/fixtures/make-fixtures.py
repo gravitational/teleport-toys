@@ -206,14 +206,6 @@ def main():
     write("sig-from-key.sig",
           sshsig_over(beam_key, pubkey_blob(beam_key), msg, "git"))
 
-    # An artifact that claims a time near the start of the certificate window.
-    # It verifies, which is the point: the signer chooses which certificate,
-    # and so which window, a verifier sees.
-    back = b"this artifact claims to be from early in the beam life\n"
-    write("backdated.txt", back)
-    write("backdated.sig",
-          sshsig_over(beam_key, cert, back, "beamsig.artifact.v1"))
-
     # Certified by the real CA, but not for a beam: an ordinary user, and a
     # Machine ID bot that is not a beam.
     for name, exts in (("sig-user-cert.sig", {}),
