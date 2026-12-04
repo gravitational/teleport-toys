@@ -146,7 +146,10 @@ tsh beams scp "$script_dir/setup-beamsig.sh" "$beam:$remote_home/setup-beamsig.s
 tsh beams scp "$tarball" "$beam:$remote_home/beamsig.tar.gz"
 
 echo 'Running beamsig setup on the Beam...'
-tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"${setup_args[@]}"}
+tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"${setup_args[@]}"} || {
+    printf 'Setup failed. Undo with: %s %s --uninstall\n' "$0" "$beam" >&2
+    exit 1
+}
 
 printf '\nbeamsig is ready. Connect with: tsh beams ssh %s\n' "$beam"
 printf 'Then: git commit, and git log will show the Beam that signed.\n'

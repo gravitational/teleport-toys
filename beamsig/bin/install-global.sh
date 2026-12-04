@@ -14,12 +14,6 @@ set -euo pipefail
 LAB="${BEAMSIG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
 
-KEYS=(
-  user.name user.email
-  gpg.format gpg.ssh.program gpg.ssh.allowedSignersFile user.signingkey
-  commit.gpgsign log.showSignature
-)
-
 # What install changed, and what each key held before (beamsig/gitconfig.py).
 # Uninstall puts the old values back, for keys that still hold beamsig's.
 RECORD="$CFG/gitconfig-installed"
@@ -84,7 +78,6 @@ pin_cluster() { # pin_cluster <cluster>
     return 1
   fi
   mv -f "$pin.new" "$pin"
-  printf '   %s\n' "$pin"
 }
 
 pin_cluster "$TELEPORT_CLUSTER"
@@ -99,8 +92,7 @@ BEAMSIG_HOME="$LAB" "$LAB/venv/bin/python" -I -c '
 import sys, os
 sys.path.insert(0, os.environ["BEAMSIG_HOME"])
 from beamsig import allowedsigners
-n = allowedsigners.sync()
-print(f"   {allowedsigners.default_path()}  ({n} CAs, pins + discovered)")
+allowedsigners.sync()
 ' || { echo "   error: could not write $CFG/allowed_signers" >&2; exit 1; }
 echo "   CA fingerprint: $(fingerprints "$STORE/$TELEPORT_CLUSTER.ca")"
 
@@ -118,7 +110,6 @@ with open(sys.argv[1], "wb") as f:
 print(verify.cert_owner(sshcert.parse_line(line)))
 PY
 )"
-echo "   $CFG/beam-cert.pub"
 
 echo "== writing ~/.gitconfig =="
 # Always set the signing keys, so --no-autosign on a re-install turns signing
@@ -137,27 +128,3 @@ SETTINGS=(
   "log.showSignature=$SHOWSIG"
 )
 gitconfig apply "$RECORD" "${SETTINGS[@]}"
-
-for k in "${KEYS[@]}"; do
-  printf '  %-28s %s\n' "$k" "$(git config --global --get "$k" || echo '(unset)')"
-done
-
-cat <<EOF
-
-Done. Every repository in this beam now signs as beam-$BEAM_ID.
-
-  git commit -m msg          signed automatically ($AUTOSIGN; otherwise git commit -S)
-  git log --show-signature   shows the beam signer (plain git log too: $SHOWSIG)
-  git log --format='%G?|%GS' G|beam-$BEAM_ID@$TELEPORT_CLUSTER
-
-Caveats worth knowing:
-  * --showsig sets log.showSignature=true: plain git log then verifies every
-    commit it shows, a python process each, slow on a long history, and puts
-    the report into output scripts read, such as git log -1 --format=%H.
-  * This signs in EVERY repo, including ones you push to GitHub, which cannot
-    verify Teleport certificates and will label the commits "Unverified".
-  * The signer shown is the beam. The owner ($OWNER_EMAIL) is the person
-    it acts for, not the signer.
-  * Trust is per tenant: $TELEPORT_CLUSTER.
-    Add another with: $LAB/bin/beamsig trust <cluster>
-EOF

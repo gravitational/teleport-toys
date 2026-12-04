@@ -28,7 +28,3 @@ mkdir -p gen
 touch gen/teleport/__init__.py \
       gen/teleport/hardwarekeyagent/__init__.py \
       gen/teleport/hardwarekeyagent/v1/__init__.py
-
-echo
-echo "Done. Next:"
-echo "  ./bin/beamsig --help"
