@@ -162,7 +162,8 @@
           `certificate claims cluster ${cluster} but is not signed by the CA ` +
           `${known.discovered ? "pinned on first use" : "configured"} for it ` +
           `(${known.fingerprint}). If the cluster rotated its CA, confirm the new ` +
-          "fingerprint out of band, then add the new CA to the CA box in the " +
+          "fingerprint out of band, then add the new CA from " +
+          `https://${cluster}/webapi/auth/export?type=user to the CA box in the ` +
           "extension options. Keep the old one: it still verifies older commits",
         record,
       });

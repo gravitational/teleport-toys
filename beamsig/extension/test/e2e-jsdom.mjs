@@ -190,9 +190,9 @@ ok("next view uses the stored pin, with discovery turned off", p.asked.length ==
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => FIXTURE_CA, store: { ...ALLOW, "pin:example.beams.run": { text: OTHER_CA.replace("other", "example"), fetchedAt: 1 } } });
 ok("an existing pin that does not verify is NEVER overwritten", p.asked.length === 0 && p.store["pin:example.beams.run"].fetchedAt === 1, `${p.asked}`);
-ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("add the new CA to the CA box") && !T(p).includes("forget"), T(p));
+ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the CA box") && !T(p).includes("forget"), T(p));
 p = await page(GOODURL, HEADER, { exportFor: () => FIXTURE_CA, store: { extraCAs: [{ cluster: "example.beams.run", line: OTHER_CA.replace("other", "example") }] } });
-ok("an added CA that does not verify: add the new CA next to it, not replace it", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("add the new CA to the CA box") && !T(p).includes("replace"), T(p));
+ok("an added CA that does not verify: add the new CA next to it, not replace it", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the CA box") && !T(p).includes("replace"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => null, store: { ...ALLOW } });
 ok("unreachable cluster => info panel, says the CA is not added and discovery failed", T(p).includes("Untrusted cluster: its CA is not added") && T(p).includes("discovery failed") && p.d.querySelector(".beamsig-info"), T(p));
