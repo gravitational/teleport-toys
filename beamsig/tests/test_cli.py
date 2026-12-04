@@ -1,6 +1,7 @@
 """The CLI's exit codes are its contract: 0 verified, 2 invalid, 3 untrusted
 tenant. These run offline against the fixtures."""
 import json
+import pathlib
 import shutil
 import subprocess
 
@@ -16,6 +17,14 @@ def run(capsys, *argv):
     rc = cli.main(list(argv))
     out, err = capsys.readouterr()
     return rc, out, err
+
+
+def store():
+    """discover.default_store(), under conftest's BEAMSIG_CONFIG_DIR."""
+    from beamsig import discover
+    path = pathlib.Path(discover.default_store())
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def verify_args(*extra, sig="sig-from-cert.sig", ca=CA):
@@ -39,18 +48,11 @@ def test_verify_invalid(capsys):
     assert "BEAMSIG VERIFY FAILED" in err
 
 
-def test_verify_untrusted_tenant(capsys, tmp_path):
+def test_verify_untrusted_tenant(capsys):
     # No pins at all, and offline (conftest): discovery cannot run.
-    rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), ca=None))
+    rc, _, err = run(capsys, *verify_args(ca=None))
     assert rc == 3
     assert "UNTRUSTED TENANT" in err and "offline" in err
-
-
-def test_verify_uses_the_trust_store(capsys, tmp_path):
-    shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")
-    rc, out, _ = run(capsys, *verify_args("--trust-store", str(tmp_path), ca=None))
-    assert rc == 0
-    assert json.loads(out)["cluster_trust"] == "pinned"
 
 
 def test_default_trust_store_is_inside_the_config_dir(capsys, tmp_path):
@@ -115,7 +117,7 @@ def test_verify_attestation_wrong_types_exit_2(capsys, tmp_path, field, value):
 
 @pytest.mark.parametrize("cluster", ["../../etc", "evil.com/x", "a b", "127.0.0.1"])
 def test_trust_rejects_bad_cluster_names(capsys, tmp_path, cluster):
-    rc, _, err = run(capsys, "trust", cluster, "--store", str(tmp_path))
+    rc, _, err = run(capsys, "trust", cluster)
     assert rc == 2
     assert "not a cluster hostname" in err
     assert list(tmp_path.iterdir()) == []
@@ -124,7 +126,7 @@ def test_trust_rejects_bad_cluster_names(capsys, tmp_path, cluster):
 def test_trust_parses_before_writing(capsys, tmp_path, monkeypatch):
     from beamsig import discover
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: b"<html>nope</html>")
-    rc, _, err = run(capsys, "trust", CLUSTER, "--store", str(tmp_path))
+    rc, _, err = run(capsys, "trust", CLUSTER)
     assert rc == 1
     assert list(tmp_path.iterdir()) == []
 
@@ -132,9 +134,9 @@ def test_trust_parses_before_writing(capsys, tmp_path, monkeypatch):
 def test_trust_pins(capsys, tmp_path, monkeypatch):
     from beamsig import discover
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
-    rc, out, _ = run(capsys, "trust", CLUSTER, "--store", str(tmp_path))
+    rc, out, _ = run(capsys, "trust", CLUSTER)
     assert rc == 0
-    assert (tmp_path / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
+    assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
 def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
@@ -142,13 +144,13 @@ def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
     from beamsig import discover, verify
     other = mint.pubkey_blob(mint.seeded_key("other CA"))
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
-    assert run(capsys, "trust", CLUSTER, "--store", str(tmp_path))[0] == 0
+    assert run(capsys, "trust", CLUSTER)[0] == 0
     monkeypatch.setattr(discover, "fetch_ca",
                         lambda *a, **k: mint.ca_line("other CA", CLUSTER).encode())
-    rc, _, err = run(capsys, "trust", CLUSTER, "--store", str(tmp_path))
+    rc, _, err = run(capsys, "trust", CLUSTER)
     assert rc != 0
     assert CA_FP in err and verify.fp(other) in err
-    assert (tmp_path / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
+    assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
@@ -208,20 +210,20 @@ def test_missing_file_is_a_clean_error(capsys, tmp_path):
     assert "No such file" in err
 
 
-def test_a_pin_always_wins(capsys, tmp_path, monkeypatch, mint):
+def test_a_pin_always_wins(capsys, monkeypatch, mint):
     """Pin a cluster to one CA, have it serve another: never accept the other."""
     from beamsig import discover
-    (tmp_path / f"{CLUSTER}.ca").write_text(mint.ca_line("other CA"))
+    (store() / f"{CLUSTER}.ca").write_text(mint.ca_line("other CA"))
     fetched = []
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fetched.append(a) or fixture("teleport-user-ca.txt"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
-    rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), "--cluster", CLUSTER, ca=None))
+    rc, _, err = run(capsys, *verify_args("--cluster", CLUSTER, ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
     assert fetched == []
 
 
-def test_a_cached_ca_is_not_replaced(capsys, tmp_path, monkeypatch, mint):
+def test_a_cached_ca_is_not_replaced(capsys, monkeypatch, mint):
     from beamsig import discover
     import os
     cache = discover.cache_dir()
@@ -230,7 +232,7 @@ def test_a_cached_ca_is_not_replaced(capsys, tmp_path, monkeypatch, mint):
         f.write(mint.ca_line("other CA"))
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: pytest.fail("fetched"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
-    rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), ca=None))
+    rc, _, err = run(capsys, *verify_args(ca=None))
     assert rc == 2
     assert "cached CA" in err
 
@@ -265,25 +267,24 @@ def test_a_cached_ca_still_refuses_a_false_claim_with_ca(capsys, tmp_path, mint)
 def test_a_store_pin_wins_over_ca(capsys, tmp_path, monkeypatch, mint):
     """--ca replaces the anchors, but a cluster pinned in the store is never discovered."""
     from beamsig import discover
-    store, other = tmp_path / "store", tmp_path / "other.ca"
-    store.mkdir()
-    for path, label in ((store / f"{CLUSTER}.ca", "pinned CA"), (other, "other CA")):
+    other = tmp_path / "other.ca"
+    for path, label in ((store() / f"{CLUSTER}.ca", "pinned CA"), (other, "other CA")):
         path.write_text(mint.ca_line(label))
     fetched = []
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fetched.append(a) or fixture("teleport-user-ca.txt"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
-    rc, _, err = run(capsys, *verify_args("--trust-store", str(store), "--cluster", CLUSTER, ca=str(other)))
+    rc, _, err = run(capsys, *verify_args("--cluster", CLUSTER, ca=str(other)))
     assert rc == 2
     assert "not signed by the pinned CA" in err
     assert fetched == []
 
 
-def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, tmp_path, monkeypatch):
+def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, monkeypatch):
     from beamsig import discover
-    shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")
+    shutil.copy(CA, store() / f"{CLUSTER}.ca")
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: pytest.fail("fetched"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
-    rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), sig="sig-forged.sig", ca=None))
+    rc, _, err = run(capsys, *verify_args(sig="sig-forged.sig", ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
 
@@ -293,7 +294,7 @@ def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, t
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
     from beamsig import discover
     import os
-    shutil.copy(CA, tmp_path / f"{CLUSTER}.ca")
+    shutil.copy(CA, store() / f"{CLUSTER}.ca")
     os.makedirs(discover.cache_dir())
     with open(os.path.join(discover.cache_dir(), "evil.beams.run.ca"), "w") as f:
         f.write(mint.ca_line("rogue CA"))
@@ -301,13 +302,13 @@ def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, t
     key = mint.seeded_key("beam key")
     (tmp_path / "forged.sig").write_bytes(mint.sshsig_over(
         key, mint.beam_certificate(mint.seeded_key("rogue CA"), key), fixture("msg.txt"), "git"))
-    rc, _, err = run(capsys, *verify_args("--trust-store", str(tmp_path), "--beam-id", BEAM_ID,
+    rc, _, err = run(capsys, *verify_args("--beam-id", BEAM_ID,
                                           sig=str(tmp_path / "forged.sig"), ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
 
 
-def test_a_cached_export_listing_another_clusters_ca_does_not_relabel_it(capsys, tmp_path, monkeypatch, mint):
+def test_a_cached_export_listing_another_clusters_ca_does_not_relabel_it(capsys, monkeypatch, mint):
     """evil.beams.run's cached export also lists CLUSTER's CA; CLUSTER still verifies as CLUSTER."""
     from beamsig import discover
     import os
@@ -317,6 +318,6 @@ def test_a_cached_export_listing_another_clusters_ca_does_not_relabel_it(capsys,
     monkeypatch.setattr(discover, "fetch_ca", lambda c, **k: fixture("teleport-user-ca.txt")
                         if c == CLUSTER else pytest.fail(f"fetched {c}"))
     monkeypatch.delenv("BEAMSIG_OFFLINE")
-    rc, out, _ = run(capsys, *verify_args("--trust-store", str(tmp_path), "--cluster", CLUSTER, ca=None))
+    rc, out, _ = run(capsys, *verify_args("--cluster", CLUSTER, ca=None))
     assert rc == 0
     assert json.loads(out)["cluster"] == CLUSTER

@@ -39,7 +39,7 @@ def _sign_blob(payload: bytes, namespace: str) -> bytes:
 
 def cmd_sign(a):
     data = sys.stdin.buffer.read() if a.file == "-" else open(a.file, "rb").read()
-    out = _sign_blob(data, a.namespace)
+    out = _sign_blob(data, "beamsig.artifact.v1")
     if a.out:
         with open(a.out, "wb") as f:
             f.write(out)
@@ -60,7 +60,7 @@ def _verify_with_discovery(a, fn):
     apart.
     """
     try:
-        anchors = disc_mod.trust_anchors(a.ca, a.trust_store)
+        anchors = disc_mod.trust_anchors(a.ca)
     except vmod.VerifyError as e:
         print(f"BEAMSIG VERIFY FAILED: {e}", file=sys.stderr)
         return 2
@@ -72,7 +72,7 @@ def _verify_with_discovery(a, fn):
         try:
             new = disc_mod.discover(e.cluster_claimed,
                                     offline=offline, ca_fp=e.ca_fp,
-                                    known=anchors + disc_mod.store_pins(a.trust_store))
+                                    known=anchors + disc_mod.store_pins())
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
@@ -261,7 +261,7 @@ def cmd_inspect(a):
 
 
 def cmd_trust(a):
-    store = a.store or disc_mod.default_store()
+    store = disc_mod.default_store()
     if a.list or not a.cluster:
         for label, d in (("pinned", store), ("discovered", disc_mod.cache_dir())):
             print(f"{label}: {d}")
@@ -336,10 +336,6 @@ def main(argv=None):
                             "Repeatable; defaults to "
                             f"{disc_mod.default_store()}")
         q.add_argument("--cluster", help="require this exact Teleport cluster")
-        q.add_argument("--trust-store",
-                       help="directory of operator pins (default "
-                            f"{disc_mod.default_store()}); with --ca, used only "
-                            "to refuse discovery for a pinned cluster")
         q.add_argument("--offline", action="store_true",
                        help="never fetch a CA; only use local pins and cache")
         q.add_argument("--beam-id", help="require this exact beam id")
@@ -347,7 +343,6 @@ def main(argv=None):
 
     s = sub.add_parser("sign", help="sign a file as this beam")
     s.add_argument("file")
-    s.add_argument("-n", "--namespace", default="beamsig.artifact.v1")
     s.add_argument("-o", "--out")
     s.set_defaults(fn=cmd_sign)
 
@@ -382,7 +377,6 @@ def main(argv=None):
     s = sub.add_parser("trust", help="pin another tenant's CA, or list pins")
     s.add_argument("cluster", nargs="?",
                    help="cluster to fetch and pin, e.g. other.teleport.sh")
-    s.add_argument("--store", help=f"trust store dir (default {disc_mod.default_store()})")
     s.add_argument("--list", action="store_true")
     s.set_defaults(fn=cmd_trust)
 

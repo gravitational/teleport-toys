@@ -69,13 +69,13 @@ def cache_dir() -> str:
     return os.path.join(config_dir(), "discovered")
 
 
-def store_pins(store=None) -> list:
-    store = store or default_store()
+def store_pins() -> list:
+    store = default_store()
     return (load_trust_anchors([store], allow_empty=True)
             if os.path.isdir(store) else [])
 
 
-def trust_anchors(ca=None, store=None) -> list:
+def trust_anchors(ca=None) -> list:
     """Explicit `ca` sources win; else the operator pins in the store, then
     anything discovered earlier.
 
@@ -86,7 +86,7 @@ def trust_anchors(ca=None, store=None) -> list:
     """
     if ca:
         return load_trust_anchors(ca, allow_empty=True)
-    anchors = store_pins(store)
+    anchors = store_pins()
     cache = cache_dir()
     if os.path.isdir(cache):
         for anchor in load_trust_anchors([cache], allow_empty=True):
