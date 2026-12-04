@@ -14,6 +14,8 @@ matches certificate *principals*, which on a beam are the generic Unix logins
 """
 import base64
 import datetime
+import hashlib
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -331,7 +333,6 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
 
 
 def fp(blob: bytes) -> str:
-    import hashlib
     return "SHA256:" + base64.b64encode(
         hashlib.sha256(blob).digest()).decode().rstrip("=")
 
@@ -342,7 +343,6 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                   expect_beam_id: str = None,
                   expect_cluster: str = None) -> Attestation:
     """`trust` is a list of TrustAnchor."""
-    import hashlib
 
     att = Attestation()
 
@@ -494,7 +494,6 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             f"{expect_cluster!r}")
     roles_raw = ext(ROLES_EXT)
     if roles_raw:
-        import json
         try:
             # Decoding JSON can turn `\u001b` back into a real ESC, so escape again.
             att.roles = [printable(str(r)) for r in json.loads(roles_raw).get("roles", [])]
