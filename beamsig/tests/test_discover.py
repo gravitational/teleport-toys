@@ -1,6 +1,9 @@
+import os
+
 import pytest
 
 from beamsig import discover
+from conftest import CA_FP, fixture
 
 
 @pytest.mark.parametrize("host", [
@@ -41,7 +44,6 @@ def test_junk_export_is_not_cached(monkeypatch, tmp_path):
 
 
 def test_discovered_ca_is_cached_and_flagged(monkeypatch, tmp_path):
-    from conftest import CA_FP, fixture
     monkeypatch.setattr(discover, "fetch_ca",
                         lambda *a, **k: fixture("teleport-user-ca.txt"))
     got = discover.discover("example.beams.run", cache=str(tmp_path))
@@ -50,9 +52,18 @@ def test_discovered_ca_is_cached_and_flagged(monkeypatch, tmp_path):
     assert (tmp_path / "example.beams.run.ca").exists()
 
 
+def test_a_pin_always_wins(monkeypatch, mint):
+    """Pinned to one CA, the cluster is never asked for another."""
+    os.makedirs(discover.default_store())
+    with open(os.path.join(discover.default_store(), "example.beams.run.ca"), "w") as f:
+        f.write(mint.ca_line("other CA"))
+    monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: pytest.fail("fetched"))
+    with pytest.raises(discover.PinConflict, match="not signed by the pinned CA"):
+        discover.discover("example.beams.run")
+
+
 def test_cache_lookup_needs_a_valid_cluster(tmp_path):
     """The cluster names a file under the cache, so it is checked first."""
-    from conftest import fixture
     (tmp_path / "evil.ca").write_bytes(fixture("teleport-user-ca.txt"))
     (tmp_path / "cache").mkdir()
     with pytest.raises(discover.DiscoveryRefused, match="not a valid hostname"):

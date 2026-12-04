@@ -1,7 +1,12 @@
 """Finding a Beam's credentials in its tsh profile."""
-import pytest
+import sys
+import types
 
-from beamsig import identity
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+from beamsig import cli, identity, verify
 from conftest import INSIDE, cert_line
 
 
@@ -25,13 +30,8 @@ def test_profile_user_must_be_a_plain_name(tsh_home):
         identity.load()
 
 
-def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, tmp_path):
+def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, anchors):
     """cli._sign_blob end to end, with a stand-in for the hardware key agent."""
-    import sys
-    import types
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec, utils
-
     key = mint.seeded_key("beam key")
 
     class Agent:
@@ -43,10 +43,7 @@ def test_sign_and_verify_round_trip(tsh_home, mint, monkeypatch, tmp_path):
     fake.HASH_SHA256 = 1
     monkeypatch.setitem(sys.modules, "beamsig.hwagent", fake)
 
-    from beamsig import cli, verify
-    from conftest import fixture_path
     sig = cli._sign_blob(b"hello", "beamsig.artifact.v1")
-    att = verify.verify_sshsig(
-        sig, b"hello", verify.load_trust_anchors([fixture_path("teleport-user-ca.txt")]),
-        namespace="beamsig.artifact.v1", claimed_time=INSIDE)
+    att = verify.verify_sshsig(sig, b"hello", anchors,
+                               namespace="beamsig.artifact.v1", claimed_time=INSIDE)
     assert att.beam_alias == "copper-kite"

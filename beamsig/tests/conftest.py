@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import os
 import sys
@@ -7,6 +8,8 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "fixtures")
 sys.path.insert(0, ROOT)
+
+from beamsig import verify  # noqa: E402
 
 # A time inside the fixture certificate's window.
 INSIDE = 1791212000
@@ -25,7 +28,6 @@ In0=
 
 
 def cert_line(mint):
-    import base64
     blob = mint.beam_certificate(mint.seeded_key("user CA"), mint.seeded_key("beam key"))
     return f"{mint.CERT_TYPE} {base64.b64encode(blob).decode()}"
 
@@ -68,7 +70,6 @@ def tsh_home(tmp_path, mint, monkeypatch):
 
 @pytest.fixture
 def anchors():
-    from beamsig import verify
     return verify.load_trust_anchors([fixture_path("teleport-user-ca.txt")])
 
 
@@ -77,4 +78,3 @@ def isolated_config(tmp_path, monkeypatch):
     """Never read or write the real ~/.config/beamsig, and never fetch."""
     monkeypatch.setenv("BEAMSIG_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setenv("BEAMSIG_OFFLINE", "1")
-    monkeypatch.delenv("BEAMSIG_DISCOVER_ALLOW", raising=False)

@@ -1,6 +1,8 @@
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
-from beamsig import sshcert, sshsig, verify
+from beamsig import sshcert, sshcrypto, sshsig, verify
+from beamsig.wire import Writer
 from conftest import BEAM_ID, CA_FP, CLUSTER, INSIDE, fixture, fixture_path
 
 SIG = fixture("sig-from-cert.sig")
@@ -137,9 +139,6 @@ def test_malformed_embedded_certificate(anchors):
 
 
 def test_sha1_rsa_is_refused():
-    from beamsig import sshcrypto
-    from beamsig.wire import Writer
-    from cryptography.hazmat.primitives.asymmetric import rsa
     n = rsa.generate_private_key(65537, 2048).public_key().public_numbers()
     blob = Writer().string("ssh-rsa").mpint(n.e).mpint(n.n).bytes()
     sig = Writer().string("ssh-rsa").string(b"\0" * 256).bytes()
@@ -255,7 +254,6 @@ def test_truncated_ca_signature_is_a_verification_failure(anchors):
     s = sshsig.parse(SIG)
     cert = sshcert.parse(s.publickey)
     # cut the CA signature short, keeping the outer length consistent
-    from beamsig.wire import Writer
     bad_sig = cert.signature[:10]
     blob = cert.signed_bytes + Writer().string(bad_sig).bytes()
     forged = sshsig.armor(sshsig.build(blob, s.namespace, s.hash_algorithm, s.signature))
@@ -274,13 +272,11 @@ def test_a_certificate_that_never_expires(mint):
     assert "forever" in verify.render(att)
 
 
-@pytest.mark.parametrize("exts, want", [
-    ({}, "not a beam identity"),
-    ({"bot-name@goteleport.com": "bot-x"}, "not of the form beam-"),
+@pytest.mark.parametrize("name, want", [
+    ("sig-user-cert.sig", "not a beam identity"),
+    ("sig-other-bot.sig", "not of the form beam-"),
 ])
-def test_signer_must_be_a_beam(mint, anchors, exts, want):
+def test_signer_must_be_a_beam(anchors, name, want):
     """Signed by the pinned CA, but by an ordinary user or a non-beam bot."""
-    key, ca = mint.seeded_key("beam key"), mint.seeded_key("user CA")
-    cert = mint.certificate(ca, key, "x", exts, INSIDE - 60, INSIDE + 60, b"n")
     with pytest.raises(verify.VerifyError, match=want):
-        check(anchors, sig=mint.sshsig_over(key, cert, MSG, "git"))
+        check(anchors, sig=fixture(name))
