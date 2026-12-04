@@ -275,8 +275,10 @@ def test_a_certificate_that_never_expires(mint):
 @pytest.mark.parametrize("name, want", [
     ("sig-user-cert.sig", "not a beam identity"),
     ("sig-other-bot.sig", "not of the form beam-"),
+    ("sig-host-cert.sig", "not a user certificate"),
 ])
 def test_signer_must_be_a_beam(anchors, name, want):
-    """Signed by the pinned CA, but by an ordinary user or a non-beam bot."""
+    """Signed by the pinned CA, but by an ordinary user, a non-beam bot, or a
+    host certificate that names the beam."""
     with pytest.raises(verify.VerifyError, match=want):
         check(anchors, sig=fixture(name))

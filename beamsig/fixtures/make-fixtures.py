@@ -129,7 +129,7 @@ def beam_certificate(ca, beam_key, cluster=None, beam_id_ext=None) -> bytes:
 
 
 def certificate(ca, beam_key, key_id, exts, valid_after, valid_before,
-                nonce_seed) -> bytes:
+                nonce_seed, cert_type=1) -> bytes:
     principals = Writer()
     for p in PRINCIPALS:
         principals.string(p)
@@ -139,7 +139,7 @@ def certificate(ca, beam_key, key_id, exts, valid_after, valid_before,
             .string("nistp256")
             .string(point(beam_key))
             .u64(0)            # serial: Teleport issues 0
-            .u32(1)            # user certificate
+            .u32(cert_type)    # 1 user, 2 host
             .string(key_id)
             .string(principals.bytes())
             .u64(valid_after)
@@ -206,13 +206,16 @@ def main():
     write("sig-from-key.sig",
           sshsig_over(beam_key, pubkey_blob(beam_key), msg, "git"))
 
-    # Certified by the real CA, but not for a beam: an ordinary user, and a
-    # Machine ID bot that is not a beam.
-    for name, exts in (("sig-user-cert.sig", {}),
-                       ("sig-other-bot.sig", {"bot-name@goteleport.com": "bot-x"})):
+    # Certified by the real CA, but not for a beam: an ordinary user, a Machine
+    # ID bot that is not a beam, and a host certificate naming the beam.
+    for name, exts, cert_type in (
+            ("sig-user-cert.sig", {}, 1),
+            ("sig-other-bot.sig", {"bot-name@goteleport.com": "bot-x"}, 1),
+            ("sig-host-cert.sig", {"bot-name@goteleport.com": f"beam-{BEAM_ID}"}, 2)):
         write(name, sshsig_over(
             beam_key, certificate(user_ca, beam_key, OWNER, exts, VALID_AFTER,
-                                  VALID_BEFORE, b"beamsig fixture: " + name.encode()),
+                                  VALID_BEFORE, b"beamsig fixture: " + name.encode(),
+                                  cert_type),
             msg, "git"))
 
     # A forgery: the same beam and cluster, but certified by a rogue CA.

@@ -184,6 +184,7 @@ await expectFail(
 for (const [name, sig, want] of [
   ["an ordinary user certificate is not a beam", "sig-user-cert.sig", "not a beam identity"],
   ["a Machine ID bot that is not a beam", "sig-other-bot.sig", "not of the form beam-"],
+  ["a host certificate from the user CA is not a beam", "sig-host-cert.sig", "not a user certificate"],
 ]) {
   await expectFail(
     name,
