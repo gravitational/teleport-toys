@@ -35,19 +35,21 @@ for arg in "$@"; do
     case "$arg" in
         --no-autosign) INSTALL_ARGS+=("$arg") ;;
         --uninstall)
-            # ~/.gitconfig points into $DIR until it is restored, so keep $DIR until then.
+            # ~/.gitconfig points into $DIR and $CFG until it is restored, so keep both until then.
             if [[ -f $CFG/gitconfig-installed ]] &&
                 ! PYTHONPATH="$DIR" python3 -P -m beamsig.gitconfig restore "$CFG/gitconfig-installed"; then
                 echo "error: could not restore ~/.gitconfig, so $DIR and $CFG/gitconfig-installed are kept" >&2
                 exit 1
             fi
-            if [[ "$(git config --global gpg.ssh.program || true)" == "$DIR"/* ]]; then
-                echo "error: ~/.gitconfig still points at beamsig, so $DIR is kept. Unset" >&2
-                echo "       gpg.ssh.program, user.signingkey, gpg.ssh.allowedSignersFile and" >&2
-                echo "       commit.gpgsign with git config --global --unset <key>, set user.name" >&2
-                echo "       and user.email back, then uninstall again." >&2
-                exit 1
-            fi
+            for kd in "gpg.ssh.program=$DIR" "user.signingkey=$CFG" "gpg.ssh.allowedSignersFile=$CFG"; do
+                if [[ "$(git config --global "${kd%%=*}" || true)" == "${kd#*=}"/* ]]; then
+                    echo "error: ~/.gitconfig still points at beamsig (${kd%%=*}), so $DIR and $CFG are kept." >&2
+                    echo "       Unset gpg.ssh.program, user.signingkey, gpg.ssh.allowedSignersFile and" >&2
+                    echo "       commit.gpgsign with git config --global --unset <key>, set user.name" >&2
+                    echo "       and user.email back, then uninstall again." >&2
+                    exit 1
+                fi
+            done
             remove_dir "$DIR" is_install && remove_dir "$CFG" is_config || exit 1
             printf 'Removed %s and %s\n' "$DIR" "$CFG"
             exit 0
