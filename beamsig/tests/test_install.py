@@ -181,6 +181,7 @@ def install(home, tsh_home):
     for d in ("beamsig", "bin"):
         (lab / d).symlink_to(os.path.join(ROOT, d))
     (lab / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+    (lab / "venv" / ".beamsig-ready").touch()
     shutil.copy(fixture_path("teleport-user-ca.txt"), home / "served")
     (stub / "curl").write_text(f'#!/bin/sh\n[ -n "$4" ] || exec cat {home / "served"}\n'
                                f'cp {home / "served"} "$4"\n')
@@ -519,3 +520,36 @@ def test_setup_names_a_python3_that_is_too_old(tmp_path):
     p = setup_sh(tmp_path, "#!/bin/sh\necho 3.9.6\nexit 1\n")   # 3.9.6, as setup's version check sees it
     assert p.returncode == 1 and not (tmp_path / "venv").exists()
     assert "3.9.6" in p.stderr and "3.10 or later" in p.stderr, p.stdout + p.stderr
+
+
+def beamsig_help(lab):
+    return subprocess.run([os.path.join(ROOT, "bin", "beamsig"), "--help"],
+                          env={**os.environ, "BEAMSIG_HOME": str(lab)}, capture_output=True, text=True)
+
+
+def test_beamsig_does_not_run_from_a_venv_setup_did_not_finish(tmp_path):
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "beamsig").symlink_to(os.path.join(ROOT, "beamsig"))
+    # A venv a failed setup left: python runs, the packages are missing.
+    (tmp_path / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} -S "$@"\n')
+    (tmp_path / "venv" / "bin" / "python").chmod(0o755)
+    p = beamsig_help(tmp_path)
+    assert p.returncode == 1 and "Traceback" not in p.stderr and "bin/setup.sh" in p.stderr, p.stderr
+
+
+def test_a_rerun_of_setup_rebuilds_the_venv_a_failed_run_left(tmp_path):
+    """The venv came from an older python3; a rerun used to keep it and fail the same way."""
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "venv" / "bin" / "python").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / "venv" / "bin" / "python").chmod(0o755)
+    for f in ("beamsig", "proto", "requirements.txt"):
+        (tmp_path / f).symlink_to(os.path.join(ROOT, f))
+    # python3 -m venv makes a venv of this interpreter, whose pip installs nothing.
+    p = setup_sh(tmp_path, f'#!/bin/sh\n[ "$1 $2" = "-m venv" ] || exec {sys.executable} "$@"\n'
+                           f'echo "$@" >> {tmp_path / "venv.log"}\n'
+                           f'printf \'#!/bin/sh\\nexec {sys.executable} "$@"\\n\' > venv/bin/python\n'
+                           "printf '#!/bin/sh\\n' > venv/bin/pip\n"
+                           "chmod +x venv/bin/python venv/bin/pip\n")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (tmp_path / "venv.log").read_text() == "-m venv --clear venv\n"
+    assert beamsig_help(tmp_path).returncode == 0

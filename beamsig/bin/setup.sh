@@ -18,10 +18,12 @@ if ! python3 -c 'import ensurepip' 2>/dev/null; then
   exit 1
 fi
 
-if [ ! -x venv/bin/python ]; then
+# The venv counts only once this script has finished, so rebuild one a failed run left.
+if [ ! -f venv/.beamsig-ready ]; then
   echo "== creating venv =="
-  python3 -m venv venv
+  python3 -m venv --clear venv
 fi
+rm -f venv/.beamsig-ready
 echo "== installing requirements =="
 ./venv/bin/pip install -q --upgrade pip
 ./venv/bin/pip install -q -r requirements.txt
@@ -34,3 +36,4 @@ mkdir -p gen
 touch gen/teleport/__init__.py \
       gen/teleport/hardwarekeyagent/__init__.py \
       gen/teleport/hardwarekeyagent/v1/__init__.py
+touch venv/.beamsig-ready
