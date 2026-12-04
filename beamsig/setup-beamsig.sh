@@ -37,7 +37,7 @@ for arg in "$@"; do
         --uninstall)
             # ~/.gitconfig points into $DIR and $CFG until it is restored, so keep both until then.
             if [[ -f $CFG/gitconfig-installed ]] &&
-                ! PYTHONPATH="$DIR" python3 -P -m beamsig.gitconfig restore "$CFG/gitconfig-installed"; then
+                ! python3 -I "$DIR/beamsig/gitconfig.py" restore "$CFG/gitconfig-installed"; then
                 echo "error: could not restore ~/.gitconfig, so $DIR and $CFG/gitconfig-installed are kept" >&2
                 exit 1
             fi

@@ -8,8 +8,8 @@ CFG="${BEAMSIG_CONFIG_DIR:-$HOME/.config/beamsig}"
 # What install changed, and what each key held before (beamsig/gitconfig.py).
 # Uninstall puts the old values back, for keys that still hold beamsig's.
 RECORD="$CFG/gitconfig-installed"
-# -P keeps the current folder off the import path (-I would also drop PYTHONPATH).
-gitconfig() { PYTHONPATH="$LAB" python3 -P -m beamsig.gitconfig "$@"; }
+# Run by path with -I, so no module from the current folder is imported. -P needs Python 3.11.
+gitconfig() { python3 -I "$LAB/beamsig/gitconfig.py" "$@"; }
 
 AUTOSIGN=true
 while [ $# -gt 0 ]; do

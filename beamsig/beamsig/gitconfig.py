@@ -1,7 +1,7 @@
 """Apply beamsig's ~/.gitconfig settings, and undo them, keeping what was there.
 
-    python3 -m beamsig.gitconfig apply <record> key=value ...
-    python3 -m beamsig.gitconfig restore <record>
+    python3 -I beamsig/gitconfig.py apply <record> key=value ...
+    python3 -I beamsig/gitconfig.py restore <record>
 
 `apply` remembers every key's previous value(s) in <record> (JSON) before
 changing it; on a re-install, a value the user set since the last install
