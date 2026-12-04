@@ -74,6 +74,11 @@ if [[ $uninstall == true && -z $beam ]]; then
     exit 2
 fi
 
+if [[ $uninstall == false ]] && ! git -C "$script_dir" rev-parse --git-dir >/dev/null 2>&1; then
+    echo 'This is not a git clone; clone the repository with git and run main.sh from the clone.' >&2
+    exit 1
+fi
+
 if [[ -z $beam ]]; then
     command -v jq >/dev/null || { echo 'Install jq to parse the new Beam ID.' >&2; exit 1; }
     echo 'Creating a new Beam...'
@@ -137,23 +142,12 @@ if tar --version 2>/dev/null | grep -q bsdtar; then
     export COPYFILE_DISABLE=1
     tar_flags=(--no-xattrs --no-mac-metadata)
 fi
-if git -C "$script_dir" rev-parse --git-dir >/dev/null 2>&1; then
-    # Skip tracked files deleted in the working tree, which tar would abort on.
-    git -C "$script_dir" ls-files --cached --others --exclude-standard -z |
-        while IFS= read -r -d '' f; do
-            [[ -e $script_dir/$f || -L $script_dir/$f ]] && printf '%s\0' "$f"
-        done |
-        tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" --null -T - -czf "$tarball"
-else
-    echo 'Not a git checkout; falling back to an exclude list.' >&2
-    tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" -czf "$tarball" \
-        --exclude=./venv --exclude=./.git --exclude=./gen --exclude=./ca \
-        --exclude='./exp[0-9]*' --exclude='./exp-*' \
-        --exclude=./node_modules --exclude=./extension/node_modules --exclude=./archive \
-        --exclude=./testkeys --exclude=./.claude --exclude=./split \
-        --exclude=./inventory --exclude=./repos \
-        --exclude='*.pyc' --exclude=__pycache__ .
-fi
+# Skip tracked files deleted in the working tree, which tar would abort on.
+git -C "$script_dir" ls-files --cached --others --exclude-standard -z |
+    while IFS= read -r -d '' f; do
+        [[ -e $script_dir/$f || -L $script_dir/$f ]] && printf '%s\0' "$f"
+    done |
+    tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" --null -T - -czf "$tarball"
 printf 'Packed %s bytes.\n' "$(wc -c <"$tarball")"
 
 echo 'Copying the installer and the beamsig tree...'
