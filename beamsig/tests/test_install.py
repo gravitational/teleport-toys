@@ -60,14 +60,28 @@ def test_reinstall_keeps_the_original_value(home):
     assert cfg("user.name") == "Real Person"
 
 
-def test_reinstall_keeps_a_change_made_since_the_last_install(home):
+@pytest.mark.parametrize("change, after", [
+    (["user.name", "New Name"], ["New Name"]),
+    (["--unset", "user.name"], []),
+    (["--add", "user.name", "Extra"], ["Extra"]),
+])
+def test_reinstall_keeps_a_change_made_since_the_last_install(home, change, after):
     cfg("user.name", "Real Person")
     rec = str(home / "record.json")
     gitconfig.apply(rec, {"user.name": "beam-x"})
-    cfg("user.name", "New Name")
+    cfg(*change)
     gitconfig.apply(rec, {"user.name": "beam-x"})
-    assert gitconfig.restore(rec) == (["user.name"], [], [])
-    assert cfg("user.name") == "New Name"
+    gitconfig.restore(rec)
+    assert gitconfig.get_all("user.name") == after
+
+
+def test_a_reinstall_killed_after_its_write_is_still_undone(home):
+    rec = str(home / "record.json")
+    gitconfig.apply(rec, {"commit.gpgsign": "true"})
+    cfg("commit.gpgsign", "false")          # a re-install's write landed, its record did not
+    gitconfig.apply(rec, {"commit.gpgsign": "false"})
+    assert gitconfig.restore(rec) == ([], ["commit.gpgsign"], [])
+    assert cfg("commit.gpgsign") == ""
 
 
 def test_an_identical_user_setting_is_not_claimed(home):

@@ -64,8 +64,10 @@ def apply(path: str, settings: dict):
                 continue                  # already the user's own setting
             record[key] = {"prev": current, "ours": value}
             _save(path, record)           # before the write, so a failure loses nothing
-        elif current != [record[key]["ours"]]:
-            record[key]["prev"] = current  # the user changed it since: theirs to give back
+        # The user changed it since: theirs to give back. Not if it holds [value]: that
+        # may be our own write, which a crash kept the record from learning of.
+        elif current not in ([record[key]["ours"]], [value]):
+            record[key]["prev"] = [v for v in current if v != record[key]["ours"]]
             _save(path, record)
         _set_all(key, [value])
         record[key]["ours"] = value       # after it, so a failed re-install keeps the old one
