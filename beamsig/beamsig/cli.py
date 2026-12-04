@@ -15,7 +15,7 @@ from . import allowedsigners as as_mod, attest as attest_mod, \
 
 # ---------------------------------------------------------------- signing
 
-def _sign_blob(payload: bytes, namespace: str, hash_alg: str = "sha512") -> bytes:
+def _sign_blob(payload: bytes, namespace: str) -> bytes:
     # Imported here so that verifying needs neither grpc nor the generated
     # stubs: only signing talks to the hardware key agent.
     from .hwagent import HardwareKeyAgent, HASH_SHA256
@@ -30,11 +30,11 @@ def _sign_blob(payload: bytes, namespace: str, hash_alg: str = "sha512") -> byte
     if keytype != SUPPORTED_KEY_TYPE:
         raise SystemExit(f"beam key type {keytype} is not supported; "
                          f"beamsig signs {SUPPORTED_KEY_TYPE} only")
-    sdata = sshsig.signed_data(namespace, hash_alg, payload)
+    sdata = sshsig.signed_data(namespace, "sha512", payload)
     der = hw.sign(ident.hw_key, hashlib.sha256(sdata).digest(), HASH_SHA256,
                   command=f"beamsig sign (ns={namespace})")
     inner = der_to_ssh_ecdsa_sig(keytype, der)
-    return sshsig.armor(sshsig.build(cert_blob, namespace, hash_alg, inner))
+    return sshsig.armor(sshsig.build(cert_blob, namespace, "sha512", inner))
 
 
 def cmd_sign(a):
