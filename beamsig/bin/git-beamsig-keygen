@@ -111,6 +111,11 @@ def read_sig(path):
         return f.read()
 
 
+def with_our_path(msg):
+    """msg with `beamsig trust` given by its path: beamsig is not on PATH in the beam."""
+    return str(msg).replace("`beamsig trust", f"`{os.path.join(_HOME, 'bin', 'beamsig')} trust")
+
+
 def false_claim(e):
     """For an unknown-tenant error: the pin conflict, when the cluster the
     certificate claims is pinned (or cached) to a CA that did not sign it."""
@@ -148,7 +153,7 @@ def do_verify(argv):
             claimed_time=claimed_time(payload, argv),
             claimed_time_source="git commit date")
     except Exception as e:
-        print(f"BAD beam signature: {false_claim(e) or e}")
+        print(f"BAD beam signature: {with_our_path(false_claim(e) or e)}")
         return 1
 
     # The FIRST line must match the shape git's parse_ssh_output() expects:
@@ -315,9 +320,7 @@ def _explain_unknown_tenant(sig, payload, argv):
             if e.beam_id:
                 print(f"  claims beam     {e.beam_id}  (not checked)")
             print(f"  issuing CA      {e.ca_fp}")
-            # beamsig is not on PATH in the beam, so name the one beside us.
-            beamsig = os.path.join(os.path.dirname(os.path.abspath(__file__)), "beamsig")
-            print(f"  {str(why).replace('`beamsig trust', f'`{beamsig} trust')}")
+            print(f"  {with_our_path(why)}")
             return
         print(f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
               f"({', '.join(a.fingerprint for a in new)}) and cached it.")

@@ -136,12 +136,16 @@ def test_git_log_catches_up_with_a_pin_allowed_signers_lacks(repo, tmp_path):
     assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "G"
 
 
-def test_untrusted_tenant_gives_the_path_to_beamsig(repo, tmp_path):
-    """beamsig is not on PATH in the beam, so a bare `beamsig trust` fails there."""
+@pytest.mark.parametrize("signers, says", [("gone", "UNTRUSTED TENANT"),
+                                           ("kept", "BAD beam signature")])
+def test_the_trust_hint_gives_the_path_to_beamsig(repo, tmp_path, signers, says):
+    """beamsig is not on PATH in the beam, so a bare `beamsig trust` fails there.
+    With the CA file deleted but allowed_signers kept, git verifies through verify."""
     (tmp_path / "config" / "trusted" / f"{CLUSTER}.ca").unlink()
-    (tmp_path / "allowed_signers").unlink()
+    if signers == "gone":
+        (tmp_path / "allowed_signers").unlink()
     out = repo("log", "-1", "--show-signature", repo.commit_at(INSIDE)).stdout.decode()
-    assert "UNTRUSTED TENANT" in out, out
+    assert says in out, out
     assert f"`{os.path.join(ROOT, 'bin', 'beamsig')} trust {CLUSTER}`" in out, out
 
 
