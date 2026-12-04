@@ -106,7 +106,7 @@ The extension's options page has these settings, which apply after you click **S
 
 - A GitHub token, to go past GitHub's limit of 60 requests an hour. For private repositories, use a fine-grained token with read-only **Contents** access, or a classic token with `repo` scope.
 - A checkbox that turns CA discovery for `*.beams.run` and `*.beams.sh` clusters on or off.
-- A box for another cluster's CA: paste the `~/.config/beamsig/trusted/<cluster>.ca` file that `./bin/beamsig trust <cluster>` writes.
+- An **Additional CAs** box for another cluster's CA: paste the `~/.config/beamsig/trusted/<cluster>.ca` file that `./bin/beamsig trust <cluster>` writes.
 
 ## Troubleshooting
 
@@ -114,7 +114,7 @@ The extension's options page has these settings, which apply after you click **S
 - **`could not install python3-venv with apt-get`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
 - **`Setup failed. Undo with: ./main.sh <beam-name> --uninstall`.** The lines above it say why. Fix the cause and install again, or run the printed command to remove beamsig. Uninstalling deletes the CAs pinned in `~/.config/beamsig/trusted`, including any you added by hand.
 - **`UNTRUSTED CLUSTER`.** You have no CA for the commit's cluster. In the beam, `git log --show-signature` prints it; pin the cluster with `~/.beamsig/bin/beamsig trust <cluster>`. On your computer, `./bin/beamsig` prints it and exits `3`; pin it with `./bin/beamsig trust <cluster>`.
-- **The cluster's CA changed.** `beamsig trust` says `already pins other keys`, or verifying says `not signed by the pinned CA` (or `cached CA`). Confirm the new fingerprint with the cluster's operator, and keep the old CA, which verifies older commits. Run `trust <cluster>` with `~/.beamsig/bin/beamsig` in the beam or `./bin/beamsig` on your computer. If it refuses, run the `curl` line it prints, then `trust` again. In the extension, paste the new CA from `https://<cluster>/webapi/auth/export?type=user` into the CA box, and don't click **Forget discovered CAs**.
+- **The cluster's CA changed.** `beamsig trust` says `already pins other keys`, or verifying says `not signed by the pinned CA` (or `cached CA`). Confirm the new fingerprint with the cluster's operator, and keep the old CA, which verifies older commits. Run `trust <cluster>` with `~/.beamsig/bin/beamsig` in the beam or `./bin/beamsig` on your computer. If it refuses, run the `curl` line it prints, then `trust` again. In the extension, paste the new CA from `https://<cluster>/webapi/auth/export?type=user` into the **Additional CAs** box, and don't click **Forget discovered CAs**.
 - **The extension shows no panel.** Unsigned commits get none. In the DevTools console, a `[beamsig] checking commit` line means the extension ran. In Chrome, Edge and Brave, turn on the console's **Verbose** level to see it.
 
 ## Limitations

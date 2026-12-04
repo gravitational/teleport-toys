@@ -177,12 +177,12 @@ p = await page(GOODURL, HEADER, { pinNone: true, exportFor: serve });
 ok("as shipped, with no CA at all, discovery verifies it", p.asked.join() === "example.beams.run" && T(p).includes("Signed by beam"), `${p.asked} ${T(p).slice(0, 80)}`);
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { discoverAllow: [] } });
 ok("an empty allowlist turns it off: nothing is fetched", p.asked.length === 0);
-ok("...and the panel says the cluster is untrusted, and discovery is turned off", p.d.querySelector(".beamsig-head-title")?.textContent === "Untrusted cluster" && T(p).includes("turned off") && T(p).includes("add the cluster's CA in the extension options"), T(p));
+ok("...and the panel says the cluster is untrusted, and discovery is turned off", p.d.querySelector(".beamsig-head-title")?.textContent === "Untrusted cluster" && T(p).includes("turned off") && T(p).includes("add its CA to the Additional CAs box in the extension options"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: serve, store: { ...ALLOW } });
 ok("asked the cluster named in the cert", p.asked.join() === "example.beams.run", p.asked.join());
 ok("verifies against the discovered CA", T(p).includes("Signed by beam"), T(p).slice(0, 120));
-ok("reports it as DISCOVERED, not operator-pinned", T(p).includes("discovered from example.beams.run") && T(p).includes("NOT operator-pinned"));
+ok("reports it as DISCOVERED, not pinned by you", T(p).includes("discovered from example.beams.run") && T(p).includes("NOT pinned by you"));
 ok("pinned on first use (persisted)", Object.keys(p.store).includes("pin:example.beams.run"));
 const pinned = { ...p.store };
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => null, store: { ...pinned, discoverAllow: [] } });
@@ -190,9 +190,9 @@ ok("next view uses the stored pin, with discovery turned off", p.asked.length ==
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => FIXTURE_CA, store: { ...ALLOW, "pin:example.beams.run": { text: OTHER_CA.replace("other", "example"), fetchedAt: 1 } } });
 ok("an existing pin that does not verify is NEVER overwritten", p.asked.length === 0 && p.store["pin:example.beams.run"].fetchedAt === 1, `${p.asked}`);
-ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the CA box") && !T(p).includes("forget"), T(p));
+ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the Additional CAs box") && !T(p).includes("forget"), T(p));
 p = await page(GOODURL, HEADER, { exportFor: () => FIXTURE_CA, store: { extraCAs: [{ cluster: "example.beams.run", line: OTHER_CA.replace("other", "example") }] } });
-ok("an added CA that does not verify: add the new CA next to it, not replace it", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the CA box") && !T(p).includes("replace"), T(p));
+ok("an added CA that does not verify: add the new CA next to it, not replace it", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("add the new CA from https://example.beams.run/webapi/auth/export?type=user to the Additional CAs box") && !T(p).includes("replace"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => null, store: { ...ALLOW } });
 ok("unreachable cluster => info panel, says the cluster is untrusted and discovery failed", p.d.querySelector(".beamsig-head-title")?.textContent === "Untrusted cluster" && T(p).includes("discovery failed") && p.d.querySelector(".beamsig-info"), T(p));

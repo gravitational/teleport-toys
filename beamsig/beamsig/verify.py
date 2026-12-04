@@ -588,7 +588,7 @@ def render(att: Attestation) -> str:
         L.append(f"  beam alias           : {att.beam_alias}   (in the certificate)")
     L.append(f"  bot name             : {att.bot_name}")
     L.append(f"  bot instance id      : {att.bot_instance_id}   (stable per beam boot)")
-    suffix = {"pinned": "   (operator-pinned CA)",
+    suffix = {"pinned": "   (pinned CA)",
               "discovered": "   (CA discovered over HTTPS)",
               "unlabelled": "   (from the certificate; CA carries no cluster label)"}
     L.append(f"  teleport cluster     : {att.cluster}"

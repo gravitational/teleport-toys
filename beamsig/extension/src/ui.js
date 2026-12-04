@@ -173,7 +173,7 @@
         "issuing CA",
         att.caFp,
         att.caDiscovered
-          ? `discovered from ${att.caCluster} · pinned on first use · NOT operator-pinned`
+          ? `discovered from ${att.caCluster} · pinned on first use · NOT pinned by you`
           : `pinned${att.caCluster ? ` · ${att.caCluster}` : ""}`,
         att.caDiscovered ? "selfreported" : "attested"
       )

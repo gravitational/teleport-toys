@@ -306,10 +306,10 @@
     att.caDiscovered = !!matched.discovered;
     if (att.caDiscovered) {
       att.warnings.push(
-        `the trust anchor for ${matched.cluster} was discovered, not chosen: it ` +
+        `the CA for ${matched.cluster} was discovered, not chosen: it ` +
           "was fetched over HTTPS from a cluster named by a certificate and pinned " +
           "on first use. It shows the signer controls a Teleport cluster at that " +
-          "hostname, which is not the same statement as an operator-pinned CA"
+          "hostname, which is not the same statement as a CA you pinned"
       );
     }
     att.signingKeyFp = await fingerprint(cert.pubkeyBlob);
