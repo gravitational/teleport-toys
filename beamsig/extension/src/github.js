@@ -180,6 +180,7 @@
   }
 
   ns.github = {
+    CACHE_PREFIX,
     RateLimited,
     parseCommitUrl,
     getSettings,
