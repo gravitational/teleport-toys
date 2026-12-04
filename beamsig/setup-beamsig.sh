@@ -164,9 +164,6 @@ fi
 
 printf 'Signed and verified as beam-%s\n' "$BEAM_ID"
 
-# Transfer artifacts have served their purpose; don't leave them lying around.
-rm -f "$TARBALL"
-
 cat <<EOF
 
 Read "Limitations" in $DIR/README.md before relying on a signature.

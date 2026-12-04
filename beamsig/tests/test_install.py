@@ -502,6 +502,11 @@ def test_a_finished_install_leaves_no_copies_in_the_beam(home):
     assert not (home / "setup-beamsig.sh").exists() and not (home / "beamsig.tar.gz").exists()
 
 
+def test_a_failed_cleanup_still_reports_a_finished_install(home):
+    p = main_sh(home, '#!/bin/sh\n[ "$5" != rm ]\n')     # only tsh beams exec <beam> -- rm fails
+    assert p.returncode == 0 and "beamsig is ready" in p.stdout, p.stdout + p.stderr
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout
