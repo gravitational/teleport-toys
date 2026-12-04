@@ -11,7 +11,7 @@ import pytest
 
 from beamsig import attest, cli, discover, sshcert, verify
 from beamsig.wire import Writer
-from conftest import BEAM_ID, CA_FP, CLUSTER, INSIDE, fixture, fixture_path
+from conftest import BEAM_ID, CA_FP, CLUSTER, INSIDE, ROOT, fixture, fixture_path
 
 CA = fixture_path("teleport-user-ca.txt")
 
@@ -55,6 +55,7 @@ def test_verify_untrusted_tenant(capsys):
     rc, _, err = run(capsys, *verify_args(ca=None))
     assert rc == 3
     assert "UNTRUSTED CLUSTER" in err and "offline" in err
+    assert f"`{ROOT}/bin/beamsig trust {CLUSTER}`" in err
 
 
 def test_default_trust_store_is_inside_the_config_dir(capsys, tmp_path):
@@ -354,7 +355,7 @@ def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, monkeypatch, s
     rc, _, err = run(capsys, *verify_args(sig=sig, ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
-    assert f"add it with `beamsig trust {CLUSTER}`, keeping the old one" in err
+    assert f"add it with `{verify.TRUST} {CLUSTER}`, keeping the old one" in err
 
 
 @pytest.mark.parametrize("sig", ["sig-forged.sig", "sig-forged-dot.sig"])

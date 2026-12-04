@@ -10,7 +10,7 @@ import ssl
 import urllib.error
 import urllib.request
 
-from .verify import load_trust_anchors, norm_cluster, parse_anchors
+from .verify import TRUST, load_trust_anchors, norm_cluster, parse_anchors
 
 # Every Beams tenant, production and staging. Discovery is hands-free inside
 # this, and refused outside it. Mirrors DEFAULT_ALLOW in the browser
@@ -133,7 +133,7 @@ def _conflict(cluster, a):
         f"signed by the {'cached' if a.discovered else 'pinned'} CA for "
         f"that cluster ({a.fingerprint}). If the cluster rotated its CA, "
         f"confirm the new one with the cluster's operator and add it with "
-        f"`beamsig trust {a.cluster}`, keeping the old one, which verifies "
+        f"`{TRUST} {a.cluster}`, keeping the old one, which verifies "
         f"older signatures")
 
 
@@ -179,11 +179,11 @@ def discover(cluster: str, timeout: float = 10.0,
     if offline:
         raise DiscoveryRefused(
             f"offline: cluster {cluster!r} is not pinned locally. Pin it with "
-            f"`beamsig trust {cluster}` on a machine with network access")
+            f"`{TRUST} {cluster}` on a machine with network access")
     if not allowed(c):
         raise DiscoveryRefused(
             f"cluster {cluster!r} is outside the discovery allowlist "
-            f"{list(DEFAULT_ALLOW)}; pin it explicitly with `beamsig trust "
+            f"{list(DEFAULT_ALLOW)}; pin it explicitly with `{TRUST} "
             f"{cluster}` if you mean to accept it")
 
     cluster = c
