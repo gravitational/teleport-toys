@@ -214,6 +214,20 @@ class TestCurrentBeams:
         with pytest.raises(ValueError):
             verify.parse_delegation(value)
 
+    @pytest.mark.parametrize("value, chain", [
+        (b"CgoKCAoBYRUAAAAA", [{"kind": "user", "name": "a"}]),        # then a 4-byte field
+        (b"Cg4KDAkAAAAAAAAAAAoBYQ", [{"kind": "user", "name": "a"}]),  # after an 8-byte field
+        (b"CgIKAA", [{"kind": "unknown"}]),                            # an empty user
+        (b"CgcKBQoBYQoF", "truncated field"),                          # then a cut-off field
+    ])
+    def test_delegation_like_the_extension(self, value, chain):
+        """extension/test/run-tests.mjs checks the same values."""
+        if isinstance(chain, str):
+            with pytest.raises(ValueError, match=chain):
+                verify.parse_delegation(value)
+        else:
+            assert verify.parse_delegation(value) == chain
+
     def test_delegation_round_trip(self, mint):
         chain = verify.parse_delegation(
             mint.delegation_chain("a@b.c", BEAM_ID, "x-y").encode())

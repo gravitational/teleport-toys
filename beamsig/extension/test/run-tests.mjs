@@ -227,6 +227,22 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
     bad = true;
   }
   ok("a truncated chain is refused", bad);
+  // The same values and results as test_delegation_like_the_extension in tests/test_verify.py.
+  const chainOf = (b64) => {
+    try {
+      return JSON.stringify(verify.parseDelegation(wire.TE.encode(b64)));
+    } catch (e) {
+      return `refused: ${e.message}`;
+    }
+  };
+  for (const [b64, want, name] of [
+    ["CgoKCAoBYRUAAAAA", '[{"kind":"user","name":"a"}]', "a 4-byte field after the user's name is skipped"],
+    ["Cg4KDAkAAAAAAAAAAAoBYQ", '[{"kind":"user","name":"a"}]', "an 8-byte field before the user's name is skipped"],
+    ["CgIKAA", '[{"kind":"unknown"}]', "an empty user is no user"],
+    ["CgcKBQoBYQoF", "refused: truncated field", "a truncated field after the user's name is refused"],
+  ]) {
+    ok(name, chainOf(b64) === want, chainOf(b64));
+  }
 }
 
 console.log("\nmissing claimed time downgrades to a warning, not a pass");
