@@ -9,9 +9,9 @@ import subprocess
 SIG_HEADERS = (b"gpgsig", b"gpgsig-sha256")
 
 
-def raw_object(ref: str, repo: str = ".", kind: str = "commit") -> bytes:
+def raw_object(ref: str, repo: str = ".") -> bytes:
     return subprocess.check_output(
-        ["git", "-C", repo, "cat-file", kind, ref])
+        ["git", "-C", repo, "cat-file", "commit", ref])
 
 
 def split_signature(obj: bytes):
@@ -52,8 +52,6 @@ def commit_metadata(obj: bytes) -> dict:
             k, v = line.split(b" ", 1)
             # "Name <email> <unixtime> <tzoffset>"
             meta[k.decode()] = {"identity": v.decode("utf-8", "replace").rsplit(" ", 2)[0]}
-        elif line.startswith(b"tree "):
-            meta["tree"] = line.split(b" ", 1)[1].decode()
     return meta
 
 

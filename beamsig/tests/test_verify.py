@@ -110,7 +110,7 @@ def test_cluster_comes_from_the_pin_not_the_certificate(anchors):
 
 
 def test_unlabelled_pin_falls_back_to_the_claim_and_says_so(anchors):
-    att = check([anchors[0].blob])
+    att = check([verify.TrustAnchor(blob=anchors[0].blob)])
     assert att.cluster == CLUSTER
     assert att.cluster_trust == "unlabelled"
     assert any("no cluster label" in w for w in att.warnings)
@@ -281,7 +281,7 @@ def test_role_names_are_made_printable(mint):
 
 def test_cluster_policy_needs_a_labelled_anchor(anchors):
     with pytest.raises(verify.VerifyError, match="no cluster label"):
-        check([anchors[0].blob], expect_cluster=CLUSTER)
+        check([verify.TrustAnchor(blob=anchors[0].blob)], expect_cluster=CLUSTER)
 
 
 def test_truncated_ca_signature_is_a_verification_failure(anchors):

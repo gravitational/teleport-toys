@@ -55,14 +55,11 @@ class UnknownTenant(VerifyError):
     cluster -- see beamsig.discover.
     """
 
-    def __init__(self, message, cluster_claimed="", beam_id="", bot_name="",
-                 ca_fp="", signing_key_fp=""):
+    def __init__(self, message, cluster_claimed="", beam_id="", ca_fp=""):
         super().__init__(message)
         self.cluster_claimed = cluster_claimed
         self.beam_id = beam_id
-        self.bot_name = bot_name
         self.ca_fp = ca_fp
-        self.signing_key_fp = signing_key_fp
 
 
 @dataclass
@@ -349,9 +346,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                   claimed_time_source: str = "caller",
                   expect_beam_id: str = None,
                   expect_cluster: str = None) -> Attestation:
-    """`trust` is a list of TrustAnchor, or of raw CA blobs (no cluster binding)."""
-    anchors = [a if isinstance(a, TrustAnchor) else TrustAnchor(blob=a)
-               for a in trust]
+    """`trust` is a list of TrustAnchor."""
     import hashlib
 
     att = Attestation()
@@ -386,7 +381,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
     # ---- 3. the certificate must chain to a pinned Teleport user CA
     claimed = printable((cert.extensions.get(ROUTE_EXT, b"") or b"").decode("utf-8", "replace"))
     matched = None
-    for anchor in anchors:
+    for anchor in trust:
         # A CA fetched for one cluster vouches only for certificates naming
         # that cluster; only an operator pin may vouch across clusters.
         if anchor.discovered and norm_cluster(anchor.cluster) != norm_cluster(claimed):
@@ -414,7 +409,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
             self_ok = False
         bot = printable((cert.extensions.get(BOT_NAME_EXT, b"") or b"").decode("utf-8", "replace"))
         m0 = BEAM_BOT_RE.match(bot or "")
-        trusted = [(a.cluster or "?", a.fingerprint) for a in anchors]
+        trusted = [(a.cluster or "?", a.fingerprint) for a in trust]
         if self_ok:
             raise UnknownTenant(
                 "the signature is intact, but its issuing Teleport user CA "
@@ -423,8 +418,7 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
                 "cluster to verify it, e.g. `beamsig trust "
                 f"{claimed or '<cluster>'}`. Currently trusted: {trusted}",
                 cluster_claimed=claimed, beam_id=(m0.group(1) if m0 else ""),
-                bot_name=bot, ca_fp=cert.ca_fingerprint,
-                signing_key_fp=cert.key_fingerprint)
+                ca_fp=cert.ca_fingerprint)
         raise VerifyError(
             "certificate is not signed by any trusted Teleport user CA "
             f"(cert says CA={cert.ca_fingerprint}, trusted={trusted})")

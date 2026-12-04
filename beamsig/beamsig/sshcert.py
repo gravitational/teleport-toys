@@ -9,7 +9,6 @@ from .wire import Reader, Writer
 @dataclass
 class SSHCert:
     keytype: str
-    nonce: bytes
     pubkey_blob: bytes            # bare public key blob (type,curve,point)
     serial: int
     cert_type: int
@@ -17,13 +16,10 @@ class SSHCert:
     valid_principals: list
     valid_after: int
     valid_before: int
-    critical_options: dict = field(default_factory=dict)
     extensions: dict = field(default_factory=dict)
-    reserved: bytes = b""
     signature_key: bytes = b""    # CA public key blob
     signature: bytes = b""
     signed_bytes: bytes = b""     # everything the CA signed over
-    blob: bytes = b""
 
     @property
     def ca_fingerprint(self) -> str:
@@ -62,20 +58,14 @@ def parse(blob: bytes) -> SSHCert:
     keytype = r.cstring()
     if "-cert-v01@openssh.com" not in keytype:
         raise ValueError(f"not an OpenSSH certificate: {keytype}")
-    nonce = r.string()
+    r.string()                  # nonce
+    # beamsig signs only with P-256, so the signer's key is always ECDSA
     if keytype.startswith("ecdsa-sha2-"):
         curve = r.string()
         point = r.string()
         pubkey_blob = (Writer()
                        .string(keytype.replace("-cert-v01@openssh.com", ""))
                        .string(curve).string(point).bytes())
-    elif keytype.startswith("ssh-ed25519"):
-        pk = r.string()
-        pubkey_blob = Writer().string("ssh-ed25519").string(pk).bytes()
-    elif keytype.startswith("ssh-rsa"):
-        e = r.string()
-        n = r.string()
-        pubkey_blob = Writer().string("ssh-rsa").string(e).string(n).bytes()
     else:
         raise ValueError(f"unsupported cert key type {keytype}")
     serial = r.u64()
@@ -87,19 +77,18 @@ def parse(blob: bytes) -> SSHCert:
         valid_principals.append(principals.cstring())
     valid_after = r.u64()
     valid_before = r.u64()
-    crit = _kv_pairs(r.string())
+    r.string()                  # critical options
     exts = _kv_pairs(r.string())
-    reserved = r.string()
+    r.string()                  # reserved
     sig_key = r.string()
     signed_len = r.i            # everything up to (not including) the signature
     signature = r.string()
     return SSHCert(
-        keytype=keytype, nonce=nonce, pubkey_blob=pubkey_blob, serial=serial,
+        keytype=keytype, pubkey_blob=pubkey_blob, serial=serial,
         cert_type=cert_type, key_id=key_id, valid_principals=valid_principals,
-        valid_after=valid_after, valid_before=valid_before,
-        critical_options=crit, extensions=exts, reserved=reserved,
+        valid_after=valid_after, valid_before=valid_before, extensions=exts,
         signature_key=sig_key, signature=signature,
-        signed_bytes=blob[:signed_len], blob=blob,
+        signed_bytes=blob[:signed_len],
     )
 
 

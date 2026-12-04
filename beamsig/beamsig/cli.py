@@ -64,7 +64,7 @@ def _verify_with_discovery(a, fn):
     except vmod.VerifyError as e:
         print(f"BEAMSIG VERIFY FAILED: {e}", file=sys.stderr)
         return 2
-    offline = disc_mod.is_offline(getattr(a, "offline", False))
+    offline = disc_mod.is_offline(a.offline)
     try:
         return fn(anchors)
     except vmod.UnknownTenant as e:
@@ -122,7 +122,7 @@ def cmd_verify_commit(a):
     try:
         rev = subprocess.check_output(
             ["git", "-C", repo, "rev-parse", a.commit]).decode().strip()
-        obj = gitobj.raw_object(rev, repo, "commit")
+        obj = gitobj.raw_object(rev, repo)
     except subprocess.CalledProcessError:
         print(f"BEAMSIG VERIFY FAILED: cannot read commit {a.commit!r}", file=sys.stderr)
         return 2
