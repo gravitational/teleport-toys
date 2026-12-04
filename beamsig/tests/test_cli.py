@@ -267,19 +267,14 @@ def test_forged_signature_for_a_pinned_cluster_is_invalid(capsys, monkeypatch, s
     assert "not signed by the pinned CA" in err
 
 
-@pytest.mark.parametrize("claim", [CLUSTER, CLUSTER + "."])
-def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, tmp_path, monkeypatch, mint, claim):
+@pytest.mark.parametrize("sig", ["sig-forged.sig", "sig-forged-dot.sig"])
+def test_a_ca_cached_for_another_cluster_cannot_vouch_for_a_pinned_one(capsys, mint, sig):
     """CLUSTER is pinned, evil.beams.run is cached, and evil's CA signs a cert claiming CLUSTER."""
     shutil.copy(CA, store() / f"{CLUSTER}.ca")
     os.makedirs(discover.cache_dir())
     with open(os.path.join(discover.cache_dir(), "evil.beams.run.ca"), "w") as f:
         f.write(mint.ca_line("rogue CA"))
-    monkeypatch.setattr(mint, "CLUSTER", claim)
-    key = mint.seeded_key("beam key")
-    (tmp_path / "forged.sig").write_bytes(mint.sshsig_over(
-        key, mint.beam_certificate(mint.seeded_key("rogue CA"), key), fixture("msg.txt"), "git"))
-    rc, _, err = run(capsys, *verify_args("--beam-id", BEAM_ID,
-                                          sig=str(tmp_path / "forged.sig"), ca=None))
+    rc, _, err = run(capsys, *verify_args("--beam-id", BEAM_ID, sig=sig, ca=None))
     assert rc == 2
     assert "not signed by the pinned CA" in err
 
