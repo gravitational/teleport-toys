@@ -123,6 +123,13 @@ def test_installer_round_trip_gives_back_the_users_settings(home, install):
     assert cfg("tag.gpgsign") == "" and cfg("log.showSignature") == ""
 
 
+def test_a_failed_gitconfig_write_says_why(home, install):
+    (home / ".gitconfig.lock").touch()
+    p = install(check=False)
+    assert p.returncode != 0 and "Traceback" not in p.stderr, p.stderr
+    assert "could not lock config file" in p.stderr, p.stderr
+
+
 def test_installer_refuses_to_replace_a_pin(install, mint):
     """CLUSTER is pinned to another CA, and the cluster now serves the fixture CA."""
     other = mint.pubkey_blob(mint.seeded_key("other CA"))

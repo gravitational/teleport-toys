@@ -11,6 +11,7 @@ Standard library only, so it runs without the virtualenv.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -100,4 +101,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except subprocess.CalledProcessError as e:     # git's stderr says why
+        sys.exit(f"{e.stderr}error: {shlex.join(e.cmd)} failed")
