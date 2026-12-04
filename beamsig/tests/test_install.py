@@ -501,3 +501,21 @@ def test_uninstall_refuses_home(home):
                             "BEAMSIG_CONFIG_DIR": str(home / "cfg")},
                        capture_output=True, text=True)
     assert p.returncode != 0 and os.path.isdir(home)
+
+
+def setup_sh(home, python3):
+    """Run bin/setup.sh in home, with python3 the given script."""
+    (home / "stub").mkdir(exist_ok=True)
+    (home / "stub" / "python3").write_text(python3)
+    (home / "stub" / "python3").chmod(0o755)
+    return subprocess.run(["bash", os.path.join(ROOT, "bin", "setup.sh")],
+                          env={**os.environ, "BEAMSIG_HOME": str(home),
+                               "PATH": f"{home / 'stub'}:{os.environ['PATH']}"},
+                          capture_output=True, text=True)
+
+
+def test_setup_names_a_python3_that_is_too_old(tmp_path):
+    """macOS ships Python 3.9.6, which used to fail deep in pip, on grpcio."""
+    p = setup_sh(tmp_path, "#!/bin/sh\necho 3.9.6\nexit 1\n")   # 3.9.6, as setup's version check sees it
+    assert p.returncode == 1 and not (tmp_path / "venv").exists()
+    assert "3.9.6" in p.stderr and "3.10 or later" in p.stderr, p.stdout + p.stderr

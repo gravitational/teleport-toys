@@ -5,6 +5,13 @@ set -euo pipefail
 LAB="${BEAMSIG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$LAB"
 
+# The pinned packages need 3.10 or later, and macOS ships 3.9.
+if ! v="$(python3 -I -c 'import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info < (3, 10))')"; then
+  echo "beamsig needs Python 3.10 or later, but python3 is ${v:-missing}." >&2
+  echo "On macOS, install a newer one with: brew install python" >&2
+  exit 1
+fi
+
 if ! python3 -c 'import ensurepip' 2>/dev/null; then
   echo "python3 venv module missing; install it first:"
   echo "  sudo apt-get install -y python3-venv"
