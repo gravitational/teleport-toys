@@ -227,7 +227,8 @@ def _finish_attestation(a, att, stmt):
         sr = (stmt.get("predicate") or {}).get("selfReported") or {}
         print()
         print("  -- self-reported, NOT PROVEN by the certificate --")
-        print(f"  beam alias           : {sr.get('beamAlias')!r}  <-- unverifiable")
+        if sr.get("beamAlias") and sr["beamAlias"] != att.beam_alias:
+            print(f"  beam alias           : {sr['beamAlias']!r}  <-- unverifiable")
         print(f"  signedAt             : {sr.get('signedAt')!r}  <-- unverifiable")
         if sr.get("beamId") and sr["beamId"] != att.beam_id:
             print(f"  ! selfReported beamId {vmod.printable(str(sr['beamId']))} != "

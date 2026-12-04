@@ -86,6 +86,25 @@ def test_verify_attestation(capsys):
     assert "digests verified against disk: yes" in out
 
 
+@pytest.mark.parametrize("alias, shown", [
+    ("copper-kite", ["beam alias           : copper-kite   (in the certificate)"]),
+    ("other-alias", ["beam alias           : copper-kite   (in the certificate)",
+                     "beam alias           : 'other-alias'  <-- unverifiable"]),
+])
+def test_verify_attestation_shows_the_alias_once(capsys, tmp_path, mint, alias, shown):
+    """The certificate's alias is proven; a self-reported one is news only if it differs."""
+    stmt, _, _ = attest.open_envelope(json.loads(fixture("attestation-bundle.json")))
+    stmt["predicate"]["selfReported"]["beamAlias"] = alias
+    key = mint.seeded_key("beam key")
+    cert = mint.beam_certificate(mint.seeded_key("user CA"), key)
+    (tmp_path / "env.json").write_text(json.dumps(
+        attest.build_envelope(stmt, lambda p, ns: mint.sshsig_over(key, cert, p, ns))))
+    rc, out, _ = run(capsys, "verify-attestation", str(tmp_path / "env.json"), "--ca", CA,
+                     "--claimed-time", str(INSIDE))
+    assert rc == 0
+    assert [l.strip() for l in out.splitlines() if "beam alias" in l] == shown
+
+
 def test_verify_attestation_digest_mismatch(capsys, tmp_path):
     (tmp_path / "out1.bin").write_bytes(b"something else\n")
     shutil.copy(fixture_path("out2.bin"), tmp_path)
