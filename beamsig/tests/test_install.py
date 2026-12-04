@@ -189,6 +189,22 @@ def test_uninstall_keeps_the_tree_when_it_cannot_restore(home, install):
     assert cfg("gpg.ssh.program") == str(home / "lab" / "bin" / "git-beamsig-keygen")
 
 
+def test_uninstall_without_a_record_keeps_the_tree_git_still_runs(home, install):
+    """With no record to restore from, uninstall used to delete the tree that
+    gpg.ssh.program points into, so every signed git commit failed."""
+    install()
+    os.remove(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "gitconfig-installed"))
+    p = install("--uninstall", check=False)
+    # No key agent here, so sign with the user's own key: git still runs gpg.ssh.program.
+    key, r = home / "own_key", home / "r"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    subprocess.run(["git", "init", "-q", str(r)], check=True)
+    subprocess.run(["git", "-C", str(r), "-c", f"user.signingkey={key}", "commit", "-q",
+                    "--allow-empty", "-m", "m"], check=True)
+    assert p.returncode == 1 and "gpg.ssh.program" in p.stderr
+    assert (home / "lab" / "bin" / "git-beamsig-keygen").exists()
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout
