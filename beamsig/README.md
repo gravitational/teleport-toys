@@ -18,7 +18,7 @@ tsh login --proxy='example.beams.run'
 You also need:
 
 - macOS or Linux. The beamsig scripts are bash.
-- git, and Python 3.10 or later with the `venv` module, to verify signatures on your computer.
+- git, and Python 3.10 or later with the `venv` module, to verify signatures on your computer. On a Mac, the system `python3` is 3.9, so install a newer one with `brew install python`.
 - Chrome, Edge, Brave, or Firefox 129 or later, for the GitHub extension.
 - A running beam. Start one with `tsh beams add`.
 
