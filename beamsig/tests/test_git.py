@@ -29,7 +29,6 @@ def repo(tmp_path, mint, monkeypatch):
         "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
         "BEAMSIG_CA": fixture_path("teleport-user-ca.txt"),
         "BEAMSIG_CONFIG_DIR": str(tmp_path / "config"), "BEAMSIG_OFFLINE": "1",
-        "BEAMSIG_PLAIN": "1",
         # the hook is run with whatever python3 is first on PATH
         "PATH": os.path.dirname(sys.executable) + os.pathsep + env["PATH"],
     })

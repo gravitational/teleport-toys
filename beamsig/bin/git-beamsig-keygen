@@ -6,10 +6,6 @@ file goes stale once the beam's certificate is replaced.
 
 Environment:
     BEAMSIG_CA          single-file CA override
-    BEAMSIG_SSH_KEYGEN  real ssh-keygen (default: ssh-keygen on PATH)
-    BEAMSIG_FORCE_SIGN  set to 1 to sign as the beam whatever user.signingkey is
-    BEAMSIG_ALIAS_MAP   optional "<uuid> <alias>" lines, shown but marked unverified
-    BEAMSIG_PLAIN       set to 1 to disable colour
 """
 import datetime
 import os
@@ -48,8 +44,7 @@ if not os.environ.get("_BEAMSIG_REEXEC"):
                 % _venv)
             sys.exit(1)
 
-REAL = (os.environ.get("BEAMSIG_SSH_KEYGEN") or shutil.which("ssh-keygen")
-        or "/usr/bin/ssh-keygen")
+REAL = shutil.which("ssh-keygen") or "/usr/bin/ssh-keygen"
 
 # Trust is per tenant: the pins in the trust store, so commits from beams in
 # other tenants verify once their CA is dropped in. BEAMSIG_CA remains as a
@@ -65,12 +60,6 @@ def store_pins():
 def trust_anchors():
     from beamsig import discover
     return discover.trust_anchors([CA_FILE] if CA_FILE else None)
-
-_TTY = sys.stdout.isatty() and not os.environ.get("BEAMSIG_PLAIN")
-
-
-def c(code, s):
-    return f"\033[{code}m{s}\033[0m" if _TTY else s
 
 
 def run_real(argv, stdin_data=None, stderr=subprocess.STDOUT):
@@ -185,20 +174,6 @@ def beam_of(sig_bytes):
         return None, None
 
 
-def alias_for(beam_id):
-    """Best-effort, explicitly untrusted: the alias is in no certificate."""
-    if os.environ.get("BEAM_ID") == beam_id and os.environ.get("BEAM_ALIAS"):
-        return os.environ["BEAM_ALIAS"]
-    path = os.environ.get("BEAMSIG_ALIAS_MAP")
-    if path and os.path.exists(path):
-        with open(path) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) >= 2 and parts[0] == beam_id:
-                    return parts[1]
-    return None
-
-
 def iso(t):
     if t >= 0xFFFFFFFFFFFFFFFF:
         return "forever"
@@ -243,7 +218,7 @@ def do_verify(argv):
             claimed_time=claimed_time(payload, argv),
             claimed_time_source="git commit date")
     except Exception as e:
-        print(c("31", f"BAD beam signature: {false_claim(e) or e}"))
+        print(f"BAD beam signature: {false_claim(e) or e}")
         return 1
 
     # The FIRST line must match the shape git's parse_ssh_output() expects:
@@ -269,12 +244,7 @@ def do_verify(argv):
         if link["kind"] == "cluster":
             note = mark.get(att.cluster_trust, "")
         elif link["kind"] == "user":
-            note = "  " + c("33", "(the beam acts for them; NOT the signer)")
-        elif link["kind"] == "beam" and not link.get("name"):
-            alias = alias_for(att.beam_id)
-            if alias:
-                line = line[:-1] + f", {alias}" + ")"
-                note = "  " + c("33", "(alias self-reported, not in the certificate)")
+            note = "  (the beam acts for them; NOT the signer)"
         body.append(f"  {line}{note}")
     body.append(f"  bot instance  {att.bot_instance_id}")
     if att.delegation_session_id:
@@ -290,15 +260,13 @@ def do_verify(argv):
         print(line)
 
     for w in att.warnings:
-        print("  " + c("33", "! " + w))
+        print("  ! " + w)
     return 0
 
 
 def _is_beam_signingkey(path):
     """Is user.signingkey the beam? If not, the real ssh-keygen signs, so a
     user's own key still works."""
-    if os.environ.get("BEAMSIG_FORCE_SIGN"):
-        return True
     if not path:
         return True
     # A placeholder like `beam`, or a path we manage, or a path that no longer
@@ -419,12 +387,12 @@ def _explain_unknown_tenant(sig, payload, argv):
             target = git_allowed_signers() or allowedsigners.default_path()
             n = allowedsigners.sync(target)
             if n >= 0:
-                print(c("33", f"allowed_signers was out of step with the trust "
-                              f"store for {att.cluster}; regenerated it "
-                              f"({n} CAs). Re-run git to verify."))
+                print(f"allowed_signers was out of step with the trust "
+                      f"store for {att.cluster}; regenerated it "
+                      f"({n} CAs). Re-run git to verify.")
             else:
-                print(c("33", f"{target} is hand-maintained and lacks the CA "
-                              f"for {att.cluster}; add it to verify this."))
+                print(f"{target} is hand-maintained and lacks the CA "
+                      f"for {att.cluster}; add it to verify this.")
         except Exception:
             pass
         return
@@ -440,20 +408,20 @@ def _explain_unknown_tenant(sig, payload, argv):
             offline=disc_mod.is_offline(), ca_fp=e.ca_fp,
             known=trust_anchors() + store_pins())   # a pin wins under BEAMSIG_CA too
     except disc_mod.PinConflict as why:
-        print(c("31", "FALSE CLUSTER CLAIM: the signature is intact, but the "
-                      "cluster it names has a different CA here."))
+        print("FALSE CLUSTER CLAIM: the signature is intact, but the "
+              "cluster it names has a different CA here.")
         print(f"  claims cluster  {e.cluster_claimed}  "
-              + c("33", "(from the certificate; not checked)"))
+              "(from the certificate; not checked)")
         print(f"  issuing CA      {e.ca_fp}")
         print(f"  {why}")
         return
     except Exception as why:
-        print(c("33", "UNTRUSTED TENANT: the signature is intact, but we have "
-                      "no CA for the cluster it names."))
+        print("UNTRUSTED TENANT: the signature is intact, but we have "
+              "no CA for the cluster it names.")
         print(f"  claims cluster  {e.cluster_claimed or '(unstated)'}  "
-              + c("33", "(from the certificate; not checked)"))
+              "(from the certificate; not checked)")
         if e.beam_id:
-            print(f"  claims beam     {e.beam_id}  " + c("33", "(not checked)"))
+            print(f"  claims beam     {e.beam_id}  (not checked)")
         print(f"  issuing CA      {e.ca_fp}")
         print(f"  {why}")
         return
@@ -474,10 +442,10 @@ def _explain_unknown_tenant(sig, payload, argv):
                         "the CA there to make git log verify this.")
     except Exception:
         pass
-    print(c("33", f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
-                  f"({', '.join(a.fingerprint for a in new)}) and cached it, "
-                  "and updated allowed_signers."))
-    print(c("33", "Re-run git to verify it." + note))
+    print(f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
+          f"({', '.join(a.fingerprint for a in new)}) and cached it, "
+          "and updated allowed_signers.")
+    print("Re-run git to verify it." + note)
 
 
 def main():
