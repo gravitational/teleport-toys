@@ -230,6 +230,17 @@ await expectFail(
   "beam id mismatch"
 );
 
+for (const [name, sig, want] of [
+  ["an ordinary user certificate is not a beam", "sig-user-cert.sig", "not a beam identity"],
+  ["a Machine ID bot that is not a beam", "sig-other-bot.sig", "not of the form beam-"],
+]) {
+  await expectFail(
+    name,
+    () => verify.verifySSHSig(text(sig), bytes("msg.txt"), cas, { namespace: "git", claimedTime: INSIDE_WINDOW }),
+    want
+  );
+}
+
 console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
 {
   const DELEGATED = "6f1c8a52-3d4e-4b7a-9c21-0e5d7b8a9f34";

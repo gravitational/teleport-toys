@@ -259,6 +259,15 @@ def main():
                       delegated_certificate(user_ca, seeded_key("delegated beam key")),
                       msg, "git"))
 
+    # Certified by the real CA, but not for a beam: an ordinary user, and a
+    # Machine ID bot that is not a beam.
+    for name, exts in (("sig-user-cert.sig", {}),
+                       ("sig-other-bot.sig", {"bot-name@goteleport.com": "bot-x"})):
+        write(name, sshsig_over(
+            beam_key, certificate(user_ca, beam_key, OWNER, exts, VALID_AFTER,
+                                  VALID_BEFORE, b"beamsig fixture: " + name.encode()),
+            msg, "git"))
+
     # A forgery: the same beam and cluster, but certified by a rogue CA.
     write("sig-forged.sig",
           sshsig_over(beam_key, beam_certificate(seeded_key("rogue CA"), beam_key),

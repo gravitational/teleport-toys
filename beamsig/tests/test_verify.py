@@ -305,3 +305,15 @@ def test_a_certificate_that_never_expires(mint):
                                claimed_time=INSIDE)
     assert att.valid_before == verify.FOREVER
     assert "forever" in verify.render(att)
+
+
+@pytest.mark.parametrize("exts, want", [
+    ({}, "not a beam identity"),
+    ({"bot-name@goteleport.com": "bot-x"}, "not of the form beam-"),
+])
+def test_signer_must_be_a_beam(mint, anchors, exts, want):
+    """Signed by the pinned CA, but by an ordinary user or a non-beam bot."""
+    key, ca = mint.seeded_key("beam key"), mint.seeded_key("user CA")
+    cert = mint.certificate(ca, key, "x", exts, INSIDE - 60, INSIDE + 60, b"n")
+    with pytest.raises(verify.VerifyError, match=want):
+        check(anchors, sig=mint.sshsig_over(key, cert, MSG, "git"))

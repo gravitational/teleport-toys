@@ -10,7 +10,8 @@ from conftest import FIXTURES, fixture_path
 GENERATED = [
     "teleport-user-ca.txt", "allowed_signers", "msg.txt",
     "sig-from-cert.sig", "sig-from-key.sig", "sig-delegated.sig", "sig-forged.sig",
-    "sig-forged-upper.sig", "sig-forged-dot.sig", "backdated.txt", "backdated.sig",
+    "sig-forged-upper.sig", "sig-forged-dot.sig", "sig-user-cert.sig", "sig-other-bot.sig",
+    "backdated.txt", "backdated.sig",
     "out1.bin", "out2.bin", "attestation-bundle.json",
 ]
 
