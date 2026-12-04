@@ -187,12 +187,10 @@ class TestCurrentBeams:
             {"kind": "cluster", "name": CLUSTER},
             {"kind": "user", "name": "owner@example.com"},
             {"kind": "beam", "name": "copper-kite", "beam_id": BEAM_ID}]
-        assert att.delegation_source == "delegation@goteleport.com"
         assert verify.chain_lines(att) == [
             f"cluster ({CLUSTER})",
             "└── user (owner@example.com)",
             "    └── beam (copper-kite)"]
-        assert att.delegation_session_id == ""
 
     def test_beam_id_extension_must_agree(self, anchors, mint):
         key = mint.seeded_key("beam key")
@@ -227,6 +225,7 @@ def test_certificate_strings_are_made_printable(mint):
     key = mint.seeded_key("evil beam key")
     ca = mint.seeded_key("evil CA")
     exts = {"bot-name@goteleport.com": f"beam-{BEAM_ID}",
+            "delegation@goteleport.com": mint.delegation_chain("own\ner", BEAM_ID, "a"),
             "teleport-route-to-cluster": "a\nb\x1b[0m\u202e"}
     cert = mint.certificate(ca, key, "own\ner", exts, INSIDE - 60, INSIDE + 60, b"e")
     sig = mint.sshsig_over(key, cert, MSG, "git")

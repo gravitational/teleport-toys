@@ -25,9 +25,8 @@ from .wire import Reader
 
 BOT_NAME_EXT = "bot-name@goteleport.com"
 BOT_INSTANCE_EXT = "bot-instance-id@goteleport.com"
-DELEGATION_EXT = "delegation-session-id@goteleport.com"   # earlier Beams
-# Current Beams: the beam's UUID, and a protobuf delegation chain naming the
-# owner and the beam (with its alias). Both are signed by the CA.
+# The beam's UUID, and a protobuf delegation chain naming the owner and the
+# beam (with its alias). Both are signed by the CA.
 BEAM_ID_EXT = "beam-id@goteleport.com"
 DELEGATION_CHAIN_EXT = "delegation@goteleport.com"
 ROLES_EXT = "teleport-roles"
@@ -69,15 +68,13 @@ class Attestation:
     beam_id: str = ""
     bot_name: str = ""
     bot_instance_id: str = ""
-    delegation_session_id: str = ""
     owner: str = ""              # the human the beam acts for, NOT the signer
-    key_id: str = ""             # cert Key ID: the owner (earlier Beams) or bot-beam-<uuid>
+    key_id: str = ""             # cert Key ID: bot-beam-<uuid>
     beam_alias: str = ""         # from the delegation chain; "" if the cert has none
     # cluster -> owner -> beam, outermost first: [{"kind": "cluster"|"user"|
     # "beam", "name": ..., "beam_id": ... (beams)}]. Everything in it comes
-    # from the certificate; delegation_source says from where.
+    # from the certificate.
     delegation_chain: list = field(default_factory=list)
-    delegation_source: str = ""  # "delegation@goteleport.com" or "key id"
     roles: list = field(default_factory=list)
     principals: list = field(default_factory=list)
     login_ip: str = ""
@@ -212,7 +209,7 @@ def cert_owner(cert) -> str:
     if raw:
         users = [x["name"] for x in parse_delegation(raw) if x["kind"] == "user"]
         return users[0] if users else ""
-    return printable(cert.key_id)
+    return ""
 
 
 FOREVER = 0xFFFFFFFFFFFFFFFF   # an OpenSSH certificate that never expires
@@ -439,12 +436,8 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
 
     att.bot_name = ext(BOT_NAME_EXT)
     att.bot_instance_id = ext(BOT_INSTANCE_EXT)
-    att.delegation_session_id = ext(DELEGATION_EXT)
     att.key_id = printable(cert.key_id)
-    # Earlier Beams put the owner in the Key ID. Current ones make the Key ID
-    # bot-beam-<uuid> and name the owner, and the beam's alias, in a signed
-    # delegation chain instead.
-    att.owner = att.key_id
+    # The owner and the beam's alias come from the signed delegation chain.
     chain_raw = cert.extensions.get(DELEGATION_CHAIN_EXT)
     if chain_raw:
         try:
@@ -528,23 +521,15 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         att.warnings.append("no bot-instance-id extension")
 
     # The provenance, root first: the cluster that issued the certificate, the
-    # person it acts for, and the beam. Current Beams sign the chain into
-    # delegation@goteleport.com; on earlier ones the owner is the Key ID.
+    # person it acts for, and the beam, as signed into delegation@goteleport.com.
     links = [{"kind": "cluster", "name": att.cluster}]
     if chain_raw:
-        att.delegation_source = DELEGATION_CHAIN_EXT
         for x in chain:
             if x["kind"] == "user":
                 links.append({"kind": "user", "name": x["name"]})
             elif x["kind"] == "beam":
                 links.append({"kind": "beam", "name": x.get("alias", ""),
                               "beam_id": x.get("beam_id", "")})
-    else:
-        att.delegation_source = "key id"
-        if att.owner:
-            links.append({"kind": "user", "name": att.owner})
-        if att.beam_id:
-            links.append({"kind": "beam", "name": "", "beam_id": att.beam_id})
     att.delegation_chain = links
 
     # ---- 6. time window
@@ -588,8 +573,6 @@ def render(att: Attestation) -> str:
         L.append(f"  beam alias           : {att.beam_alias}   (in the certificate)")
     L.append(f"  bot name             : {att.bot_name}")
     L.append(f"  bot instance id      : {att.bot_instance_id}   (stable per beam boot)")
-    if att.delegation_session_id:
-        L.append(f"  delegation session   : {att.delegation_session_id}")
     suffix = {"pinned": "   (operator-pinned CA)",
               "discovered": "   (CA discovered over HTTPS)",
               "unlabelled": "   (from the certificate; CA carries no cluster label)"}
@@ -598,8 +581,7 @@ def render(att: Attestation) -> str:
     if att.cluster_claimed and att.cluster_claimed != att.cluster:
         L.append(f"  cluster claimed      : {att.cluster_claimed}   (NOT authoritative)")
     L.append(f"  owner                : {att.owner}   (the human the beam acts for, NOT the signer)")
-    if att.key_id != att.owner:
-        L.append(f"  cert Key ID          : {att.key_id}")
+    L.append(f"  cert Key ID          : {att.key_id}")
     L.append(f"  teleport roles       : {', '.join(att.roles)}")
     L.append(f"  cert principals      : {', '.join(att.principals)}")
     L.append(f"  login ip             : {att.login_ip}")

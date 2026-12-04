@@ -202,8 +202,6 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
       "cluster (example.beams.run) | └── user (owner@example.com) |     └── beam (copper-kite)",
     verify.chainLines(att).join(" | ")
   );
-  ok("chain came from the delegation extension", att.delegationSource === "delegation@goteleport.com");
-  ok("no delegation session on current Beams", att.delegationSessionId === "");
   {
     // Python accepts a padded value too; so must the port.
     const padded = verify.parseDelegation(wire.TE.encode("CgUKAwoBYQ=="));
