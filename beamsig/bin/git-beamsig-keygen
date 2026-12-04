@@ -159,21 +159,6 @@ def read_sig(path):
         return f.read()
 
 
-def beam_of(sig_bytes):
-    """Return (beam_id, cert) or (None, None) without doing any verification."""
-    try:
-        from beamsig import sshsig, sshcert, verify as vmod
-        s = sshsig.parse(sig_bytes)
-        if not s.is_certificate:
-            return None, None
-        cert = sshcert.parse(s.publickey)
-        name = cert.extensions.get(vmod.BOT_NAME_EXT, b"").decode("utf-8", "replace")
-        m = vmod.BEAM_BOT_RE.match(name)
-        return (m.group(1) if m else None), cert
-    except Exception:
-        return None, None
-
-
 def iso(t):
     if t >= 0xFFFFFFFFFFFFFFFF:
         return "forever"
