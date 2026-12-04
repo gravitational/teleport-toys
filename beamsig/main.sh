@@ -131,6 +131,7 @@ tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"
     [[ $? == 3 ]] || printf 'Setup failed. Undo with: %s %s --uninstall\n' "$0" "$beam" >&2
     exit 1
 }
+tsh beams exec "$beam" -- rm -f "$remote_home/setup-beamsig.sh" "$remote_home/beamsig.tar.gz"
 
 printf '\nbeamsig is ready. Connect with: tsh beams ssh %s\n' "$beam"
 printf 'Then: %s, and git log will show the Beam that signed.\n' "$commit"

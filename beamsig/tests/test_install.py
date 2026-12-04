@@ -496,6 +496,12 @@ def test_main_stops_at_once_when_tsh_is_not_logged_in(home):
     assert log.read_text() == "status \n"         # nothing reached the Beam
 
 
+def test_a_finished_install_leaves_no_copies_in_the_beam(home):
+    p = main_sh(home, FAKE_TSH)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert not (home / "setup-beamsig.sh").exists() and not (home / "beamsig.tar.gz").exists()
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout
