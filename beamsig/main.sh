@@ -89,7 +89,7 @@ if [[ ! $beam =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]]; then
     exit 2
 fi
 
-printf 'Setting up Beam: %s\n' "$beam"
+[[ $uninstall == true ]] || printf 'Setting up Beam: %s\n' "$beam"
 echo 'Waiting for SSH to become ready...'
 # New Beams can be listed before their SSH node has registered.
 for attempt in {1..15}; do
@@ -108,17 +108,8 @@ echo 'SSH is ready.'
 
 if [[ $uninstall == true ]]; then
     echo 'Removing beamsig from the Beam...'
-    # Note: tsh beams exec re-splits its arguments, so quoted shell one-liners
-    # such as `bash -c '...'` arrive mangled. Only ever invoke a script by path,
-    # and branch here rather than on the Beam. The copy inside the install tree
-    # is the fallback: the installer that was copied to the home directory may
-    # have been tidied away, or put somewhere else by an older version.
-    tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" --uninstall ||
-        tsh beams exec "$beam" -- bash "$remote_home/.beamsig/setup-beamsig.sh" --uninstall ||
-        {
-            echo 'Could not find setup-beamsig.sh on the Beam; nothing to uninstall.' >&2
-            exit 1
-        }
+    # tsh beams exec re-splits its arguments, so only ever invoke a script by path.
+    tsh beams exec "$beam" -- bash "$remote_home/.beamsig/setup-beamsig.sh" --uninstall
     tsh beams exec "$beam" -- rm -f "$remote_home/setup-beamsig.sh" "$remote_home/beamsig.tar.gz"
     printf '\nbeamsig is removed from %s.\n' "$beam"
     exit 0

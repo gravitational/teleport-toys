@@ -70,7 +70,7 @@ def test_an_identical_user_setting_is_not_claimed(home):
 def install(home, mint):
     """Run bin/install-global.sh in a beamsig tree whose venv is this
     interpreter, with a curl that serves the fixture CA (install-global.sh
-    calls it as curl -fsS URL -o FILE)."""
+    calls it as curl -fsS URL -o FILE). --uninstall runs setup-beamsig.sh."""
     lab, stub = home / "lab", home / "stub"
     (lab / "venv" / "bin").mkdir(parents=True)
     stub.mkdir()
@@ -80,13 +80,15 @@ def install(home, mint):
     (stub / "curl").write_text(f'#!/bin/sh\ncp {fixture_path("teleport-user-ca.txt")} "$4"\n')
     for f in (lab / "venv" / "bin" / "python", stub / "curl"):
         f.chmod(0o755)
+    (lab / ".beamsig-install").touch()
     (home / "identity").write_text(PIV + cert_line(mint) + "\n")
-    env = {**os.environ, "BEAMSIG_HOME": str(lab), "BEAM_ID": BEAM_ID,
+    env = {**os.environ, "BEAMSIG_HOME": str(lab), "BEAMSIG_DIR": str(lab), "BEAM_ID": BEAM_ID,
            "TELEPORT_CLUSTER": CLUSTER, "TELEPORT_IDENTITY_FILE": str(home / "identity"),
            "PATH": f"{stub}:{os.environ['PATH']}"}
 
     def run(*a, check=True, cwd=None):
-        return subprocess.run(["bash", os.path.join(ROOT, "bin", "install-global.sh"), *a],
+        script = ["setup-beamsig.sh"] if "--uninstall" in a else ["bin", "install-global.sh"]
+        return subprocess.run(["bash", os.path.join(ROOT, *script), *a],
                               env=env, check=check, capture_output=True, text=True, cwd=cwd)
     run.env = env
     return run
@@ -134,11 +136,48 @@ def test_nothing_is_imported_from_the_current_folder(home, install):
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     for mod in ("argparse", "base64", "json", "subprocess"):
         (repo / f"{mod}.py").write_text(f"open({str(ran)!r}, 'a').write('{mod}\\n')\n")
-    runs = [install(cwd=repo, check=False), install("--uninstall", cwd=repo, check=False)]
+    runs = [install(cwd=repo, check=False)]
     subprocess.run([os.path.join(ROOT, "bin", "beamsig"), "verify-commit"], cwd=repo,
                    env=install.env, capture_output=True)
+    runs.append(install("--uninstall", cwd=repo, check=False))
     assert not ran.exists(), "ran from the repo: " + ran.read_text()
     assert [p.returncode for p in runs] == [0, 0], [p.stderr for p in runs]
+
+
+def without(home, path):
+    """Make lab/<path> missing: swap its symlinked folder for links to the rest."""
+    d, name = os.path.split(path)
+    sub = home / "lab" / d
+    sub.unlink()
+    sub.mkdir()
+    for f in os.listdir(os.path.join(ROOT, d)):
+        if f != name:
+            (sub / f).symlink_to(os.path.join(ROOT, d, f))
+
+
+def test_uninstall_without_install_global_gives_git_back(home, install):
+    """Uninstalling once install-global.sh was gone used to leave ~/.gitconfig
+    pointing into the deleted tree, so every git commit failed."""
+    cfg("user.name", "Real Person")
+    cfg("user.email", "me@example.com")
+    install()
+    without(home, "bin/install-global.sh")
+    install("--uninstall")
+    assert sorted(cfg("--list").splitlines()) == ["user.email=me@example.com", "user.name=Real Person"]
+    assert not (home / "lab").exists()
+    subprocess.run(["git", "init", "-q", str(home / "r")], check=True)
+    subprocess.run(["git", "-C", str(home / "r"), "commit", "-q", "--allow-empty", "-m", "m"],
+                   check=True)
+
+
+def test_uninstall_keeps_the_tree_when_it_cannot_restore(home, install):
+    install()
+    without(home, "beamsig/gitconfig.py")
+    p = install("--uninstall", check=False)
+    assert p.returncode != 0 and "kept" in p.stderr
+    assert (home / "lab" / "bin" / "git-beamsig-keygen").exists()
+    assert os.path.exists(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "gitconfig-installed"))
+    assert cfg("gpg.ssh.program") == str(home / "lab" / "bin" / "git-beamsig-keygen")
 
 
 @pytest.mark.parametrize("files", [

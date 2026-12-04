@@ -2,7 +2,6 @@
 # Turn on beam-attributable git signing for the whole beam, via ~/.gitconfig.
 #
 #   bin/install-global.sh              install
-#   bin/install-global.sh --uninstall  put back what was there before
 #   bin/install-global.sh --no-autosign    install, but don't sign by default
 #   bin/install-global.sh --showsig        install, and show sigs in plain git log too
 #
@@ -26,39 +25,6 @@ KEYS=(
 RECORD="$CFG/gitconfig-installed"
 # -P keeps the current folder off the import path (-I would also drop PYTHONPATH).
 gitconfig() { PYTHONPATH="$LAB" python3 -P -m beamsig.gitconfig "$@"; }
-
-if [ "${1:-}" = "--uninstall" ]; then
-  removed=(); kept=()
-  if [ -f "$RECORD" ]; then
-    gitconfig restore "$RECORD"
-  else
-    echo "No record of what was installed ($RECORD); removing only keys that" \
-      "point at beamsig."
-    for k in "${KEYS[@]}"; do
-      v="$(git config --global --get "$k" 2>/dev/null || true)"
-      case "$k=$v" in
-        gpg.ssh.program=*git-beamsig-keygen | \
-        gpg.ssh.allowedSignersFile="$CFG/allowed_signers" | \
-        user.signingkey="$CFG/beam-cert.pub" | \
-        user.name=beam-[0-9a-f]*-*-*-*-*)
-          git config --global --unset-all "$k" 2>/dev/null || true
-          removed+=("$k") ;;
-        *) [ -z "$v" ] || kept+=("$k") ;;
-      esac
-    done
-  fi
-  if [ ${#removed[@]} -gt 0 ]; then
-    echo "Removed from ~/.gitconfig:"
-    printf '  %s\n' "${removed[@]}"
-  fi
-  if [ ${#kept[@]} -gt 0 ]; then
-    echo "Left alone (not set by beamsig, or changed since):"
-    printf '  %s\n' "${kept[@]}"
-  fi
-  [ -n "${BEAMSIG_UNINSTALLING:-}" ] ||
-    echo "Left $CFG in place; delete it by hand if you want it gone."
-  exit 0
-fi
 
 AUTOSIGN=true; SHOWSIG=false
 while [ $# -gt 0 ]; do

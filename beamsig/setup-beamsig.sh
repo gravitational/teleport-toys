@@ -57,14 +57,10 @@ for arg in "$@"; do
     case "$arg" in
         --no-autosign | --showsig) INSTALL_ARGS+=("$arg") ;;
         --uninstall)
-            if [[ -x "$DIR/bin/install-global.sh" ]]; then
-                BEAMSIG_UNINSTALLING=1 "$DIR/bin/install-global.sh" --uninstall
-            elif [[ -f $CFG/gitconfig-installed ]]; then
-                # Without the install tree there is nothing to restore the
-                # saved settings with, so keep the record rather than lose it.
-                echo "note: $DIR/bin/install-global.sh is missing; ~/.gitconfig left alone." >&2
-                echo "      Its previous values are recorded in $CFG/gitconfig-installed." >&2
-                remove_dir "$DIR" is_install
+            # ~/.gitconfig points into $DIR until it is restored, so keep $DIR until then.
+            if [[ -f $CFG/gitconfig-installed ]] &&
+                ! PYTHONPATH="$DIR" python3 -P -m beamsig.gitconfig restore "$CFG/gitconfig-installed"; then
+                echo "error: could not restore ~/.gitconfig, so $DIR and $CFG/gitconfig-installed are kept" >&2
                 exit 1
             fi
             remove_dir "$DIR" is_install && remove_dir "$CFG" is_config || exit 1
