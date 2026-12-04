@@ -488,6 +488,14 @@ def test_the_packed_size_has_no_padding(home):
     assert re.search(r"^Packed \d+ bytes\.$", p.stdout, re.M), p.stdout + p.stderr
 
 
+def test_main_stops_at_once_when_tsh_is_not_logged_in(home):
+    """tsh beams exec used to fail for about 30 seconds, and then the Beam was called unreachable."""
+    log = home / "tsh.log"
+    p = main_sh(home, f'#!/bin/sh\necho "$1 $2" >> {log}\n[ "$1" != status ]\n')
+    assert p.returncode == 1 and "tsh login --proxy=<cluster>" in p.stderr, p.stdout + p.stderr
+    assert log.read_text() == "status \n"         # nothing reached the Beam
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout

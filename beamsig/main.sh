@@ -58,6 +58,8 @@ done
 [[ -n $beam ]] || { usage >&2; exit 2; }
 
 command -v tsh >/dev/null || { echo 'Install tsh and log in to your Beams cluster first.' >&2; exit 1; }
+# Logged out or expired, tsh beams exec fails every try below, and the Beam looks unreachable.
+tsh status >/dev/null 2>&1 || { echo 'Log in to your Beams cluster first: tsh login --proxy=<cluster>' >&2; exit 1; }
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 remote_home=/home/beams
 
