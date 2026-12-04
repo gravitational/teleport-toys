@@ -20,6 +20,12 @@ const OTHER_SIG = fx("sig-forged.sig"); // claims example.beams.run, rogue CA
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log(`  ${c ? "ok  " : "FAIL"} ${n}${!c && d ? " — " + d : ""}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// chrome.storage.local over `store`. Like the real API: an object argument
+// returns ONLY the keys it names (with those values as defaults).
+const storageOf = (store) => ({
+  get: async (k) => (k === null ? { ...store } : typeof k === "string" ? { [k]: store[k] }
+    : Object.fromEntries(Object.entries(k).map(([key, d]) => [key, key in store ? store[key] : d]))),
+  set: async (o) => Object.assign(store, o), remove: async () => {} });
 
 const COMMITS = {
   good: { signature: GOOD, payload: MSG, verified: false, reason: "unknown_signature_type" },
@@ -63,12 +69,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
     if (!c) return { status: 404, ok: false, headers: { get: () => null }, json: async () => ({}) };
     return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({ sha, commit: { verification: c }, committer: { login: "x" }, html_url: "u" }) };
   };
-  w.chrome = { storage: { local: {
-    // Like the real API: an object argument returns ONLY the keys it names (with
-    // those values as defaults).
-    get: async (k) => (k === null ? { ...store } : typeof k === "string" ? { [k]: store[k] }
-      : Object.fromEntries(Object.entries(k).map(([key, d]) => [key, key in store ? store[key] : d]))),
-    set: async (o) => Object.assign(store, o), remove: async () => {} } } };
+  w.chrome = { storage: { local: storageOf(store) } };
   const asked = [];
   w.chrome.runtime = {
     lastError: null,
@@ -282,6 +283,37 @@ p.w.history.pushState({}, "", `/o/r`);
 p.d.body.insertAdjacentHTML("beforeend", "<p>x</p>");
 await sleep(1500);
 ok("late result for a page we left paints nothing", !p.d.getElementById("beamsig-panel"));
+
+console.log("\noptions page");
+{
+  const store = { discoverAllow: [] };
+  const dom = new JSDOM(readFileSync(join(ext, "src", "options.html"), "utf8"), { url: "https://ext.invalid/src/options.html", runScripts: "outside-only" });
+  const w = dom.window, d = w.document;
+  Object.defineProperty(w, "crypto", { value: globalThis.crypto });
+  w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+  w.chrome = { storage: { local: storageOf(store) } };
+  for (const s of [...d.querySelectorAll("script[src]")].map((e) => e.getAttribute("src"))) w.eval(readFileSync(join(ext, "src", s), "utf8"));
+  await sleep(50);
+  ok("discovery saved as off => the box is unchecked", d.getElementById("discoverAllow").checked === false);
+  d.getElementById("discoverAllow").checked = true;
+  d.getElementById("extraCAs").value = fx("teleport-user-ca.txt"); // what `beamsig trust` writes to trusted/<cluster>.ca
+  d.getElementById("save").click();
+  await sleep(50);
+  ok("checked and saved => null (the default list) is stored", store.discoverAllow === null, JSON.stringify(store.discoverAllow));
+  ok("...and a pasted trusted/<cluster>.ca file is saved as that cluster's CA", JSON.stringify(store.extraCAs) === JSON.stringify([{ cluster: "example.beams.run", line: FIXTURE_CA }]), JSON.stringify(store.extraCAs));
+}
+
+console.log("\nbackground worker");
+{
+  const w = new JSDOM("", { runScripts: "outside-only" }).window;
+  const fetched = [];
+  w.fetch = async (u) => { fetched.push(u); throw new Error("must not fetch"); };
+  let listener;
+  w.chrome = { runtime: { id: "me", onMessage: { addListener: (f) => (listener = f) } }, storage: { local: storageOf({}) } };
+  for (const s of manifest.background.scripts) w.eval(readFileSync(join(ext, s), "utf8"));
+  const res = await new Promise((r) => listener({ type: "beamsig:fetch-ca", cluster: "evil.com" }, { id: "me", tab: { url: "https://github.com/o/r" } }, r));
+  ok("a cluster outside the allowlist gets ok: false, and nothing is fetched", res.ok === false && fetched.length === 0, `${JSON.stringify(res)} ${fetched}`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
