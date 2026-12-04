@@ -170,7 +170,7 @@ def discover(cluster: str, timeout: float = 10.0,
     if os.path.exists(cached):
         # The caller did not load the cache (--ca). Use what is there; the
         # retry then passes or fails on its own.
-        with open(cached) as f:
+        with open(cached, errors="replace") as f:
             anchors = parse_anchors(f.read(), cached, c, discovered=True)
         if anchors and ca_fp and ca_fp not in {a.fingerprint for a in anchors}:
             raise _conflict(cluster, anchors[0])

@@ -309,8 +309,9 @@ def cmd_trust(a):
             old = {x.fingerprint for x in vmod.parse_anchors(f.read(), dest, cluster)}
         new = {x.fingerprint for x in anchors}
         if not new <= old:
-            print(f"beamsig trust: {dest} already pins other keys for {cluster}; "
-                  "refusing to replace them", file=sys.stderr)
+            why = (f"already pins other keys for {cluster}; refusing to replace them" if old
+                   else "holds no keys beamsig can read; refusing to replace it")
+            print(f"beamsig trust: {dest} {why}", file=sys.stderr)
             print(f"  pinned : {', '.join(sorted(old)) or '(no keys)'}", file=sys.stderr)
             print(f"  served : {', '.join(sorted(new))}", file=sys.stderr)
             print("If the cluster rotated its CA, confirm the new fingerprint "

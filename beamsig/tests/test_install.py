@@ -271,6 +271,7 @@ def test_installer_keeps_a_pin_with_no_keys_but_replaces_an_empty_one(install):
     pin = write_pin("not a key\n")
     p = install(check=False)
     assert p.returncode != 0 and "pinned : (no keys)" in p.stderr, p.stderr
+    assert "holds no keys beamsig can read" in p.stderr, p.stderr
     assert open(pin).read() == "not a key\n"
     write_pin("")
     install()

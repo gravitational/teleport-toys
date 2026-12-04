@@ -46,7 +46,7 @@ if os.path.exists(sys.argv[1]):
 ' "$1" | sort -u | paste -sd ' ' - || true
 }
 pin_cluster() { # pin_cluster <cluster>
-  local c="$1" pin="$STORE/$1.ca" old new q
+  local c="$1" pin="$STORE/$1.ca" old new q why
   curl -fsS "https://${c}/webapi/auth/export?type=user" -o "$pin.new" || {
     echo "   warning: could not fetch the user CA for $c" >&2
     rm -f "$pin.new"
@@ -59,7 +59,9 @@ pin_cluster() { # pin_cluster <cluster>
   if [ -s "$pin" ]; then
     rm -f "$pin.new"
     if [ -n "$(comm -13 <(tr ' ' '\n' <<<"$old") <(tr ' ' '\n' <<<"$new"))" ]; then
-      echo "   error: $pin already pins other keys for $c; refusing to replace them" >&2
+      if [ -n "$old" ]; then why="already pins other keys for $c; refusing to replace them"
+      else why="holds no keys beamsig can read; refusing to replace it"; fi
+      echo "   error: $pin $why" >&2
       echo "     pinned : ${old:-(no keys)}" >&2
       echo "     served : $new" >&2
       echo "   If the cluster rotated its CA, confirm the new fingerprint out of band," \

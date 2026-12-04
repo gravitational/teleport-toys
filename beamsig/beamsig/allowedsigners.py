@@ -43,7 +43,7 @@ def safe_to_write(path: str) -> bool:
     if not os.path.exists(path):
         return True
     try:
-        with open(path) as f:
+        with open(path, errors="replace") as f:
             content = f.read()
     except OSError:
         return False

@@ -175,13 +175,20 @@ def test_trust_refuses_to_replace_a_pin(capsys, tmp_path, monkeypatch, mint):
     assert (store() / f"{CLUSTER}.ca").read_bytes() == fixture("teleport-user-ca.txt")
 
 
+def test_a_pin_with_a_byte_that_is_not_utf8_still_loads(capsys):
+    """A hand-edited pin with a Latin-1 comment byte loads instead of crashing."""
+    (store() / f"{CLUSTER}.ca").write_bytes(b"# caf\xe9\n" + open(CA, "rb").read())
+    assert run(capsys, *verify_args(ca=None))[0] == 0
+    assert run(capsys, "trust", "--list")[0] == 0
+
+
 def test_trust_keeps_a_pin_it_cannot_read(capsys, monkeypatch):
     """A non-empty pin with no keys beamsig reads is the user's; never overwrite it."""
     pin = store() / f"{CLUSTER}.ca"
     pin.write_text("a line beamsig does not read\n")
     monkeypatch.setattr(discover, "fetch_ca", lambda *a, **k: fixture("teleport-user-ca.txt"))
     rc, _, err = run(capsys, "trust", CLUSTER)
-    assert rc == 1 and "(no keys)" in err
+    assert rc == 1 and "holds no keys beamsig can read" in err and "(no keys)" in err
     assert pin.read_text() == "a line beamsig does not read\n"
     pin.write_text("")
     assert run(capsys, "trust", CLUSTER)[0] == 0 and pin.read_bytes() == fixture("teleport-user-ca.txt")

@@ -322,7 +322,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
                 path = os.path.join(src, name)
                 if not os.path.isfile(path):
                     continue
-                with open(path) as f:
+                with open(path, errors="replace") as f:
                     anchors += parse_anchors(f.read(), path,
                                               _cluster_from_name(name))
         else:
@@ -330,7 +330,7 @@ def load_trust_anchors(sources, allow_empty: bool = False) -> list:
             label = ""
             if "=" in src and not os.path.exists(src):
                 label, _, src = src.partition("=")
-            with open(src) as f:
+            with open(src, errors="replace") as f:
                 anchors += parse_anchors(f.read(), src,
                                           label or _cluster_from_name(src))
     if not anchors and not allow_empty:
