@@ -89,8 +89,10 @@ echo 'SSH is ready.'
 
 if [[ $uninstall == true ]]; then
     echo 'Removing beamsig from the Beam...'
+    # A setup that stopped before unpacking left no ~/.beamsig/setup-beamsig.sh, so bring ours.
+    tsh beams scp "$script_dir/setup-beamsig.sh" "$beam:$remote_home/setup-beamsig.sh"
     # tsh beams exec re-splits its arguments, so only ever invoke a script by path.
-    tsh beams exec "$beam" -- bash "$remote_home/.beamsig/setup-beamsig.sh" --uninstall
+    tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" --uninstall
     tsh beams exec "$beam" -- rm -f "$remote_home/setup-beamsig.sh" "$remote_home/beamsig.tar.gz"
     printf '\nbeamsig is removed from %s.\n' "$beam"
     exit 0

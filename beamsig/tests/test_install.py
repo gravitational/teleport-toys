@@ -214,6 +214,45 @@ def test_uninstall_without_a_record_keeps_the_config_git_still_reads(home, insta
     assert (home / "lab").is_dir() and os.path.isdir(os.environ["BEAMSIG_CONFIG_DIR"])
 
 
+# tsh beams exec and scp, run here, with $HOME standing in for the Beam's /home/beams.
+FAKE_TSH = r"""#!/bin/bash
+set -- "${@//\/home\/beams/$HOME}"
+case $2 in
+    exec) shift 4; exec "$@" ;;
+    scp) cp "$3" "${4#*:}" ;;
+esac
+"""
+
+
+def main_sh(home, env, *a):
+    fake = home / "fake-tsh"
+    fake.mkdir(exist_ok=True)
+    (fake / "tsh").write_text(FAKE_TSH)
+    (fake / "tsh").chmod(0o755)
+    return subprocess.run(["bash", os.path.join(ROOT, "main.sh"), "beam", *a],
+                          env={**env, "PATH": f"{fake}:{env['PATH']}"},
+                          capture_output=True, text=True)
+
+
+def test_undo_works_when_setup_stopped_before_unpacking(home):
+    """Setup failed before ~/.beamsig existed, so uninstall had no script to run."""
+    env = {k: v for k, v in os.environ.items() if k != "BEAM_ID"}   # setup stops here
+    p = main_sh(home, env)
+    assert p.returncode == 1 and "Undo with:" in p.stderr
+    assert (home / "beamsig.tar.gz").exists() and not (home / ".beamsig").exists()
+    p = main_sh(home, env, "--uninstall")
+    assert p.returncode == 0, p.stderr
+    assert not (home / "setup-beamsig.sh").exists() and not (home / "beamsig.tar.gz").exists()
+
+
+def test_undo_from_main_sh_restores_the_gitconfig(home, install):
+    cfg("user.name", "Real Person")
+    install()
+    p = main_sh(home, install.env, "--uninstall")
+    assert p.returncode == 0, p.stderr
+    assert cfg("user.name") == "Real Person" and not (home / "lab").exists()
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout
