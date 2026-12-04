@@ -28,14 +28,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-: "${BEAM_ID:?BEAM_ID is not set; are you inside a beam?}"
-: "${TELEPORT_CLUSTER:?TELEPORT_CLUSTER is not set}"
-
-if [ ! -x "$LAB/venv/bin/python" ]; then
-  echo "run $LAB/bin/setup.sh first" >&2
-  exit 1
-fi
-
 mkdir -p "$CFG"
 chmod 700 "$CFG"
 # Uninstall deletes $CFG only if it holds this marker, so never mark a folder

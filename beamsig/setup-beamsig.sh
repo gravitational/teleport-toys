@@ -11,7 +11,7 @@
 # guaranteed to have credentials for one. Use ./main.sh <beam> from a machine
 # that has the checkout; it copies this script plus a tarball of the tree.
 #
-# Source is beamsig.tar.gz (or $BEAMSIG_TARBALL) sitting next to this script.
+# Source is beamsig.tar.gz sitting next to this script.
 #
 # Usage:
 #   setup-beamsig.sh                 install
@@ -20,7 +20,6 @@
 #
 # Environment:
 #   BEAMSIG_DIR      install location  (default $HOME/.beamsig)
-#   BEAMSIG_TARBALL  explicit tarball path
 #
 # Everything it writes lives in $BEAMSIG_DIR, ~/.config/beamsig and the beamsig
 # keys in ~/.gitconfig. Uninstall removes a ~/.gitconfig key only while it still
@@ -73,7 +72,6 @@ for arg in "$@"; do
     esac
 done
 
-: "${HOME:?HOME must be set}"
 : "${BEAM_ID:?BEAM_ID is not set; run this on a Beam}"
 : "${BEAM_ALIAS:?BEAM_ALIAS is not set; run this on a Beam}"
 : "${TELEPORT_CLUSTER:?TELEPORT_CLUSTER is not set; run this on a Beam}"
@@ -136,13 +134,9 @@ if ! python3 -I -c 'import ensurepip' >/dev/null 2>&1; then
         }
     fi
 fi
-python3 -I -c 'import ensurepip' >/dev/null 2>&1 || {
-    echo "error: python3 venv module still unavailable" >&2
-    exit 1
-}
 
 # --- source ---------------------------------------------------------------
-TARBALL="${BEAMSIG_TARBALL:-$HERE/beamsig.tar.gz}"
+TARBALL="$HERE/beamsig.tar.gz"
 test -f "$TARBALL" || {
     echo "error: no beamsig tarball at $TARBALL." >&2
     echo "       Run ./main.sh <beam> from a machine holding the checkout;" >&2
@@ -157,12 +151,6 @@ mkdir -p "$DIR"
 # Ours from here on, so the next run can replace a failed or wrong unpack.
 touch "$DIR/.beamsig-install"
 tar -xzf "$TARBALL" -C "$DIR"
-
-test -f "$DIR/bin/setup.sh" || {
-    echo "error: $DIR does not look like a beamsig tree (no bin/setup.sh)" >&2
-    exit 1
-}
-chmod +x "$DIR"/bin/* "$DIR"/setup-beamsig.sh 2>/dev/null || true
 echo
 
 # --- build + configure ----------------------------------------------------

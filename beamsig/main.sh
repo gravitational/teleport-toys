@@ -60,11 +60,6 @@ command -v tsh >/dev/null || { echo 'Install tsh and log in to your Beams cluste
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 remote_home=/home/beams
 
-test -f "$script_dir/setup-beamsig.sh" || {
-    echo 'setup-beamsig.sh is missing; run this from the beamsig checkout.' >&2
-    exit 1
-}
-
 if [[ $uninstall == false ]] && ! git -C "$script_dir" rev-parse --git-dir >/dev/null 2>&1; then
     echo 'This is not a git clone; clone the repository with git and run main.sh from the clone.' >&2
     exit 1
