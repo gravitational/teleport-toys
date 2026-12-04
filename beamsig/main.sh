@@ -58,6 +58,8 @@ done
 [[ -n $beam ]] || { usage >&2; exit 2; }
 
 command -v tsh >/dev/null || { echo 'Install tsh and log in to your Beams cluster first.' >&2; exit 1; }
+# Logged out or expired, tsh beams exec fails every try below, and the Beam looks unreachable.
+tsh status >/dev/null 2>&1 || { echo 'Log in to your Beams cluster first: tsh login --proxy=<cluster>' >&2; exit 1; }
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 remote_home=/home/beams
 
@@ -117,7 +119,7 @@ git -C "$script_dir" ls-files --cached --others --exclude-standard -z |
         if [[ -e $script_dir/$f || -L $script_dir/$f ]]; then printf '%s\0' "$f"; fi
     done |
     tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" --null -T - -czf "$tarball"
-printf 'Packed %s bytes.\n' "$(wc -c <"$tarball")"
+printf 'Packed %s bytes.\n' "$(wc -c <"$tarball" | tr -d ' ')"
 
 echo 'Copying the installer and the beamsig tree...'
 tsh beams scp "$script_dir/setup-beamsig.sh" "$beam:$remote_home/setup-beamsig.sh"
@@ -129,6 +131,7 @@ tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"
     [[ $? == 3 ]] || printf 'Setup failed. Undo with: %s %s --uninstall\n' "$0" "$beam" >&2
     exit 1
 }
+tsh beams exec "$beam" -- rm -f "$remote_home/setup-beamsig.sh" "$remote_home/beamsig.tar.gz" || true  # setup already succeeded
 
 printf '\nbeamsig is ready. Connect with: tsh beams ssh %s\n' "$beam"
 printf 'Then: %s, and git log will show the beam that signed.\n' "$commit"

@@ -181,6 +181,7 @@ def install(home, tsh_home):
     for d in ("beamsig", "bin"):
         (lab / d).symlink_to(os.path.join(ROOT, d))
     (lab / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+    (lab / "venv" / ".beamsig-ready").touch()
     shutil.copy(fixture_path("teleport-user-ca.txt"), home / "served")
     (stub / "curl").write_text(f'#!/bin/sh\n[ -n "$4" ] || exec cat {home / "served"}\n'
                                f'cp {home / "served"} "$4"\n')
@@ -464,6 +465,48 @@ def test_the_closing_hint_says_how_to_sign(home, args, hint):
     assert p.returncode == 0 and hint in p.stdout, p.stdout + p.stderr
 
 
+def main_sh(home, tsh):
+    """Run main.sh from a git clone, with tsh the given script and home/bin first on PATH.
+    The Beam's setup-beamsig.sh succeeds."""
+    clone = home / "clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    shutil.copy(os.path.join(ROOT, "main.sh"), clone)
+    (clone / "setup-beamsig.sh").write_text("exit 0\n")
+    (home / "bin").mkdir(exist_ok=True)
+    (home / "bin" / "tsh").write_text(tsh)
+    (home / "bin" / "tsh").chmod(0o755)
+    return subprocess.run(["bash", str(clone / "main.sh"), "beam"],
+                          env={**os.environ, "PATH": f"{home / 'bin'}:{os.environ['PATH']}"},
+                          capture_output=True, text=True)
+
+
+def test_the_packed_size_has_no_padding(home):
+    (home / "bin").mkdir()
+    (home / "bin" / "wc").write_text(f'#!/bin/sh\nprintf "%8s\\n" "$({shutil.which("wc")} "$@")"\n')  # as on macOS
+    (home / "bin" / "wc").chmod(0o755)
+    p = main_sh(home, "#!/bin/sh\n")
+    assert re.search(r"^Packed \d+ bytes\.$", p.stdout, re.M), p.stdout + p.stderr
+
+
+def test_main_stops_at_once_when_tsh_is_not_logged_in(home):
+    """tsh beams exec used to fail for about 30 seconds, and then the Beam was called unreachable."""
+    log = home / "tsh.log"
+    p = main_sh(home, f'#!/bin/sh\necho "$1 $2" >> {log}\n[ "$1" != status ]\n')
+    assert p.returncode == 1 and "tsh login --proxy=<cluster>" in p.stderr, p.stdout + p.stderr
+    assert log.read_text() == "status \n"         # nothing reached the Beam
+
+
+def test_a_finished_install_leaves_no_copies_in_the_beam(home):
+    p = main_sh(home, FAKE_TSH)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert not (home / "setup-beamsig.sh").exists() and not (home / "beamsig.tar.gz").exists()
+
+
+def test_a_failed_cleanup_still_reports_a_finished_install(home):
+    p = main_sh(home, '#!/bin/sh\n[ "$5" != rm ]\n')     # only tsh beams exec <beam> -- rm fails
+    assert p.returncode == 0 and "beamsig is ready" in p.stdout, p.stdout + p.stderr
+
+
 @pytest.mark.parametrize("files", [
     ["work/keep.txt"],
     ["bin/setup.sh", "beamsig/cli.py", "setup-beamsig.sh"],   # a plain checkout
@@ -501,3 +544,63 @@ def test_uninstall_refuses_home(home):
                             "BEAMSIG_CONFIG_DIR": str(home / "cfg")},
                        capture_output=True, text=True)
     assert p.returncode != 0 and os.path.isdir(home)
+
+
+def setup_sh(home, python3):
+    """Run bin/setup.sh in home, with python3 the given script."""
+    (home / "stub").mkdir(exist_ok=True)
+    (home / "stub" / "python3").write_text(python3)
+    (home / "stub" / "python3").chmod(0o755)
+    return subprocess.run(["bash", os.path.join(ROOT, "bin", "setup.sh")],
+                          env={**os.environ, "BEAMSIG_HOME": str(home),
+                               "PATH": f"{home / 'stub'}:{os.environ['PATH']}"},
+                          capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("version, too_old", [((3, 9, 6), True), ((3, 10, 0), False)])
+def test_setup_names_a_python3_that_is_too_old(tmp_path, version, too_old):
+    """macOS ships Python 3.9.6, which used to fail deep in pip, on grpcio."""
+    # This interpreter claiming another version, for setup's python3 -I -c <check>.
+    p = setup_sh(tmp_path, f'#!/bin/sh\nexec {sys.executable} -I -c '
+                           f'"import sys; sys.version_info = {version}; exec(sys.argv[1])" "$3"\n')
+    assert ("3.10 or later" in p.stderr) == too_old, p.stdout + p.stderr
+    if too_old:
+        assert p.returncode == 1 and not (tmp_path / "venv").exists()
+        assert "python3 is 3.9.6." in p.stderr, p.stderr
+
+
+def beamsig_help(lab):
+    return subprocess.run([os.path.join(ROOT, "bin", "beamsig"), "--help"],
+                          env={**os.environ, "BEAMSIG_HOME": str(lab)}, capture_output=True, text=True)
+
+
+def test_beamsig_does_not_run_from_a_venv_setup_did_not_finish(tmp_path):
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "beamsig").symlink_to(os.path.join(ROOT, "beamsig"))
+    # A venv a failed setup left: python runs, the packages are missing.
+    (tmp_path / "venv" / "bin" / "python").write_text(f'#!/bin/sh\nexec {sys.executable} -S "$@"\n')
+    (tmp_path / "venv" / "bin" / "python").chmod(0o755)
+    p = beamsig_help(tmp_path)
+    assert p.returncode == 1 and "Traceback" not in p.stderr and "bin/setup.sh" in p.stderr, p.stderr
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_rerun_of_setup_rebuilds_the_venv_a_failed_run_left(tmp_path, finished):
+    """The venv came from an older python3, or its python is gone since setup finished.
+    A rerun used to keep it and fail."""
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "venv" / "bin" / "python").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / "venv" / "bin" / "python").chmod(0o755)
+    if finished:
+        (tmp_path / "venv" / ".beamsig-ready").touch()
+    for f in ("beamsig", "proto", "requirements.txt"):
+        (tmp_path / f).symlink_to(os.path.join(ROOT, f))
+    # python3 -m venv makes a venv of this interpreter, whose pip installs nothing.
+    p = setup_sh(tmp_path, f'#!/bin/sh\n[ "$1 $2" = "-m venv" ] || exec {sys.executable} "$@"\n'
+                           f'echo "$@" >> {tmp_path / "venv.log"}\n'
+                           f'printf \'#!/bin/sh\\nexec {sys.executable} "$@"\\n\' > venv/bin/python\n'
+                           "printf '#!/bin/sh\\n' > venv/bin/pip\n"
+                           "chmod +x venv/bin/python venv/bin/pip\n")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (tmp_path / "venv.log").read_text() == "-m venv --clear venv\n"
+    assert beamsig_help(tmp_path).returncode == 0
