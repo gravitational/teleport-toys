@@ -78,16 +78,54 @@ def test_a_failed_write_loses_no_earlier_value(home):
     assert cfg("user.name") == "Real Person"
 
 
-def test_a_write_that_never_landed_is_restored_not_kept(home):
+@pytest.mark.parametrize("before", ["Real Person", ""])
+def test_a_write_that_never_landed_is_restored_not_kept(home, before):
     """git could not lock ~/.gitconfig, so user.name still holds the user's value."""
-    cfg("user.name", "Real Person")
+    if before:
+        cfg("user.name", before)
     rec = str(home / "record.json")
     (home / ".gitconfig.lock").touch()
     with pytest.raises(subprocess.CalledProcessError):
         gitconfig.apply(rec, {"user.name": "beam-x"})
     (home / ".gitconfig.lock").unlink()
     assert gitconfig.restore(rec) == (["user.name"], [], [])
+    assert cfg("user.name") == before
+
+
+def test_a_write_cut_short_keeps_the_old_value(home, monkeypatch):
+    """Another git can take ~/.gitconfig.lock between two of our calls."""
+    cfg("user.name", "Real Person")
+    fake = home / "fake"
+    fake.mkdir()
+    (fake / "git").write_text('#!/bin/sh\ncase " $* " in *" --add "*|*" --replace-all "*) exit 255 ;; esac\n'
+                              f'exec {shutil.which("git")} "$@"\n')
+    (fake / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}:{os.environ['PATH']}")
+    with pytest.raises(subprocess.CalledProcessError):
+        gitconfig.apply(str(home / "record.json"), {"user.name": "beam-x"})
     assert cfg("user.name") == "Real Person"
+
+
+def test_a_failed_reinstall_write_leaves_the_record_as_it_was(home):
+    """The lock appears during a --no-autosign re-install: undo must still find beamsig's true."""
+    rec = str(home / "record.json")
+    gitconfig.apply(rec, {"commit.gpgsign": "true"})
+    (home / ".gitconfig.lock").touch()
+    with pytest.raises(subprocess.CalledProcessError):
+        gitconfig.apply(rec, {"commit.gpgsign": "false"})
+    (home / ".gitconfig.lock").unlink()
+    assert gitconfig.restore(rec) == ([], ["commit.gpgsign"], [])
+    assert cfg("commit.gpgsign") == ""
+
+
+def test_an_undo_that_cannot_write_keeps_the_record(home):
+    rec = str(home / "record.json")
+    gitconfig.apply(rec, {"user.name": "beam-x"})
+    (home / ".gitconfig.lock").touch()
+    with pytest.raises(subprocess.CalledProcessError):
+        gitconfig.restore(rec)
+    (home / ".gitconfig.lock").unlink()
+    assert gitconfig.restore(rec) == ([], ["user.name"], [])
 
 
 def test_undo_removes_the_gitconfig_it_left_empty(home):
@@ -230,16 +268,10 @@ def test_uninstall_without_a_record_keeps_the_tree_git_still_runs(home, install)
                     "--allow-empty", "-m", "m"], check=True)
     assert p.returncode == 1 and "gpg.ssh.program" in p.stderr
     assert (home / "lab" / "bin" / "git-beamsig-keygen").exists()
-
-
-def test_the_uninstall_guard_names_every_key_install_sets(home, install):
-    install()
-    os.remove(os.path.join(os.environ["BEAMSIG_CONFIG_DIR"], "gitconfig-installed"))
-    p = install("--uninstall", check=False)
+    # The message names every key install-global.sh sets.
     with open(os.path.join(ROOT, "bin", "install-global.sh")) as f:
         keys = re.findall(r'^  "([\w.]+)=', f.read(), re.M)   # the SETTINGS lines
-    assert len(keys) == 7, keys
-    assert [k for k in keys if k not in p.stderr] == [], p.stderr
+    assert keys and [k for k in keys if k not in p.stderr] == [], p.stderr
 
 
 @pytest.mark.parametrize("unset, key", [

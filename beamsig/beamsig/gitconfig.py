@@ -27,8 +27,12 @@ def get_all(key: str) -> list:
 
 
 def _set_all(key: str, values: list):
-    _git("--unset-all", key, check=False)
-    for v in values:
+    # One git write unless there are several values, so a failure leaves the old value.
+    if values:
+        _git("--replace-all", key, values[0])
+    else:
+        _git("--unset-all", key)           # only called for a key that is set
+    for v in values[1:]:
         _git("--add", key, v)
 
 
@@ -52,16 +56,14 @@ def apply(path: str, settings: dict):
     record = load(path)
     for key, value in settings.items():
         current = get_all(key)
-        if key in record:
-            entry = record[key]           # keep the value from before beamsig
-        elif current == [value]:
-            continue                      # already the user's own setting
-        else:
-            entry = {"prev": current}
-        entry["ours"] = value
-        record[key] = entry
-        _save(path, record)               # before the write, so a failure loses nothing
+        if key not in record:
+            if current == [value]:
+                continue                  # already the user's own setting
+            record[key] = {"prev": current, "ours": value}
+            _save(path, record)           # before the write, so a failure loses nothing
         _set_all(key, [value])
+        record[key]["ours"] = value       # after it, so a failed re-install keeps the old one
+        _save(path, record)
 
 
 def restore(path: str):
@@ -70,12 +72,13 @@ def restore(path: str):
     restored, removed, kept = [], [], []
     for key, entry in sorted(record.items()):
         current, prev = get_all(key), entry.get("prev") or []
-        if current not in (prev, [entry["ours"]]):
+        if current == prev:               # beamsig's write never landed
+            restored.append(key)
+        elif current != [entry["ours"]]:
             kept.append(key)
-            continue
-        if current != prev:               # equal if the write failed: apply records first
+        else:
             _set_all(key, prev)
-        (restored if prev else removed).append(key)
+            (restored if prev else removed).append(key)
     gc = os.path.expanduser("~/.gitconfig")
     if os.path.isfile(gc) and os.path.getsize(gc) == 0:   # beamsig's keys were all it held
         os.remove(gc)
