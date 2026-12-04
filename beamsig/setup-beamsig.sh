@@ -61,9 +61,9 @@ for arg in "$@"; do
     esac
 done
 
-: "${BEAM_ID:?BEAM_ID is not set; run this on a Beam}"
-: "${BEAM_ALIAS:?BEAM_ALIAS is not set; run this on a Beam}"
-: "${TELEPORT_CLUSTER:?TELEPORT_CLUSTER is not set; run this on a Beam}"
+: "${BEAM_ID:?BEAM_ID is not set; run this on a beam}"
+: "${BEAM_ALIAS:?BEAM_ALIAS is not set; run this on a beam}"
+: "${TELEPORT_CLUSTER:?TELEPORT_CLUSTER is not set; run this on a beam}"
 
 # No git remote access is needed, and no tsh. curl reaches the cluster's public
 # CA export endpoint, which any Beam can do.
@@ -80,8 +80,8 @@ TSH_HOME="${TELEPORT_HOME:-$HOME/.tsh}"
 AGENT_DIR="${TELEPORT_LOGIN_AGENT_DIR:-/var/run/tbot/identity}"
 
 if [[ ! -r $TSH_HOME/current-profile ]]; then
-    echo "error: no Beam credentials: no tsh profile in $TSH_HOME." >&2
-    echo "       beamsig signs with the Beam's Teleport certificate; without" >&2
+    echo "error: no beam credentials: no tsh profile in $TSH_HOME." >&2
+    echo "       beamsig signs with the beam's Teleport certificate; without" >&2
     echo "       one there is nothing to sign with." >&2
     exit 1
 fi

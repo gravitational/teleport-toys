@@ -45,7 +45,7 @@ Setup installs packages from apt and PyPI, pins your cluster's CA, sets `~/.gitc
 
 ```text
 beamsig is ready. Connect with: tsh beams ssh <beam-name>
-Then: git commit, and git log will show the Beam that signed.
+Then: git commit, and git log will show the beam that signed.
 Remove it with: ./main.sh <beam-name> --uninstall
 ```
 

@@ -6,22 +6,22 @@ usage() {
     cat <<'EOF'
 Usage: ./main.sh <beam-name-or-uuid> [options]
 
-Setup makes every git repository on the Beam sign its commits with the Beam's
-own Teleport identity, and makes `git log` report which Beam signed. A
+Setup makes every git repository on the beam sign its commits with the beam's
+own Teleport identity, and makes `git log` report which beam signed. A
 signature embeds the whole Teleport certificate, so it can be verified later
-against the cluster's SSH user CA alone, after the Beam is gone.
+against the cluster's SSH user CA alone, after the beam is gone.
 
-The Beam is not assumed to have git credentials and clones nothing: this packs
+The beam is not assumed to have git credentials and clones nothing: this packs
 the checkout, copies it across with `tsh beams scp`, and runs the setup over
 `tsh beams exec`.
 
 Options:
   --no-autosign   Install, but do not sign commits by default.
-  --uninstall     Remove beamsig from the Beam.
+  --uninstall     Remove beamsig from the beam.
   -h, --help      Show this help and exit.
 
 Examples:
-  ./main.sh my-beam            # set up beamsig on an existing Beam
+  ./main.sh my-beam            # set up beamsig on an existing beam
   ./main.sh my-beam --uninstall
 EOF
 }
@@ -46,7 +46,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         *)
             if [[ -n $beam ]]; then
-                echo 'Expected at most one Beam name or UUID.' >&2
+                echo 'Expected at most one beam name or UUID.' >&2
                 usage >&2
                 exit 2
             fi
@@ -67,11 +67,11 @@ if [[ $uninstall == false ]] && ! git -C "$script_dir" rev-parse --git-dir >/dev
 fi
 
 if [[ ! $beam =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]]; then
-    echo 'Expected a Beam name or UUID.' >&2
+    echo 'Expected a beam name or UUID.' >&2
     exit 2
 fi
 
-[[ $uninstall == true ]] || printf 'Setting up Beam: %s\n' "$beam"
+[[ $uninstall == true ]] || printf 'Setting up beam: %s\n' "$beam"
 echo 'Waiting for SSH to become ready...'
 # New Beams can be listed before their SSH node has registered.
 for attempt in {1..15}; do
@@ -89,7 +89,7 @@ done
 echo 'SSH is ready.'
 
 if [[ $uninstall == true ]]; then
-    echo 'Removing beamsig from the Beam...'
+    echo 'Removing beamsig from the beam...'
     # A setup that stopped before unpacking left no ~/.beamsig/setup-beamsig.sh, so bring ours.
     tsh beams scp "$script_dir/setup-beamsig.sh" "$beam:$remote_home/setup-beamsig.sh"
     # tsh beams exec re-splits its arguments, so only ever invoke a script by path.
@@ -123,7 +123,7 @@ echo 'Copying the installer and the beamsig tree...'
 tsh beams scp "$script_dir/setup-beamsig.sh" "$beam:$remote_home/setup-beamsig.sh"
 tsh beams scp "$tarball" "$beam:$remote_home/beamsig.tar.gz"
 
-echo 'Running beamsig setup on the Beam...'
+echo 'Running beamsig setup on the beam...'
 tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"${setup_args[@]}"} || {
     # 3: setup refused to replace a pinned CA, which uninstalling would delete.
     [[ $? == 3 ]] || printf 'Setup failed. Undo with: %s %s --uninstall\n' "$0" "$beam" >&2
@@ -131,5 +131,5 @@ tsh beams exec "$beam" -- bash "$remote_home/setup-beamsig.sh" ${setup_args[@]+"
 }
 
 printf '\nbeamsig is ready. Connect with: tsh beams ssh %s\n' "$beam"
-printf 'Then: %s, and git log will show the Beam that signed.\n' "$commit"
+printf 'Then: %s, and git log will show the beam that signed.\n' "$commit"
 printf 'Remove it with: %s %s --uninstall\n' "$0" "$beam"
