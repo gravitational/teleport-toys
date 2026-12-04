@@ -315,33 +315,7 @@ def do_sign(argv):
         return 1
     with open(payload_file + ".sig", "wb") as f:
         f.write(armored)
-    _refresh_cert_cache()
     return 0
-
-
-def _refresh_cert_cache():
-    """Keep ~/.config/beamsig/beam-cert.pub current.
-
-    We ignore user.signingkey, but other tools (and anyone who disables this
-    shim) will read that file, and a certificate more than ~20 minutes old is
-    useless. Cheap to keep honest, so do it opportunistically.
-    """
-    from beamsig import discover
-    cfg = discover.config_dir()
-    dest = os.path.join(cfg, "beam-cert.pub")
-    if not os.path.isdir(cfg):
-        return
-    try:
-        from beamsig import identity as ident_mod
-        line = ident_mod.load().ssh_cert_line
-        if os.path.exists(dest) and open(dest, "rb").read().strip() == line.strip():
-            return
-        tmp = dest + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(line + b"\n")
-        os.replace(tmp, dest)
-    except Exception:
-        pass
 
 
 def do_check_novalidate(argv):
