@@ -6,7 +6,7 @@ An agent in a beam pushes to GitHub as the person who started the beam, so GitHu
 
 **Install the client tools and sign in**
 
-Beams is a [Teleport](https://goteleport.com) project and uses [official Teleport client tools](https://goteleport.com/download/client-tools/). Install the client tools, check the version, and sign in. Cluster: `example.beams.run`. Edit this example to use your cluster name. Add `--auth=passwordless` for a passkey, or `--user=you@example.com` for a password and MFA.
+Beams is a [Teleport](https://goteleport.com) project and uses [official Teleport client tools](https://goteleport.com/download/client-tools/). Install the client tools and sign in. Cluster: `example.beams.run`. Edit this example to use your cluster name. Add `--auth=passwordless` for a passkey, or `--user=you@example.com` for a password and MFA.
 
 **Local terminal**
 
@@ -29,7 +29,7 @@ A beam's Teleport certificate names the beam, and its private key never leaves T
 
 ## What a signature proves
 
-A verified signature says that a beam with this UUID, in this cluster, acting for this owner, signed these bytes with a certificate valid during this window. It records where the work came from and says nothing about its quality. A beam of another tenant verifies as well as one of yours, so identify a beam by its cluster and UUID together, since aliases can be reused. Read [Limitations](#limitations) before you rely on the owner or the time.
+A verified signature says that a beam with this UUID, in this cluster, acting for this owner, signed these bytes with a certificate valid during this window. It records where the work came from and says nothing about its quality. A beam of another cluster verifies as well as one of yours. Identify a beam by its cluster and UUID together, because aliases can be reused. Read [Limitations](#limitations) before you rely on the owner or the time.
 
 ## 1. Install beamsig on a beam
 
@@ -51,7 +51,11 @@ tsh beams ls
 Verifying end to end...
 Signed and verified as beam-<uuid>
 
-beamsig is ready.
+Read "Limitations" in /home/beams/.beamsig/README.md before relying on a signature.
+
+beamsig is ready. Connect with: tsh beams ssh <beam-name>
+Then: git commit, and git log will show the Beam that signed.
+Remove it with: ./main.sh <beam-name> --uninstall
 ```
 
 Two install options go after the beam name:
@@ -103,7 +107,7 @@ Verifying needs no beam. Set up the verifier once in your clone, then verify a c
 
 The first time you verify a commit from a `*.beams.run` cluster, beamsig fetches that cluster's CA over HTTPS, caches it, and reports it as discovered. `--offline` stops any fetch. For other clusters, see step 6.
 
-The exit code is the result: `0` verified, `2` not verified, `3` untrusted tenant (no CA for the cluster). Check the exit code, never the text. `git verify-commit` and `ssh-keygen -Y verify` both print `Good` before they fail.
+The exit code is the result: `0` verified, `2` not verified, `3` untrusted cluster (no CA for it, printed as `UNTRUSTED TENANT`). Scripts should check the exit code, never the text.
 
 ## 4. See beam signatures on GitHub
 
@@ -112,7 +116,7 @@ GitHub labels every beam-signed commit **Unverified**, because it can't check SS
 - **Chrome, Edge or Brave.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the `extension` folder.
 - **Firefox 129 or later.** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and choose `extension/manifest.json`. Firefox removes it when it restarts.
 
-Open a beam-signed commit on github.com. Below the **Unverified** badge, a panel appears, headed with the beam's cluster and **Signed by beam**. Commit lists get a `<cluster> › beam` badge on up to 10 rows per page view.
+Open a beam-signed commit on github.com. Below the **Unverified** badge, a panel appears, headed with the beam's cluster and **Signed by beam**. Commit lists get a `<cluster> › beam` badge on up to 10 rows per page view by default.
 
 The extension fetches the CA of any `*.beams.run` or `*.beams.sh` cluster and pins the first CA it gets for each. Its options page takes a read-only GitHub token, needed for private repositories and to go past GitHub's limit of 60 requests an hour. You can also change the discovery list there, or paste another cluster's CA.
 
@@ -138,7 +142,7 @@ Verify them on any machine where you ran `./bin/setup.sh`:
 
 Pass the claimed signing time as `--claimed-time`. Without it, nothing checks when the file was signed, and the result warns you. `--subject-dir` checks each file's SHA-256 against the bundle, which names files by base name only.
 
-## 6. Trust another tenant
+## 6. Trust another cluster
 
 beamsig fetches CAs by itself only for `*.beams.run` and `*.beams.sh` clusters. To verify a beam of any other Teleport cluster, or to verify offline, pin the cluster's CA first:
 
@@ -165,7 +169,7 @@ git log -1 --format='%G?|%GS'
 echo $?
 ```
 
-Expect `G|beam-<uuid>@example.beams.run`, then `result : VERIFIED`, the owner marked `NOT the signer`, `claimed time in window: yes`, and exit code `0`.
+Expect `G|beam-<uuid>@example.beams.run`, then `VERIFIED`, the owner marked `NOT the signer`, `claimed time in window: yes`, and exit code `0`.
 
 On your computer, check the verifier against the test signatures in the clone, with no beam and no network:
 
@@ -176,12 +180,12 @@ On your computer, check the verifier against the test signatures in the clone, w
     --ca fixtures/teleport-user-ca.txt --claimed-time 1791212000
 ```
 
-It prints `result : VERIFIED` and exits `0`.
+It prints `VERIFIED` and exits `0`.
 
 ## Troubleshooting
 
 - **`Install tsh and log in`** or **`Install jq`.** Install the missing tool. `jq` is needed only when `./main.sh` creates the beam.
-- **`This is not a git clone`.** `./main.sh` packs only what git tracks, so a ZIP download won't install. Clone the repository with `git clone` and run it from there.
+- **`This is not a git clone`.** `./main.sh` packs the files git tracks, plus untracked files that aren't ignored, so a ZIP download won't install. Clone the repository with `git clone` and run it from there.
 - **`Beam <beam-name> is not reachable`.** The beam's SSH didn't answer after 15 tries. Check that it's still running with `tsh beams ls`, then retry.
 - **`no Beam credentials` or `no hardware key agent socket`.** Setup found nothing to sign with. Install on a beam started with `tsh beams add`.
 - **`could not install the python3 venv package`.** Setup needs apt and PyPI. Check that the beam can reach both, then retry.
@@ -195,12 +199,12 @@ It prints `result : VERIFIED` and exits `0`.
 ## Limitations
 
 - **The owner isn't the signer.** Every signature names the person the beam acts for. They didn't sign it, and may not have reviewed the work.
-- **Anything in the beam can sign as the beam.** The key agent asks for no PIN, touch or client authentication. A signature vouches for a sandbox, never for a program, an author or anyone's intent.
+- **Anything in the beam can sign as the beam.** The key agent asks for no PIN, touch or client authentication.
 - **A signer can choose the validity window a verifier sees.** The beam's key never rotates. Only its certificate is reissued, so a signer can embed an older certificate for the same key. A claimed time can be backdated within the beam's lifetime, and forward-dated to the embedded certificate's expiry, about 12 hours on current Beams. For commits, the claimed time is the committer date, which the signer writes. A fix needs an RFC 3161 timestamp or a server-side audit anchor.
-- **Every signature carries the owner's email address,** permanently.
+- **Every signature carries the owner's email address, permanently.**
 - **No revocation.** A signature from a compromised beam keeps verifying.
-- **GitHub shows "Unverified"** for every beam-signed commit.
-- **beamsig signs in every repository in the beam,** including ones you push to GitHub.
+- **beamsig signs in every repository in the beam, including ones you push to GitHub.**
+- **The extension's robot proves nothing.** Anyone can draw any beam's robot, so only the verified panel counts.
 
 ## What's next?
 
