@@ -240,6 +240,7 @@ console.log("\ncurrent Beams: beam-id, delegation chain, bot Key ID");
     ["Cg4KDAkAAAAAAAAAAAoBYQ", '[{"kind":"user","name":"a"}]', "an 8-byte field before the user's name is skipped"],
     ["CgIKAA", '[{"kind":"unknown"}]', "an empty user is no user"],
     ["CgcKBQoBYQoF", "refused: truncated field", "a truncated field after the user's name is refused"],
+    ["gYCAgICAgIABAAoFCgMKAXgKCQoHCgVhbGljZQ", "refused: bad field key", "a field key over 32 bits is refused"],
   ]) {
     ok(name, chainOf(b64) === want, chainOf(b64));
   }

@@ -301,6 +301,10 @@ console.log("\noptions page");
   await sleep(50);
   ok("checked and saved => null (the default list) is stored", store.discoverAllow === null, JSON.stringify(store.discoverAllow));
   ok("...and a pasted trusted/<cluster>.ca file is saved as that cluster's CA", JSON.stringify(store.extraCAs) === JSON.stringify([{ cluster: "example.beams.run", line: FIXTURE_CA }]), JSON.stringify(store.extraCAs));
+  d.getElementById("discoverAllow").checked = false;
+  d.getElementById("save").click();
+  await sleep(50);
+  ok("unchecked and saved => [] (off) is stored", JSON.stringify(store.discoverAllow) === "[]", JSON.stringify(store.discoverAllow));
 }
 
 console.log("\nbackground worker");

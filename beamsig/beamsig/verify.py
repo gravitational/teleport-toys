@@ -133,6 +133,8 @@ def _pb_fields(buf: bytes) -> list:
     i = 0
     while i < len(buf):
         key, i = varint(i)
+        if key >> 32:  # keys are 32-bit; JS could not read a larger one exactly
+            raise ValueError("bad field key")
         num, wt = key >> 3, key & 7
         if wt == 0:
             v, i = varint(i)

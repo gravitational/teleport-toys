@@ -219,6 +219,7 @@ class TestCurrentBeams:
         (b"Cg4KDAkAAAAAAAAAAAoBYQ", [{"kind": "user", "name": "a"}]),  # after an 8-byte field
         (b"CgIKAA", [{"kind": "unknown"}]),                            # an empty user
         (b"CgcKBQoBYQoF", "truncated field"),                          # then a cut-off field
+        (b"gYCAgICAgIABAAoFCgMKAXgKCQoHCgVhbGljZQ", "bad field key"),  # a key over 32 bits
     ])
     def test_delegation_like_the_extension(self, value, chain):
         """extension/test/run-tests.mjs checks the same values."""

@@ -63,6 +63,8 @@
     };
     while (i < buf.length) {
       const key = varint();
+      // Keys are 32-bit; past 2^53 this float math would misread the wire type.
+      if (key > 0xffffffff) throw new Error("bad field key");
       const num = Math.floor(key / 8);
       const wt = key % 8;
       if (wt === 0) {
