@@ -17,32 +17,11 @@ _HOME = os.environ.get("BEAMSIG_HOME") or os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _HOME)
 
-# git invokes this with whatever python is on PATH, which is usually the system
-# one and has none of our dependencies. Re-exec under the project venv once.
-#
-# Verifying needs only `cryptography`; signing also needs grpc and the
-# generated stubs. So prefer the venv whenever something is missing, but carry
-# on without one if what is here is enough to verify.
-if not os.environ.get("_BEAMSIG_REEXEC"):
-    try:
-        import grpc  # noqa: F401
-        import cryptography  # noqa: F401
-    except ImportError:
-        _venv = os.path.join(_HOME, "venv", "bin", "python")
-        try:
-            import cryptography  # noqa: F401,F811
-            _can_verify = True
-        except ImportError:
-            _can_verify = False
-        if os.path.exists(_venv):
-            os.environ["_BEAMSIG_REEXEC"] = "1"
-            os.environ.setdefault("BEAMSIG_HOME", _HOME)
-            os.execv(_venv, [_venv, os.path.abspath(__file__)] + sys.argv[1:])
-        if not _can_verify:
-            sys.stderr.write(
-                "beamsig: missing dependencies and no venv at %s; run bin/setup.sh\n"
-                % _venv)
-            sys.exit(1)
+# git runs this under whatever python3 is on PATH; the venv has our dependencies.
+_venv = os.path.join(_HOME, "venv", "bin", "python")
+if os.path.exists(_venv) and not os.environ.get("_BEAMSIG_REEXEC"):
+    os.environ["_BEAMSIG_REEXEC"] = "1"
+    os.execv(_venv, [_venv, os.path.abspath(__file__)] + sys.argv[1:])
 
 REAL = shutil.which("ssh-keygen") or "/usr/bin/ssh-keygen"
 
