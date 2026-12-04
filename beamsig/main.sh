@@ -145,7 +145,7 @@ fi
 # Skip tracked files deleted in the working tree, which tar would abort on.
 git -C "$script_dir" ls-files --cached --others --exclude-standard -z |
     while IFS= read -r -d '' f; do
-        [[ -e $script_dir/$f || -L $script_dir/$f ]] && printf '%s\0' "$f"
+        if [[ -e $script_dir/$f || -L $script_dir/$f ]]; then printf '%s\0' "$f"; fi
     done |
     tar ${tar_flags[@]+"${tar_flags[@]}"} -C "$script_dir" --null -T - -czf "$tarball"
 printf 'Packed %s bytes.\n' "$(wc -c <"$tarball")"
