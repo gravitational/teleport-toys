@@ -180,7 +180,7 @@ def do_verify(argv):
     body.append(f"  roles         {', '.join(att.roles)}")
     body.append(f"  cert window   {vmod._iso(att.valid_after)} .. {vmod._iso(att.valid_before)}")
     ct = att.claimed_time
-    body.append(f"  commit time   {vmod._iso(ct) if ct else '(unknown)'}"
+    body.append(f"  signing time  {vmod._iso(ct) if ct else '(unknown)'}"
                 + ("  in window" if ct else ""))
     body.append(f"  teleport CA   {att.ca_fp}")
 
@@ -315,7 +315,9 @@ def _explain_unknown_tenant(sig, payload, argv):
             if e.beam_id:
                 print(f"  claims beam     {e.beam_id}  (not checked)")
             print(f"  issuing CA      {e.ca_fp}")
-            print(f"  {why}")
+            # beamsig is not on PATH in the beam, so name the one beside us.
+            beamsig = os.path.join(os.path.dirname(os.path.abspath(__file__)), "beamsig")
+            print(f"  {str(why).replace('`beamsig trust', f'`{beamsig} trust')}")
             return
         print(f"Fetched the user CA for {e.cluster_claimed} over HTTPS "
               f"({', '.join(a.fingerprint for a in new)}) and cached it.")

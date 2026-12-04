@@ -136,6 +136,15 @@ def test_git_log_catches_up_with_a_pin_allowed_signers_lacks(repo, tmp_path):
     assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "G"
 
 
+def test_untrusted_tenant_gives_the_path_to_beamsig(repo, tmp_path):
+    """beamsig is not on PATH in the beam, so a bare `beamsig trust` fails there."""
+    (tmp_path / "config" / "trusted" / f"{CLUSTER}.ca").unlink()
+    (tmp_path / "allowed_signers").unlink()
+    out = repo("log", "-1", "--show-signature", repo.commit_at(INSIDE)).stdout.decode()
+    assert "UNTRUSTED TENANT" in out, out
+    assert f"`{os.path.join(ROOT, 'bin', 'beamsig')} trust {CLUSTER}`" in out, out
+
+
 def test_unlabelled_ca_names_no_cluster(repo, tmp_path, mint):
     """With no label on the CA, the only cluster name is the certificate's claim."""
     trusted = tmp_path / "config" / "trusted"
