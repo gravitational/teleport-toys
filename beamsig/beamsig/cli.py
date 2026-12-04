@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 
@@ -76,6 +77,9 @@ def _verify_with_discovery(a, fn):
         except disc_mod.PinConflict as conflict:
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
+        except disc_mod.PinLeftOut as left_out:
+            print(f"BEAMSIG UNTRUSTED TENANT: {left_out}", file=sys.stderr)
+            return 3
         except disc_mod.DiscoveryRefused as refused:
             print(f"BEAMSIG UNTRUSTED TENANT: {e}", file=sys.stderr)
             print(f"  {refused}", file=sys.stderr)
@@ -298,24 +302,30 @@ def cmd_trust(a):
               file=sys.stderr)
         return 1
     dest = os.path.join(store, f"{cluster}.ca")
+    old = set()
     if os.path.isfile(dest):
         with open(dest) as f:
             old = {x.fingerprint for x in vmod.parse_anchors(f.read(), dest, cluster)}
         new = {x.fingerprint for x in anchors}
-        if old and old != new:
+        if old and not new <= old:
             print(f"beamsig trust: {dest} already pins other keys for {cluster}; "
                   "refusing to replace them", file=sys.stderr)
             print(f"  pinned : {', '.join(sorted(old))}", file=sys.stderr)
             print(f"  served : {', '.join(sorted(new))}", file=sys.stderr)
             print("If the cluster rotated its CA, confirm the new fingerprint "
-                  f"out of band, then remove {dest} and run this again.",
+                  "out of band, then add it next to the pinned one, which "
+                  "still verifies older signatures:", file=sys.stderr)
+            print(f"  curl -fsS 'https://{cluster}/webapi/auth/export?type=user' "
+                  f">> {shlex.quote(dest)}", file=sys.stderr)
+            print("Then run this again to see the fingerprint it pinned.",
                   file=sys.stderr)
             return 1
-    os.makedirs(store, mode=0o700, exist_ok=True)
-    tmp = dest + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, dest)
+    if not old:     # a pin that holds every served key stays as it is, older keys too
+        os.makedirs(store, mode=0o700, exist_ok=True)
+        tmp = dest + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, dest)
     print(f"pinned {cluster}:")
     for anchor in anchors:
         print(f"  {anchor.fingerprint}  -> {dest}")

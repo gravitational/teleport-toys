@@ -113,7 +113,7 @@ def test_a_ca_cached_for_another_cluster_is_a_false_claim_in_git_log(repo, tmp_p
         f.write("* " + evil.read_text())
     sha = repo.commit_at(INSIDE, ca="rogue CA")
     out = repo("log", "-1", "--show-signature", sha).stdout.decode()
-    assert "not signed by the pinned CA" in out and "beamsig trust" not in out, out
+    assert "not signed by the pinned CA" in out and "is not pinned" not in out, out
     assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "B"
 
 

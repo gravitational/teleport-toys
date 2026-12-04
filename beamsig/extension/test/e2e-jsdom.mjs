@@ -42,6 +42,8 @@ const OTHER_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHA
 const FIXTURE_CA = fx("teleport-user-ca.txt").trim();
 // The CA that signed sig-forged.sig (seeded_key("rogue CA") in make-fixtures.py).
 const ROGUE_CA = "cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM5jcU426mkKpI07+WYdU8e3cBLrWxZewGOrixnPAFwdmxfQIoIrHOtquHg+fFfmfCnvMGSyxEHmddBI70rQc0E= clustername=other.beams.run&type=user";
+// The same key standing in for example.beams.run's new CA after a rotation.
+const NEW_CA = ROGUE_CA.replace("other.beams.run", "example.beams.run");
 
 // The extension ships no CA. Each page adds the synthetic fixture CA as an
 // extraCAs entry, as if pasted in the options, or with `pinOther` an unrelated
@@ -188,9 +190,9 @@ ok("next view uses the stored pin, with discovery turned off", p.asked.length ==
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => FIXTURE_CA, store: { ...ALLOW, "pin:example.beams.run": { text: OTHER_CA.replace("other", "example"), fetchedAt: 1 } } });
 ok("an existing pin that does not verify is NEVER overwritten", p.asked.length === 0 && p.store["pin:example.beams.run"].fetchedAt === 1, `${p.asked}`);
-ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("forget the discovered CA"), T(p));
+ok("...and it is a failure that points at rotation, not 'not a beam signature'", T(p).includes("did NOT verify") && T(p).includes("rotated its CA") && T(p).includes("add the new CA to the CA box") && !T(p).includes("forget"), T(p));
 p = await page(GOODURL, HEADER, { exportFor: () => FIXTURE_CA, store: { extraCAs: [{ cluster: "example.beams.run", line: OTHER_CA.replace("other", "example") }] } });
-ok("an added CA that does not verify: replace it in the options box, not forget a discovered CA", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("replace the CA you added") && !T(p).includes("forget"), T(p));
+ok("an added CA that does not verify: add the new CA next to it, not replace it", p.asked.length === 0 && T(p).includes("did NOT verify") && T(p).includes("add the new CA to the CA box") && !T(p).includes("replace"), T(p));
 
 p = await page(GOODURL, HEADER, { pinOther: true, exportFor: () => null, store: { ...ALLOW } });
 ok("unreachable cluster => info panel, says the CA is not added and discovery failed", T(p).includes("Untrusted cluster: its CA is not added") && T(p).includes("discovery failed") && p.d.querySelector(".beamsig-info"), T(p));
@@ -258,6 +260,17 @@ console.log("\na forgery claiming our cluster, signed by another tenant's CA");
   }
 }
 
+console.log("\na rotated CA added next to the old one");
+for (const [name, store] of [
+  ["both in the CA box", { extraCAs: [{ cluster: "example.beams.run", line: FIXTURE_CA }, { cluster: "example.beams.run", line: NEW_CA }] }],
+  ["the old one discovered, the new one in the CA box", { "pin:example.beams.run": { text: FIXTURE_CA + "\n", fetchedAt: 1 }, extraCAs: [{ cluster: "example.beams.run", line: NEW_CA }] }],
+]) {
+  for (const [which, sha] of [["an older commit", SHAS.good], ["a newer commit", SHAS.forged]]) {
+    p = await page(`https://github.com/o/r/commit/${sha}`, HEADER, { exportFor: () => null, store: structuredClone(store) });
+    ok(`${name}: ${which} verifies, nothing fetched`, T(p).includes("Signed by beam") && p.asked.length === 0, T(p).slice(0, 120));
+  }
+}
+
 console.log("\nuser-added CAs from the options page");
 p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER, {
   pinOther: true, exportFor: () => null,
@@ -301,6 +314,10 @@ console.log("\noptions page");
   await sleep(50);
   ok("checked and saved => null (the default list) is stored", store.discoverAllow === null, JSON.stringify(store.discoverAllow));
   ok("...and a pasted trusted/<cluster>.ca file is saved as that cluster's CA", JSON.stringify(store.extraCAs) === JSON.stringify([{ cluster: "example.beams.run", line: FIXTURE_CA }]), JSON.stringify(store.extraCAs));
+  d.getElementById("extraCAs").value = `${FIXTURE_CA}\n${NEW_CA}\n`;
+  d.getElementById("save").click();
+  await sleep(50);
+  ok("...and a new CA pasted below the old one keeps both", JSON.stringify(store.extraCAs) === JSON.stringify([{ cluster: "example.beams.run", line: FIXTURE_CA }, { cluster: "example.beams.run", line: NEW_CA }]), JSON.stringify(store.extraCAs));
   d.getElementById("discoverAllow").checked = false;
   d.getElementById("save").click();
   await sleep(50);
