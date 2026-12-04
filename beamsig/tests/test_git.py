@@ -136,7 +136,7 @@ def test_git_log_catches_up_with_a_pin_allowed_signers_lacks(repo, tmp_path):
     assert repo("log", "-1", "--format=%G?", sha).stdout.decode().strip() == "G"
 
 
-@pytest.mark.parametrize("signers, says", [("gone", "UNTRUSTED TENANT"),
+@pytest.mark.parametrize("signers, says", [("gone", "UNTRUSTED CLUSTER"),
                                            ("kept", "BAD beam signature")])
 def test_the_trust_hint_gives_the_path_to_beamsig(repo, tmp_path, signers, says):
     """beamsig is not on PATH in the beam, so a bare `beamsig trust` fails there.

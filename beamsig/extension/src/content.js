@@ -109,7 +109,7 @@
   // Returns {state, att?, message?} where state is one of:
   //   "verified"  a beam signature that passed every check
   //   "notbeam"   a valid signature that simply is not a beam signature
-  //   "untrusted" signed by a CA we do not hold (verify.py: UNTRUSTED TENANT)
+  //   "untrusted" signed by a CA we do not hold (cli.py: UNTRUSTED CLUSTER)
   //   "failed"    beam-shaped but a check failed — this one matters
   //   "nosig" | "notsshsig" | "error"
   async function verifyCommit(owner, repo, sha, settings) {

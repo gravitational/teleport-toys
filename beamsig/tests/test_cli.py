@@ -54,7 +54,7 @@ def test_verify_untrusted_tenant(capsys):
     # No pins at all, and offline (conftest): discovery cannot run.
     rc, _, err = run(capsys, *verify_args(ca=None))
     assert rc == 3
-    assert "UNTRUSTED TENANT" in err and "offline" in err
+    assert "UNTRUSTED CLUSTER" in err and "offline" in err
 
 
 def test_default_trust_store_is_inside_the_config_dir(capsys, tmp_path):

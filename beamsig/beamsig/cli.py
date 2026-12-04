@@ -78,10 +78,10 @@ def _verify_with_discovery(a, fn):
             print(f"BEAMSIG VERIFY FAILED: {conflict}", file=sys.stderr)
             return 2
         except disc_mod.PinLeftOut as left_out:
-            print(f"BEAMSIG UNTRUSTED TENANT: {left_out}", file=sys.stderr)
+            print(f"BEAMSIG UNTRUSTED CLUSTER: {left_out}", file=sys.stderr)
             return 3
         except disc_mod.DiscoveryRefused as refused:
-            print(f"BEAMSIG UNTRUSTED TENANT: {e}", file=sys.stderr)
+            print(f"BEAMSIG UNTRUSTED CLUSTER: {e}", file=sys.stderr)
             print(f"  {refused}", file=sys.stderr)
             return 3
         print(f"NOTE: using the user CA for {e.cluster_claimed} discovered over "
@@ -392,7 +392,7 @@ def main(argv=None):
     add_verify_opts(s)
     s.set_defaults(fn=cmd_verify_attestation)
 
-    s = sub.add_parser("trust", help="pin another tenant's CA, or list pins")
+    s = sub.add_parser("trust", help="pin another cluster's CA, or list pins")
     s.add_argument("cluster", nargs="?",
                    help="cluster to fetch and pin, e.g. other.teleport.sh")
     s.add_argument("--list", action="store_true")
