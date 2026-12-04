@@ -128,7 +128,9 @@
     <div class="hint">
       Unauthenticated requests are limited to 60/hour per IP, which a few commit
       pages will exhaust. A token raises that to 5,000/hour and is also needed
-      for private repositories. Read-only / <code>public_repo</code> is enough.
+      for private repositories. Use a fine-grained token with read-only
+      <strong>Contents</strong> access, or a classic token with
+      <code>repo</code> scope for private repositories.
     </div>
     <input type="password" id="githubToken" autocomplete="off" spellcheck="false" />
     <div class="note">
