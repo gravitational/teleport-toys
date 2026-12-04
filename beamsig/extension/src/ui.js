@@ -31,17 +31,6 @@
     return e;
   }
 
-  // The robot is a recognition aid seeded by the beam's identity, (cluster,
-  // beam UUID): the same beam always looks the same, and another tenant's beam
-  // with the same UUID does not. It is decoration, not evidence, and is omitted
-  // rather than breaking the panel if the generator is unavailable.
-  function avatar(att, size, cls) {
-    if (!ns.avatar || !att.beamId) return document.createDocumentFragment();
-    const a = ns.avatar.avatarElement(`${att.cluster}/${att.beamId}`, size);
-    if (cls) a.classList.add(cls);
-    return a;
-  }
-
   function row(label, value, note, tier) {
     const r = el("div", "beamsig-row");
     r.appendChild(el("span", "beamsig-label", label));
@@ -67,7 +56,6 @@
     // commit came from; a checkmark reads as "trusted", which it is not: a
     // beam of any tenant verifies just as well as one of yours.
     const head = el("div", "beamsig-head");
-    head.appendChild(avatar(att, 40, "beamsig-avatar-lg"));
     const headText = el("div", "beamsig-head-text");
     headText.appendChild(el("div", "beamsig-head-title beamsig-cluster", att.cluster));
     headText.appendChild(
@@ -267,7 +255,6 @@
   function badge(att) {
     // Cluster first, and no tick: see panel().
     const b = el("span", "beamsig-badge beamsig-badge-ok");
-    b.appendChild(avatar(att, 14, "beamsig-avatar-sm"));
     b.appendChild(
       el("span", "beamsig-badge-text", `${att.cluster} › beam ${att.beamAlias || SHORT(att.beamId)}`)
     );

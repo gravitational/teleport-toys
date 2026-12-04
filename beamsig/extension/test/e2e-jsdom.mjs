@@ -312,16 +312,6 @@ console.log("\na commit mentioned in another row");
     [...lis2].map((l) => l.innerHTML).join(" | "));
 }
 
-console.log("\nrobot avatars");
-{
-  p = await page(`https://github.com/o/r/commit/${SHAS.good}`, HEADER);
-  const ours = p.d.querySelector(".beamsig-avatar")?.innerHTML;
-  // Another tenant's CA, added in the options, certifies a beam with our beam's UUID.
-  p = await page(`https://github.com/o/r/commit/${SHAS.forged}`, HEADER, { pinNone: true, store: { extraCAs: [{ cluster: "other.beams.run", line: ROGUE_CA }] } });
-  ok("another tenant's beam with our beam's UUID draws another robot",
-    p.d.querySelector(".beamsig-head-title")?.textContent === "other.beams.run" && T(p).includes("3c9e1f7a") && ours && p.d.querySelector(".beamsig-avatar")?.innerHTML !== ours, T(p).slice(0, 80));
-}
-
 console.log("\nstale result after navigation");
 p = await page(`https://github.com/o/r`, HEADER, { slow: ["good"] });
 p.w.history.pushState({}, "", `/o/r/commit/${SHAS.good}`);
