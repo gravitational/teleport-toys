@@ -9,7 +9,8 @@ import subprocess
 
 import pytest
 
-from beamsig import attest, cli, discover, verify
+from beamsig import attest, cli, discover, sshcert, verify
+from beamsig.wire import Writer
 from conftest import BEAM_ID, CA_FP, CLUSTER, INSIDE, fixture, fixture_path
 
 CA = fixture_path("teleport-user-ca.txt")
@@ -255,6 +256,18 @@ def test_a_pinned_signer_left_out_by_ca_is_untrusted_not_forged(capsys, tmp_path
     rc, _, err = run(capsys, *verify_args(ca=str(other)))
     assert rc == 3
     assert "--ca leaves that pin out" in err and "not signed by" not in err
+
+
+def test_a_certificate_naming_the_pinned_ca_but_signed_by_another_is_invalid(capsys, tmp_path, mint):
+    """The certificate names CLUSTER's pinned CA as its signer, but a rogue key signed it."""
+    shutil.copy(CA, store() / f"{CLUSTER}.ca")
+    key = mint.seeded_key("beam key")
+    body = sshcert.parse(mint.beam_certificate(mint.seeded_key("user CA"), key)).signed_bytes
+    cert = body + Writer().string(mint.ssh_sign(mint.seeded_key("rogue CA"), body)).bytes()
+    (tmp_path / "forged.sig").write_bytes(mint.sshsig_over(key, cert, fixture("msg.txt"), "git"))
+    rc, _, err = run(capsys, *verify_args(sig=str(tmp_path / "forged.sig"), ca=None))
+    assert rc == 2
+    assert "not signed by" in err
 
 
 @pytest.mark.parametrize("sig", ["sig-forged.sig", "sig-forged-upper.sig", "sig-forged-dot.sig"])

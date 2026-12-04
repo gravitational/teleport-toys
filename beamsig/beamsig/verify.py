@@ -396,6 +396,8 @@ def verify_sshsig(sig_bytes: bytes, payload: bytes, trust,
         # cluster".
         self_ok = False
         try:
+            # The CA the certificate names must have signed it, or ca_fp below is a forger's choice.
+            sshcrypto.verify(cert.signature_key, cert.signature, cert.signed_bytes)
             sdata0 = sshsig.signed_data(s.namespace, s.hash_algorithm, payload,
                                         s.reserved)
             sshcrypto.verify(cert.pubkey_blob, s.signature, sdata0)
