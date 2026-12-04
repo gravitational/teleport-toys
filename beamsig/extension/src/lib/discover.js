@@ -1,37 +1,8 @@
-// Lazy pinning of a Teleport user CA for an unseen tenant (hands-free for
-// *.beams.run and *.beams.sh). JS twin of beamsig/discover.py; read the
-// docstring there, which carries the full argument.
-//
-// The short version. When a certificate names a cluster we have no CA for, we
-// fetch `https://<cluster>/webapi/auth/export?type=user`. That is verified
-// HTTPS, so WebPKI authenticates the hostname -- "discovered" is not
-// "unauthenticated". And the cluster name is not a trust decision, it is part
-// of the identity being reported: an attacker who mints their own CA and a cert
-// claiming `evil.example.com` will have it fetched and validated, but the
-// resulting statement is *true* -- that signature really is from a beam of a
-// Teleport cluster at evil.example.com. It is not, and cannot become, a
-// statement about your cluster.
-//
-// (An earlier version of this comment called that "circular trust" and argued
-// discovery should be off by default. The Python docstring it referred to was
-// corrected; this is the corrected reasoning. Signing establishes provenance,
-// not trust and not safety.)
-//
-// The real hazard is a reader seeing a tick and ignoring *which* cluster, which
-// is a presentation problem. So discovery is:
-//
-//   * ON for `*.beams.run` and `*.beams.sh` by default so it is hands-free
-//     for Beams users, and switched off by emptying the allowlist in the
-//     options page;
-//   * restricted to that hostname allowlist (globs), never "any host" --
-//     which matters because discovery also writes to local state;
-//   * trust-on-first-use: the fetched CA is stored and pinned from then on, so a
-//     later change of CA is refused loudly rather than followed silently;
-//   * always reported as DISCOVERED, never as operator-pinned, so the panel can
-//     say which it was.
-//
-// It is a convenience for a team whose tenants are all its own. It is not a
-// substitute for pinning.
+// CA discovery for an unseen Beams tenant (*.beams.run and *.beams.sh): fetch
+// https://<cluster>/webapi/auth/export?type=user over verified HTTPS and pin
+// the first CA it returns. JS twin of beamsig/beamsig/discover.py, whose
+// docstring carries the full argument. A discovered CA vouches only for its own
+// cluster and is always reported as discovered, never as operator-pinned.
 (function (root) {
   "use strict";
 

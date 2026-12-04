@@ -65,8 +65,7 @@ async function page(url, html, { status, store = {}, slow = [], pinOther = false
   };
   w.chrome = { storage: { local: {
     // Like the real API: an object argument returns ONLY the keys it names (with
-    // those values as defaults). Returning the whole store here hid a bug where
-    // getSettings() silently dropped extraCAs.
+    // those values as defaults).
     get: async (k) => (k === null ? { ...store } : typeof k === "string" ? { [k]: store[k] }
       : Object.fromEntries(Object.entries(k).map(([key, d]) => [key, key in store ? store[key] : d]))),
     set: async (o) => Object.assign(store, o), remove: async () => {} } } };
@@ -202,8 +201,7 @@ ok("a matching user-added CA is preferred: no discovery", p.asked.length === 0 &
 console.log("\na forgery claiming a cluster whose CA we already hold");
 {
   // The real CA is pinned (as after a first discovery); a certificate from a
-  // rogue CA claims the same cluster. Before the fix this showed a grey
-  // "Not a beam signature" and no list badge.
+  // rogue CA claims the same cluster.
   const pin = { "pin:example.beams.run": { text: FIXTURE_CA, fetchedAt: 1 } };
   const forged = { signature: OTHER_SIG, payload: MSG, verified: false, reason: "unknown_signature_type" };
   COMMITS.forged = forged;

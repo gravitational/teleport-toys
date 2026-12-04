@@ -1,5 +1,4 @@
-// Rendering. The hard requirements here come from "Reading a beam signature"
-// in the top-level README:
+// Rendering. The hard requirements:
 //
 //   1. The signer is NOT the person. The owner is a human the beam acts for
 //      (the Key ID on earlier Beams, the delegation chain on current ones).

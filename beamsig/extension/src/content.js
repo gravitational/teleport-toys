@@ -35,7 +35,7 @@
           ns.discover.parseExport(v.text, k.slice(ns.discover.PIN_PREFIX.length))
         );
     } catch (e) {
-      return []; // no storage (e.g. console bundle): nothing was ever pinned
+      return []; // no storage: nothing was ever pinned
     }
   }
 
@@ -70,7 +70,7 @@
           resolve(res.text);
         });
       } catch (e) {
-        reject(e); // e.g. no extension context (console bundle)
+        reject(e); // e.g. no extension context
       }
     });
   }
@@ -284,8 +284,6 @@
       node.classList.add("beamsig-floating");
       document.body.appendChild(node);
     }
-    // Recorded so a check on a live page can read the anchor exactly rather
-    // than inferring it from the panel's siblings.
     document.documentElement.setAttribute(
       "data-beamsig-anchor",
       anchor ? `${anchor.how} (${anchor.mode})` : "floating"

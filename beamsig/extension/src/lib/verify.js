@@ -148,8 +148,8 @@
     for (const entry of pinned) {
       let cert;
       try {
-        // parseLine pulls the AAAA... token; for a CA line that token is a bare
-        // public key blob, not a certificate, so parse it as a key blob.
+        // For a CA line the AAAA... token is a bare public key blob, not a
+        // certificate, so parse it as a key blob.
         const tok = entry.line.trim().split(/\s+/).find((t) => t.startsWith("AAAA"));
         if (!tok) throw new Error("no base64 blob in pinned CA line");
         cert = ns.wire.b64decode(tok);
