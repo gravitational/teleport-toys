@@ -128,4 +128,4 @@ The extension's options page has these settings, which apply after you click **S
 ## What's next?
 
 - Push a beam's commits to GitHub through Teleport, with no token in the beam: [GitHub](https://www.beams.run/docs/connectivity/github/).
-- Sign a file in the beam with `~/.beamsig/bin/beamsig sign`, or several files in one attestation with `~/.beamsig/bin/beamsig attest`. Check them on any machine with `./bin/beamsig verify` and `./bin/beamsig verify-attestation --subject-dir <folder>`, where `<folder>` holds the attested files. `./bin/beamsig --help` lists every command, and `./bin/beamsig <command> --help` its flags.
+- Sign a file in the beam with `~/.beamsig/bin/beamsig sign`, or several files in one attestation with `~/.beamsig/bin/beamsig attest`. Check them on any machine with `./bin/beamsig verify` and `./bin/beamsig verify-attestation <attestation> --subject-dir <folder>`, where `<folder>` holds the attested files. `./bin/beamsig --help` lists every command, and `./bin/beamsig <command> --help` its flags.
