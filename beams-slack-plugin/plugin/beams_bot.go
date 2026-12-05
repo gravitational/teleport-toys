@@ -252,14 +252,16 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		case err != nil:
 			return AskResult{}, trace.Wrap(err, "getting a chat answer from %s", agentDisplayName(agent))
 		default:
-			// Messages for other people go out right away, before any beam work.
-			var tellNotes []string
-			for _, action := range actions {
-				if note := s.tell(ctx, channel, threadTS, action, told); note != "" {
-					tellNotes = append(tellNotes, note)
-				}
-			}
+			// A request the model hands to a beam keeps its tell lines out of
+			// this turn: the coding agent sees the same request and sends them
+			// once the user approves its plan.
 			if !handoff {
+				var tellNotes []string
+				for _, action := range actions {
+					if note := s.tell(ctx, channel, threadTS, action, told); note != "" {
+						tellNotes = append(tellNotes, note)
+					}
+				}
 				if err := writeThreadState(threadPath, threadState{agent: agent}); err != nil {
 					return AskResult{}, trace.Wrap(err)
 				}
@@ -276,9 +278,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 				return AskResult{Reply: truncateSlackOutput(strings.Join(parts, "\n\n"))}, nil
 			}
 			chatHistory = history
-			for _, note := range tellNotes {
-				reportProgress(ctx, note)
-			}
 		}
 	}
 
@@ -326,9 +325,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 			return AskResult{}, trace.Wrap(err)
 		}
 		request = text + "\n\n" + attachmentPrompt(paths)
-	}
-	if sent := alreadyTold(told); sent != "" {
-		request += "\n\n" + sent
 	}
 
 	// Claude plans first and acts once the user approves the plan, which only

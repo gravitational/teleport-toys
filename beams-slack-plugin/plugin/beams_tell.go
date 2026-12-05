@@ -148,16 +148,3 @@ func (s beamsSession) tell(ctx context.Context, channel, threadTS, action string
 	}
 	return ""
 }
-
-// alreadyTold tells a coding agent which messages were sent before it ran.
-func alreadyTold(told map[string]string) string {
-	if len(told) == 0 {
-		return ""
-	}
-	lines := make([]string, 0, len(told))
-	for _, line := range told {
-		lines = append(lines, "- "+line)
-	}
-	slices.Sort(lines)
-	return "The Slack bot already sent these messages for the user, so don't send them again:\n" + strings.Join(lines, "\n") + "\n"
-}

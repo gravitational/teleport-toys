@@ -136,26 +136,26 @@ func TestBotTellNeedsOnePerson(t *testing.T) {
 	require.Empty(t, slack.posts)
 }
 
-func TestBotTellsBeforeBeamWork(t *testing.T) {
+func TestBotWaitsToTellWhenHandingOff(t *testing.T) {
 	runner, slack, logPath := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The production website is down. We're on it.\nHANDOFF")
 	_, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.010000", "tell Priya the website is down and write a script to test it")
 	require.NoError(t, err)
-	require.Len(t, slack.posts, 1)
+	require.Empty(t, slack.posts, "nobody is messaged before the plan is approved")
 
-	// The coding agent knows the message already went out.
+	// The coding agent gets the whole request, so it can send the message after approval.
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
-	require.Contains(t, string(calls), "already sent these messages")
-	require.Contains(t, string(calls), "Priya Raman: The production website is down.")
+	require.Contains(t, string(calls), "'--permission-mode' 'plan'")
+	require.Contains(t, string(calls), "Request: tell Priya the website is down and write a script to test it")
 
-	// A repeat from the agent is not sent twice.
+	// The same person is not messaged twice in one request.
 	s, err := runner.newSession(t.Context(), "T1", "UALICE")
 	require.NoError(t, err)
 	told := map[string]string{}
 	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell Priya :: once", told))
 	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell priya.r :: twice", told))
-	require.Len(t, slack.posts, 2)
-	require.True(t, strings.HasSuffix(slack.posts[1], "once"))
+	require.Len(t, slack.posts, 1)
+	require.True(t, strings.HasSuffix(slack.posts[0], "once"))
 }
 
 func TestBotHandsOffAfterASentence(t *testing.T) {
@@ -163,7 +163,7 @@ func TestBotHandsOffAfterASentence(t *testing.T) {
 	out, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.011000", "tell Priya the website is down and set up a monitor")
 	require.NoError(t, err)
 	require.NotContains(t, out, "HANDOFF")
-	require.Len(t, slack.posts, 1)
+	require.Empty(t, slack.posts)
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), "beams exec mine 'claude'")
