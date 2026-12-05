@@ -138,7 +138,7 @@ func isBeamsIntroQuestion(text string) bool {
 
 // beamsIntro summarizes https://www.beams.run/docs/ in terms of what this
 // Slack integration can do.
-const beamsIntro = `I can get things done for you using Teleport, I work via short-lived computers in the cloud called Beams where AI agents can work safely and securely. Each beam belongs to you, everything done in it is recorded under your name, and it cleans itself up after a day.
+const beamsIntro = `I can get things done for you using Teleport, I work via short-lived computers in the cloud called Beams where AI agents can work safely and securely. Each beam belongs to you, everything done in it is recorded under your name, and it cleans itself up after 11 hours.
 
 Here's what you can do, right here in Slack:
 • *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
@@ -147,7 +147,7 @@ Here's what you can do, right here in Slack:
 • *Manage your beams*: "how many beams do I have?", "create a new beam", or "delete this beam".
 
 Comfortable with commands? ` + "`/beams help`" + ` lists everything, including running Claude Code or Codex yourself.
-Learn more: https://goteleport.com/docs/beams/`
+Learn more: https://www.beams.run/docs/`
 
 // isInstantRequest reports whether the bot answers a request immediately,
 // without Teleport or a Claude run.

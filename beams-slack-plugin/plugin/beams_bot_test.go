@@ -317,7 +317,7 @@ func TestBotBeamsIntro(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, beamsIntro, out)
 	require.Contains(t, out, "/beams help")
-	require.Contains(t, out, "https://goteleport.com/docs/beams/")
+	require.Contains(t, out, "https://www.beams.run/docs/")
 
 	bot := &fakeBeamsBot{}
 	app := &BeamsApp{bot: bot, runner: runner, seen: newRecentSet(10), threads: newThreadQueue()}

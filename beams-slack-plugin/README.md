@@ -3,7 +3,7 @@
 <img src="assets/icon.png" alt="Teleport Beams Bot" width="128" align="right">
 
 Teleport Beams Bot is an operations agent for Slack, built on
-[Teleport Beams](https://goteleport.com/docs/beams/). Describe a problem or a
+[Teleport Beams](https://www.beams.run/docs/). Describe a problem or a
 task in Slack. The bot does the work in a beam (a short-lived cloud runtime
 with Claude Code and Codex preinstalled), reaches your infrastructure through
 Teleport, keeps the right people informed, and asks for your approval before
