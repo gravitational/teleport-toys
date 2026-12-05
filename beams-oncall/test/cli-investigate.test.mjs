@@ -52,10 +52,10 @@ else process.exit(94);
 `, { mode: 0o755 });
     if (scenario === "spoofed-log") {
       const config = join(dir, ".oncallrc"), preload = join(dir, "terminal.mjs");
-      saveConfig("teleport.example.com:443", { model: "anthropic/test-model", kube_cluster: "selected-cluster" }, config);
+      saveConfig("teleport.example.com:443", { model: "anthropic/test-model", kube_cluster: "selected-cluster", beam_roles: ["tenant-read"], beam_phase: "tenant-tools" }, config);
       writeFileSync(preload, "for(const s of [process.stdin,process.stdout,process.stderr]) Object.defineProperty(s,'isTTY',{value:true}); Object.defineProperty(process.stdout,'columns',{value:150}); Object.defineProperty(process.stdout,'rows',{value:35});");
       const child = spawn(process.execPath, ["--import", preload, "--import", "tsx", "cli/oncall.ts", "--alerts-file", alert], {
-        env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project, ONCALLRC: config, CR_PROXY: "teleport.example.com:443", CR_MODEL: "anthropic/test-model", CR_KUBE_CLUSTER: "selected-cluster" },
+        env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project, ONCALLRC: config, CR_PROXY: "teleport.example.com:443", CR_MODEL: "anthropic/test-model", CR_KUBE_CLUSTER: "selected-cluster", CR_BEAM_ROLES: "tenant-read", CR_BEAM_PHASE: "tenant-tools" },
         stdio: ["pipe", "pipe", "pipe"],
       });
       let output = "", errors = "";
@@ -88,7 +88,7 @@ else process.exit(94);
     }
     const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "investigate", alert, ...(scenario === "cleanup" ? ["--cleanup"] : [])], {
       env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project,
-        ONCALLRC: "/nonexistent-oncall-config", CR_PROXY: "teleport.example.com:443", CR_KUBE_CLUSTER: "selected-cluster", CR_MODEL: "anthropic/test-model" },
+        ONCALLRC: "/nonexistent-oncall-config", CR_PROXY: "teleport.example.com:443", CR_KUBE_CLUSTER: "selected-cluster", CR_MODEL: "anthropic/test-model", CR_BEAM_ROLES: "tenant-read", CR_BEAM_PHASE: "tenant-tools" },
       echo: false, timeoutMs: 15_000,
     });
     const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse);
@@ -108,7 +108,7 @@ else process.exit(94);
       if (scenario === "agent-failure") assert.match(result.stderr, /retained for inspection/);
       else {
         assert.match(result.stderr, /could not prepare read access to Kubernetes cluster selected-cluster/);
-        assert.match(result.stderr, /current standing roles.*cached login/s);
+        assert.match(result.stderr, /only the roles in beam_roles \(tenant-read\).*cached login/s);
         assert.match(result.stderr, /Kubernetes access denied/);
       }
     }

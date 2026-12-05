@@ -20,32 +20,30 @@ function fixture(t) {
 
 test("wizard saves only chosen settings, with private permissions and no tenant defaults", async (t) => {
   const f = fixture(t);
-  const answers = ["Teleport.Example.com", "tenant-write", "tenant-read,tenant-beams", "", "", "", ""];
+  const answers = ["Teleport.Example.com", "tenant-write", "tenant-read,tenant-beams", "", "", "tenant-tools", ""];
   const settings = await setup({}, [], { path: f.path, emit: () => {}, ask: async () => answers.shift() });
   assert.equal(answers.length, 0);
   assert.equal(settings.proxy, "teleport.example.com:443");
-  const doc = loadConfig(f.path);
-  assert.deepEqual(doc.proxies[settings.proxy], { approval_role: "tenant-write", beam_roles: ["tenant-read", "tenant-beams"] });
+  assert.deepEqual(loadConfig(f.path), { proxy: settings.proxy, approval_role: "tenant-write", beam_roles: ["tenant-read", "tenant-beams"], beam_phase: "tenant-tools" });
+  assert.deepEqual(parse(readFileSync(f.path, "utf8")), loadConfig(f.path), "the saved file is flat");
   assert.equal(statSync(f.path).mode & 0o777, 0o600);
-  assert.equal(doc.active_proxy, settings.proxy);
-  assert.equal(Object.keys(doc.proxies).length, 1);
   assert.deepEqual(readdirSync(f.dir), [".oncallrc"]);
 });
 
-test("wizard reprompts invalid values, allows optional fields to be cleared, and requires values only when needed", async (t) => {
+test("wizard reprompts invalid values, clears optional fields, and always requires beam roles and the phase", async (t) => {
   const f = fixture(t);
-  const answers = ["", "", "tenant-write", "-", "-", "invalid-model", "anthropic/tenant-model", "-", "invalid-service", "observability/alerts:9093"];
+  const answers = ["", "", "tenant-write", "-", "new-read", "-", "invalid-model", "anthropic/tenant-model", "-", "", "invalid-service", "observability/alerts:9093"];
   const messages = [];
   const settings = await setup({ proxy: "teleport.example.com:443", beam_roles: ["old-read"], kube_cluster: "old-cluster", beam_phase: "old-phase" }, ["approval_role", "model"], {
     path: f.path, emit: (message) => messages.push(message), ask: async () => answers.shift(),
   });
   assert.equal(answers.length, 0);
-  assert.equal(settings.beam_roles, undefined);
+  assert.deepEqual(settings.beam_roles, ["new-read"]);
   assert.equal(settings.kube_cluster, undefined);
-  assert.equal(settings.beam_phase, undefined);
+  assert.equal(settings.beam_phase, "old-phase");
   assert.equal(settings.model, "anthropic/tenant-model");
   assert.equal(settings.alertmanager_service, "observability/alerts:9093");
-  assert.ok(messages.some((message) => message.includes("required")));
+  assert.deepEqual(messages.filter((message) => message.endsWith("is required")), ["approval_role is required", "beam_roles is required", "beam_phase is required"]);
 });
 
 for (const mode of ["full", "missing", "first"]) test(`cancelled ${mode} setup leaves an existing file unchanged`, async (t) => {
@@ -172,7 +170,7 @@ test("investigation setup reuses the connected proxy and asks only for the missi
   assert.equal(prompts.length, 1);
   assert.match(prompts[0], /^Investigation model/);
   assert.deepEqual(settings, { ...profile, proxy, model: "anthropic/tenant-model" });
-  assert.deepEqual(loadConfig(f.path).proxies[proxy], { ...profile, model: "anthropic/tenant-model" });
+  assert.deepEqual(loadConfig(f.path), { ...profile, proxy, model: "anthropic/tenant-model" });
 });
 
 test("missing-setting setup picks up settings saved after startup without prompting or rewriting", async (t) => {
@@ -213,14 +211,14 @@ test("proxy selection and state isolation cannot reuse another tenant's settings
   assert.throws(() => resolveSettings(doc, { CR_PROXY: "second.example.com" }), /Saved settings belong/);
   assert.notEqual(profileStateDir("first.example.com", f.dir), profileStateDir("second.example.com", f.dir));
   assert.equal(profileStateDir("https://FIRST.example.com:443/", f.dir), profileStateDir("first.example.com", f.dir));
-  const answers = ["second.example.com", "", "", "", "", "", ""];
-  await setup({ ...doc.proxies[doc.active_proxy], proxy: doc.active_proxy }, [], { path: f.path, emit: () => {}, ask: async () => answers.shift() });
-  assert.deepEqual(loadConfig(f.path).proxies, { "second.example.com:443": {} });
-  assert.throws(() => parseConfig({ version: 1, active_proxy: "first.example.com", proxies: { "first.example.com": {}, "second.example.com": {} } }), /only one proxy/);
+  const answers = ["second.example.com", "", "second-read", "", "", "second-tools", ""];
+  await setup(doc, [], { path: f.path, emit: () => {}, ask: async () => answers.shift() });
+  assert.deepEqual(loadConfig(f.path), { proxy: "second.example.com:443", beam_roles: ["second-read"], beam_phase: "second-tools" });
+  assert.throws(() => parseConfig({ kube_cluster: "unscoped" }), /proxy/, "saved settings must name their proxy");
 });
 
 test("environment overrides are validated and optional fields can be cleared", () => {
-  const doc = parseConfig({ version: 1, active_proxy: "teleport.example.com", proxies: { "teleport.example.com": { approval_role: "saved-write", beam_roles: ["saved-read"], beam_phase: "saved-phase" } } });
+  const doc = parseConfig({ proxy: "teleport.example.com", approval_role: "saved-write", beam_roles: ["saved-read"], beam_phase: "saved-phase" });
   const settings = resolveSettings(doc, { CR_APPROVAL_ROLE: "env-write", CR_BEAM_ROLES: "", CR_BEAM_PHASE: "" });
   assert.equal(settings.approval_role, "env-write");
   const env = { CR_BEAM_ROLES: "stale-role", CR_BEAM_PHASE: "stale-phase" };
@@ -231,55 +229,36 @@ test("environment overrides are validated and optional fields can be cleared", (
   assert.throws(() => resolveSettings(doc, { CR_APPROVAL_ROLE: "same", CR_BEAM_ROLES: "same" }), /standing beam role/);
 });
 
-test("development enrollment settings stay out of runtime profiles without breaking saved configurations", (t) => {
-  const f = fixture(t);
-  const proxy = "teleport.example.com:443";
-  const profile = { kube_cluster: "registered", kube_labels: { team: "local-testing" } };
-  const contents = JSON.stringify({ version: 1, active_proxy: proxy, proxies: { [proxy]: profile } });
-  writeFileSync(f.path, contents);
-  for (const doc of [loadConfig(f.path), parseConfig({ proxy, ...profile })]) {
-    assert.deepEqual(doc.proxies[proxy], { kube_cluster: "registered" });
-    // A development script variable must not be parsed or affect normal startup.
-    assert.deepEqual(resolveSettings(doc, { CR_KUBE_LABELS: "not-app-configuration" }), { proxy, kube_cluster: "registered" });
-  }
-  assert.equal(readFileSync(f.path, "utf8"), contents);
-});
-
-test("configuration migrates flat files and fails clearly on malformed or unknown settings", async (t) => {
+test("configuration fails clearly on malformed or unknown settings", async (t) => {
   const f = fixture(t);
   assert.deepEqual(resolveSettings(parseConfig({ proxy: "teleport.example.com", kube_cluster: "registered" }), {}), { proxy: "teleport.example.com:443", kube_cluster: "registered" });
   assert.throws(() => normalizeProxy("https://example.com/path"), /HTTPS host/);
   assert.throws(() => normalizeProxy("https://user:password@example.com"), /HTTPS host/);
   writeFileSync(f.path, "version: 1\nproxies: []\n");
   assert.throws(() => loadConfig(f.path), /Invalid configuration/);
-  assert.throws(() => parseConfig({ version: 1, proxies: { "example.com": { approval_roles: ["typo"] } }, active_proxy: "example.com" }), /Unrecognized key/);
+  assert.throws(() => parseConfig({ proxy: "example.com", approval_roles: ["typo"] }), /Unrecognized key/);
+  assert.throws(() => parseConfig({ proxy: "example.com", thinking: "high" }), /Unrecognized key/);
   assert.doesNotThrow(() => parseConfig(parse(readFileSync(".oncallrc.example", "utf8"))));
 });
 
-test("legacy reviewer-only and empty files reach setup without rewriting or assigning unscoped settings", (t) => {
+test("empty files reach setup without being rewritten", (t) => {
   const f = fixture(t);
-  for (const contents of [
-    "reviewer: reviewer@example.com\nreviewer_home: ~/.tsh-reviewer\nreviewer_auth: local\n",
-    "# An empty legacy configuration\n",
-    "{}\n",
-    "kube_cluster: legacy-cluster\nbeam_roles: [legacy-read]\nreviewer_auth: local\n",
-  ]) {
+  for (const contents of ["# An empty configuration\n", ""]) {
     writeFileSync(f.path, contents);
-    assert.deepEqual(loadConfig(f.path), { version: 1, proxies: {} });
+    assert.deepEqual(loadConfig(f.path), {});
     assert.equal(readFileSync(f.path, "utf8"), contents);
   }
-  assert.throws(() => parseConfig({ proxy_typo: "example.com" }), /Unrecognized key/);
-  assert.throws(() => parseConfig({ proxies: {} }), /expected 1/);
+  assert.throws(() => parseConfig({ proxy: "example.com", proxy_typo: "example.com" }), /Unrecognized key/);
 });
 
 test("CLI configuration errors show one concise diagnostic", async (t) => {
   const f = fixture(t);
-  writeFileSync(f.path, "version: 1\nproxies: []\n");
+  writeFileSync(f.path, "proxy: teleport.example.com\nbeam_roles: tenant-read\n");
   const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts"], {
     env: { ...process.env, ONCALLRC: f.path, CR_DEBUG: "" }, echo: false,
   });
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /Invalid configuration .*proxies: Invalid input: expected record, received array/);
+  assert.match(result.stderr, /Invalid configuration .*beam_roles: Invalid input: expected array, received string/);
   assert.equal(result.stderr.trim().split("\n").length, 1);
   assert.doesNotMatch(result.stderr, /cause:|invalid_type/);
 });
@@ -347,9 +326,8 @@ else process.exit(99);
   assert.deepEqual(resolveSettings(loadConfig(f.path), {}), { proxy: 'current.example.com:443', kube_cluster: 'registered', alertmanager_service: 'ops/alertmanager:9093', model: 'anthropic/second' });
 });
 
-for (const legacy of [false, true]) test(legacy ? "bare CLI opens setup for an existing reviewer-only configuration" : "first interactive command runs the wizard, saves its profile, and resumes the command", async (t) => {
+for (const bare of [false, true]) test(bare ? "bare CLI opens first-run setup and then the TUI" : "first interactive command runs the wizard, saves its profile, and resumes the command", async (t) => {
   const f = fixture(t);
-  if (legacy) writeFileSync(f.path, "reviewer: reviewer@example.com\nreviewer_home: ~/.tsh-reviewer\nreviewer_auth: local\n");
   const preload = join(f.dir, "terminal.mjs");
   writeFileSync(preload, "for (const stream of [process.stdin, process.stdout, process.stderr]) Object.defineProperty(stream, 'isTTY', {value: true}); Object.defineProperty(process.stdout, 'columns', {value: 120}); Object.defineProperty(process.stdout, 'rows', {value: 30});\n");
   writeFileSync(join(f.dir, "tsh"), `#!${process.execPath}
@@ -358,13 +336,13 @@ console.log(JSON.stringify(a.includes('ls') ? [{metadata:{name:'00000000-0000-40
 `, { mode: 0o755 });
   const env = { ...process.env, HOME: f.dir, ONCALLRC: f.path, PATH: `${f.dir}:${process.env.PATH}` };
   for (const key of Object.keys(env)) if (key.startsWith("CR_") || key.startsWith("TELEPORT_")) delete env[key];
-  const child = spawn(process.execPath, ["--import", preload, "--import", "tsx", "cli/oncall.ts", ...(legacy ? [] : ["status", "00000000-0000-4000-8000-000000000003"])], { env, stdio: ["pipe", "pipe", "pipe"] });
-  const prompts = legacy ? ["Teleport proxy", "Kubernetes cluster (", "Investigation model ("] : ["Teleport proxy"];
-  const answers = legacy ? ["teleport.example.com", "", ""] : ["teleport.example.com"];
+  const child = spawn(process.execPath, ["--import", preload, "--import", "tsx", "cli/oncall.ts", ...(bare ? [] : ["status", "00000000-0000-4000-8000-000000000003"])], { env, stdio: ["pipe", "pipe", "pipe"] });
+  const prompts = bare ? ["Teleport proxy", "Kubernetes cluster (", "Investigation model ("] : ["Teleport proxy"];
+  const answers = bare ? ["teleport.example.com", "", ""] : ["teleport.example.com"];
   let output = "", errors = "", cursor = 0, quit = false;
   child.stdout.on("data", (data) => {
     output += data;
-    if (legacy && !quit && output.includes("refreshed")) { quit = true; child.stdin.write("q"); }
+    if (bare && !quit && output.includes("refreshed")) { quit = true; child.stdin.write("q"); }
   });
   child.stderr.on("data", (data) => {
     errors += data;
@@ -376,6 +354,7 @@ console.log(JSON.stringify(a.includes('ls') ? [{metadata:{name:'00000000-0000-40
   clearTimeout(timer);
   assert.equal(code, 0, errors);
   assert.equal(cursor, prompts.length);
-  assert.match(output, legacy ? /Alerts.*Investigations.*Change Requests/ : /request 00000000-0000-4000-8000-000000000003/);
-  assert.equal(loadConfig(f.path).proxies["teleport.example.com:443"].approval_role, undefined);
+  assert.match(output, bare ? /Alerts.*Investigations.*Change Requests/ : /request 00000000-0000-4000-8000-000000000003/);
+  assert.equal(loadConfig(f.path).proxy, "teleport.example.com:443");
+  assert.equal(loadConfig(f.path).approval_role, undefined);
 });

@@ -116,7 +116,7 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
       { local: crFile, remote: "plan-runner/cr.yaml" },
     ], `executor-${runId}`);
     stepLog("file the Access Request as the executor and initialize plan-runner");
-    const boot = await beamExecOk(beam.id, ["bash", "/home/beams/plan-runner/bootstrap.sh", getProxy(), kubeCluster, approvalRole, ...(process.env.CR_REQUEST_DURATION ? [process.env.CR_REQUEST_DURATION] : [])]);
+    const boot = await beamExecOk(beam.id, ["bash", "/home/beams/plan-runner/bootstrap.sh", getProxy(), kubeCluster, approvalRole]);
     for (const line of boot.split("\n")) {
       if (line.trim()) emit(line);
     }

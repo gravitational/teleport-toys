@@ -118,7 +118,7 @@ for (const scenario of ["pending", "approved", "reviewer", "missing-model", "can
   const dir = fixture(t);
   const config = join(dir, ".oncallrc");
   const initialProfile = scenario === "reconnect-alerts" ? { model: "anthropic/tenant-model", kube_cluster: "old-cluster", alertmanager_service: "old/alerts:9093" } : ["configured-investigation", "slow-investigation"].includes(scenario) ? { model: "anthropic/tenant-model" } : {};
-  saveConfig(proxy, initialProfile, config);
+  saveConfig(proxy, { beam_roles: ["tenant-read"], beam_phase: "tenant-tools", ...initialProfile }, config);
   writeFileSync(join(dir, "alerts.json"), JSON.stringify([alert]));
   const preload = join(dir, "terminal.mjs");
   writeFileSync(preload, `for (const stream of [process.stdin, process.stdout, process.stderr]) Object.defineProperty(stream, 'isTTY', {value: true});
@@ -181,7 +181,7 @@ else process.exit(93);
     await waitFor(() => errors.includes("Kubernetes cluster [old-cluster]"));
     child.stdin.write("1\n");
     await waitFor(() => output.includes("Alert connection updated."));
-    const profile = loadConfig(config).proxies[proxy];
+    const profile = loadConfig(config);
     assert.equal(profile.kube_cluster, "registered");
     assert.equal(profile.alertmanager_service, "ops/alertmanager:9093");
     await waitFor(() => recorded().filter(args => args.includes('--exec-arg=--raw')).length >= 2);
@@ -201,7 +201,7 @@ else process.exit(93);
     await waitFor(() => output.slice(before).includes("Investigation: running"));
     if (["missing-model", "cancel-setup"].includes(scenario)) {
       await waitFor(() => errors.includes("Investigation model (provider/model-id)"));
-      assert.doesNotMatch(errors, /(?:^|\n)Teleport proxy.*:|Write role to request|Standing beam roles|Default registered|Tools Phase/);
+      assert.doesNotMatch(errors, /(?:^|\n)Teleport proxy.*:|Write role to request|Beam roles|Default registered|Tools phase/);
       child.stdin.write(scenario === "cancel-setup" ? "\x03" : "anthropic/tenant-model\n");
     }
     if (scenario === "slow-investigation") {
@@ -211,12 +211,12 @@ else process.exit(93);
     if (scenario === "cancel-setup") {
       await waitFor(() => output.includes("Setup cancelled"));
       assert.equal(existsSync(join(stateDir, 'tui-investigations.json')), false, "cancelled setup must not record an investigation");
-      assert.equal(loadConfig(config).proxies[proxy].model, undefined);
+      assert.equal(loadConfig(config).model, undefined);
       assert.equal(recorded().some((args) => args.includes('add')), false);
     } else {
       // Stop before creating infrastructure: this stub has no logged-in owner.
       await waitFor(() => output.includes("No active Teleport user"));
-      assert.equal(loadConfig(config).proxies[proxy].model, "anthropic/tenant-model");
+      assert.equal(loadConfig(config).model, "anthropic/tenant-model");
       assert.ok(recorded().some((args) => args.includes("status")), "the investigation resumes after the one missing answer");
       if (["configured-investigation", "slow-investigation"].includes(scenario)) assert.doesNotMatch(errors, /setup|Complete the settings|Investigation model/);
     }

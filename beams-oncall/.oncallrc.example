@@ -1,19 +1,13 @@
-# `npm run oncall -- setup` creates ~/.oncallrc. Role names are chosen from your tenant.
-# One proxy profile is currently supported. Environment variables override it.
-version: 1
-active_proxy: teleport.example.com:443
-proxies:
-  teleport.example.com:443:
-    # Required when submitting a change; choose your existing requestable role.
-    # approval_role: YOUR_WRITE_ROLE
-    # Omit to use your tenant's native delegation policy for standing read access.
-    # beam_roles: [YOUR_READ_ROLE, YOUR_BEAMS_ROLE]
-    # Optional defaults:
-    # kube_cluster: your-cluster
-    # Optional live TUI alerts from an existing Kubernetes service:
-    # alertmanager_service: your-namespace/your-alertmanager-service:9093
-    # model: provider/model-id
-    # beam_phase: your-tools-phase
-    # request_duration: 30m
-    # thinking: off
-    {}
+# npm run oncall -- setup writes ~/.oncallrc for you. Environment variables
+# (CR_PROXY, CR_BEAM_ROLES, ...) override the saved values.
+proxy: example.beams.run:443
+# The only roles each beam gets. Never include approval_role here.
+beam_roles: [beam-user, oncall-reader]
+# The phase built from phase.yaml. It provides kubectl.
+beam_phase: oncall-tools
+# The role the executor beam requests for each change.
+approval_role: oncall-writer
+# Optional defaults. Setup can find the cluster, Alertmanager and model for you.
+# kube_cluster: example-k8s
+# alertmanager_service: monitoring/alertmanager-operated:9093
+# model: provider/model-id

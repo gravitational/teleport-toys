@@ -46,7 +46,7 @@ test("deployed submission uses its recorded cluster despite a conflicting ambien
   const requestId = "00000000-0000-4000-8000-000000000003";
   const project = join(f.dir, "project");
   mkdirSync(project);
-  writeFileSync(join(project, "self.json"), JSON.stringify({ alias: "investigator-beam", uuid: parentUuid, owner: "operator@example.com", kubeCluster: "investigated-cluster", approvalRole: "custom-write-role", proxy: "teleport.example.com:443" }));
+  writeFileSync(join(project, "self.json"), JSON.stringify({ alias: "investigator-beam", uuid: parentUuid, owner: "operator@example.com", kubeCluster: "investigated-cluster", approvalRole: "custom-write-role", proxy: "teleport.example.com:443", beamRoles: "tenant-read", phase: "tenant-tools" }));
   for (const file of ["dist/plan-runner.mjs", "plan-runner/bootstrap.sh", "plan-runner/invoke.sh"]) {
     mkdirSync(dirname(join(project, file)), { recursive: true });
     writeFileSync(join(project, file), "fixture\n");
@@ -69,6 +69,9 @@ else if(a[3]!=='scp') process.exit(99);
   });
   assert.equal(result.code, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).requestId, requestId);
+  const add = f.calls().find((argv) => argv[3] === "add");
+  assert.deepEqual(add.slice(add.indexOf("--roles")), ["--roles", "tenant-read", "--phase", "tenant-tools"], "the executor gets the investigator's recorded roles and phase");
+  assert.ok(add.includes("--no-share-connected-accounts"));
   const boot = f.calls().find((argv) => argv.includes("/home/beams/plan-runner/bootstrap.sh"));
   assert.equal(boot[boot.indexOf("/home/beams/plan-runner/bootstrap.sh") + 2], "investigated-cluster");
   const stateDir = profileStateDir("teleport.example.com:443", join(f.home, ".oncall"));

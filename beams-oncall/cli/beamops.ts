@@ -54,14 +54,15 @@ export interface BeamInfo {
   region?: string;
 }
 
-export async function createBeam(roles = process.env.CR_BEAM_ROLES): Promise<BeamInfo> {
-  if (process.env.CR_APPROVAL_ROLE && roles?.split(",").map((role) => role.trim()).includes(process.env.CR_APPROVAL_ROLE)) {
+export async function createBeam(): Promise<BeamInfo> {
+  const roles = process.env.CR_BEAM_ROLES?.trim(), phase = process.env.CR_BEAM_PHASE?.trim();
+  // Without --roles Teleport would delegate every eligible role, and only the phase provides kubectl.
+  if (!roles || !phase) throw new Error("Choose beam roles and the tools phase with npm run oncall -- setup, or set CR_BEAM_ROLES and CR_BEAM_PHASE");
+  if (process.env.CR_APPROVAL_ROLE && roles.split(",").map((role) => role.trim()).includes(process.env.CR_APPROVAL_ROLE)) {
     throw new Error("The requested write role cannot be a standing beam role");
   }
-  const phase = process.env.CR_BEAM_PHASE;
   const beam = await runJson<BeamInfo>(
-    ["tsh", "--proxy", getProxy(), "beams", "add", "--no-console", "--format", "json", ...(roles?.trim() ? ["--roles", roles.trim()] : []),
-      ...(phase ? ["--phase", phase] : [])],
+    ["tsh", "--proxy", getProxy(), "beams", "add", "--no-console", "--no-share-connected-accounts", "--format", "json", "--roles", roles, "--phase", phase],
     { timeoutMs: 180_000, env: nativeEnv() },
   );
   try {

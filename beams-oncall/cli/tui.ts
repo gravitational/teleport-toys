@@ -189,7 +189,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
     tui.renderNow();
     let recorded = false;
     try {
-      await ensureSettings(["model", ...(!kubeCluster && !alert.sourceCluster && !alert.labels.cluster ? ["kube_cluster" as const] : [])]);
+      await ensureSettings(["model", "beam_roles", "beam_phase", ...(!kubeCluster && !alert.sourceCluster && !alert.labels.cluster ? ["kube_cluster" as const] : [])]);
       entry.cluster = investigationCluster(alert, kubeCluster, settings.kube_cluster);
       entry.alertFile = join(stateDir(), `alert-${entry.id}.json`);
       writeFileSync(entry.alertFile, JSON.stringify(alert), { mode: 0o600 });

@@ -187,6 +187,7 @@ test("CLI request reasons and executor output cannot send terminal instructions"
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /steps:\\n- reviewed command/);
   assert.match(result.stdout, /Approving grants native-executor write directly/);
+  assert.match(result.stdout, /--- executor ---\n\{\n  "phase": "COMPLETE"/, "status includes the live executor steps");
   assert.doesNotMatch(result.stdout, /\x1b|\x9b/);
 });
 

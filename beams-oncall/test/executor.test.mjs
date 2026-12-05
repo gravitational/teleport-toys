@@ -262,11 +262,11 @@ test("native login agent stays available and reviewer credentials are isolated",
   }
 });
 
-test("Phase selection is passed to beam creation", async (t) => {
+test("beam creation passes the roles and phase and never shares connected accounts", async (t) => {
   const { writeFileSync } = await import("node:fs");
   const dir = mkdtempSync(join(tmpdir(), "oncall-phase-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.includes('add')) { if(!a.includes('--roles') || a[a.indexOf('--roles')+1]!=='custom-read,custom-beams') process.exit(3); if(!a.includes('--phase') || a[a.indexOf('--phase')+1]!=='oncall-tools') process.exit(2); console.log(JSON.stringify({id:'test-beam',uuid:'test-uuid'})); }\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.includes('add')) { if(!a.includes('--no-share-connected-accounts')) process.exit(4); if(!a.includes('--roles') || a[a.indexOf('--roles')+1]!=='custom-read,custom-beams') process.exit(3); if(!a.includes('--phase') || a[a.indexOf('--phase')+1]!=='oncall-tools') process.exit(2); console.log(JSON.stringify({id:'test-beam',uuid:'test-uuid'})); }\n`, { mode: 0o755 });
   const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'import { createBeam } from "./cli/beamops.ts"; console.log((await createBeam()).id);'], {
     env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, CR_PROXY: "teleport.example.com:443", CR_BEAM_PHASE: "oncall-tools", CR_BEAM_ROLES: "custom-read,custom-beams" }, encoding: "utf8",
   });
@@ -274,14 +274,16 @@ test("Phase selection is passed to beam creation", async (t) => {
   assert.match(result.stdout, /test-beam/);
 });
 
-test("unset beam roles use native delegation defaults without injecting project roles", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "oncall-delegation-defaults-"));
+for (const unset of ["CR_BEAM_ROLES", "CR_BEAM_PHASE"]) test(`beam creation refuses to start without ${unset}`, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oncall-beam-settings-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.includes('--roles')) process.exit(99); if(a.includes('add')) console.log(JSON.stringify({id:'test-beam',uuid:'test-uuid'}));\n`, { mode: 0o755 });
-  const env = { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, CR_PROXY: "teleport.example.com:443" };
-  delete env.CR_BEAM_ROLES;
+  // Without --roles Teleport would delegate every eligible role, so no beam may start.
+  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nprocess.exit(99);\n`, { mode: 0o755 });
+  const env = { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, CR_PROXY: "teleport.example.com:443", CR_BEAM_ROLES: "custom-read", CR_BEAM_PHASE: "oncall-tools" };
+  delete env[unset];
   const result = await run([process.execPath, "--import", "tsx", "--input-type=module", "-e", 'import {createBeam} from "./cli/beamops.ts"; await createBeam();'], { env, echo: false });
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Choose beam roles and the tools phase/);
 });
 
 test("approval lookup failures before a command leave the operation retryable", async (t) => {

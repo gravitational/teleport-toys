@@ -51,8 +51,7 @@ export async function investigate(o: InvestigateOptions) {
     writeFileSync(selfFile, JSON.stringify({
       alias: beam.id, uuid: beam.uuid, owner, username, kubeCluster, proxy: getProxy(),
       phase: process.env.CR_BEAM_PHASE, beamRoles: process.env.CR_BEAM_ROLES,
-      approvalRole: process.env.CR_APPROVAL_ROLE, requestDuration: process.env.CR_REQUEST_DURATION,
-      model: process.env.CR_MODEL, thinking: process.env.CR_THINKING,
+      approvalRole: process.env.CR_APPROVAL_ROLE, model: process.env.CR_MODEL,
     }), { mode: 0o600 });
     await beamInit(beam.uuid, [
       { local: join(REPO, "dist/investigate.mjs"), remote: "investigate/investigate.mjs" },
@@ -73,8 +72,8 @@ export async function investigate(o: InvestigateOptions) {
       emit(await beamExecOk(beam.uuid, ["bash", "/home/beams/investigate/bootstrap.sh", getProxy(), kubeCluster]));
     } catch (error) {
       throw new Error(`Investigation could not prepare read access to Kubernetes cluster ${kubeCluster}.\n` +
-        "Beams delegates your account's current standing roles; roles remaining only in a cached login are not inherited. " +
-        "Check your tenant's read-access delegation, or select permitted read-only roles with beam_roles in npm run oncall -- setup.\n" +
+        `The beam has only the roles in beam_roles (${process.env.CR_BEAM_ROLES}). One of them must allow reading this cluster, and you must hold it now: ` +
+        "roles left over in a cached login are not delegated. Change beam_roles with npm run oncall -- setup.\n" +
         (error as Error).message, { cause: error });
     }
     step("run investigator as a managed Beams service");

@@ -5,7 +5,7 @@ import { runJson, type TshStatus } from "../shared/teleport";
 import { setupDiscovery, type Discovery, type SetupDiscovery } from "./discovery";
 import { plain } from "./tui-view";
 
-export type RequiredSetting = "approval_role" | "kube_cluster" | "model";
+export type RequiredSetting = "approval_role" | "kube_cluster" | "model" | "beam_roles" | "beam_phase";
 export type SetupMode = "full" | "missing" | "first" | "connect";
 export function missingSettings(settings: Settings, required: RequiredSetting[]): string[] {
   return [...(!settings.proxy ? ["proxy"] : []), ...required.filter((key) => !settings[key])];
@@ -56,7 +56,7 @@ export async function setup(
       const raw = (await ask(`${label}${display ? ` [${display}]` : ""}: `)).trim();
       try {
         const value = raw === "-" ? undefined : raw ? decode(raw) : current;
-        if (required.includes(key as RequiredSetting) && value === undefined) throw new Error(`${key} is required for this command`);
+        if (required.includes(key as RequiredSetting) && value === undefined) throw new Error(`${key} is required`);
         const parsed = ProfileFields[key].parse(value);
         // Let the next prompt remove a standing role that the new request role
         // replaces. The complete profile still validates before saving.
@@ -96,13 +96,16 @@ export async function setup(
       return;
     }
   }
+  const roleList = (value: string) => value.split(",").map((name) => name.trim());
   if (mode === "missing") {
     const labels: Record<RequiredSetting, string> = {
       approval_role: "Write role to request for this change",
       kube_cluster: "Registered Kubernetes cluster",
       model: "Investigation model (provider/model-id)",
+      beam_roles: "Beam roles, comma-separated (for example beam-user,oncall-reader)",
+      beam_phase: "Tools phase that provides kubectl (for example oncall-tools)",
     };
-    for (const key of required) if (!profile[key]) await field(key, labels[key]);
+    for (const key of required) if (!profile[key]) await field(key, labels[key], key === "beam_roles" ? roleList : undefined);
   } else if (mode === "first" || mode === "connect") {
     const previousCluster = profile.kube_cluster;
     if (!profile.kube_cluster || mode === "connect") {
@@ -119,12 +122,13 @@ export async function setup(
       await choose("model", "Investigation model", await discover.models(proxy), "No Beams models found. Enter provider/model-id, or choose it when investigating.");
     }
   } else {
+    required = [...required, "beam_roles", "beam_phase"];
     await field("approval_role", "Write role to request for changes (optional until submission)");
-    emit("Standing beam roles must provide read access; leave blank to use your tenant's delegation policy.");
-    await field("beam_roles", "Standing beam roles (optional, comma-separated)", (value) => value.split(",").map((name) => name.trim()));
+    emit("Beam roles are the only roles each beam gets. Include read access, for example beam-user,oncall-reader, and never the write role.");
+    await field("beam_roles", "Beam roles (comma-separated)", roleList);
     await field("kube_cluster", "Default registered Kubernetes cluster (optional)");
     await field("model", "Investigation model, provider/model-id (optional until investigation)");
-    await field("beam_phase", "Tools Phase (optional)");
+    await field("beam_phase", "Tools phase that provides kubectl (build it with tsh phase apply -f phase.yaml)");
     await field("alertmanager_service", "Alertmanager Kubernetes service, namespace/service:port (optional; alerts can also be loaded from a file)");
   }
   signal?.throwIfAborted();
