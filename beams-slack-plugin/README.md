@@ -196,6 +196,7 @@ You need `required_role`, `[beams.users]`, or both. Restart the bot after a chan
 - **`Your authorization has expired.`** Your session ran out. Run the new command in the message, and reply with the new session ID.
 - **A quick answer fails with `model API returned 400 Bad Request` and `requested model ... is not supported`.** `chat_claude_model` or `chat_codex_model` names a model your cluster doesn't have. Remove the setting, or set a model your cluster lists (see [Built-in inference](https://www.beams.run/docs/llm/built-in/)).
 - **The bot never logs `Receiving Socket Mode events`.** Run `docker compose logs tbot`. If the join token expired or was already used, make a new one with `tctl bots instances add teleport-beams-bot`, save it in `secrets/tbot-token`, and run `docker compose up -d` again.
+- **`API health check failed` with `invalid_auth` in the logs.** Slack refused the bot token, and the plugin keeps restarting. Check that `secrets/slack-bot-token` holds the `xoxb-...` token, not the `xapp-...` one, then run `docker compose restart`.
 - **`permission denied` in the logs for `config.toml`, `tbot.yaml` or a file in `secrets/`.** Your umask made the files readable only by you, and the containers run as UID 10001. Run `sudo chown -R 10001 secrets` and `chmod a+r config.toml tbot.yaml`, then `docker compose up -d`. `config.toml` and `tbot.yaml` hold only paths, no secrets.
 
 ## Limitations
