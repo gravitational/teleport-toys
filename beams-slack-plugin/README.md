@@ -103,7 +103,7 @@ actions run as each user, not as the bot.
 
 ```sh
 cp config.toml.example config.toml
-# In config.toml and tbot.yaml, replace example-beams-tenant.beams.run
+# In config.toml and tbot.yaml, replace example.beams.run
 # with your tenant's address.
 
 mkdir -p secrets
