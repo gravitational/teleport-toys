@@ -279,6 +279,8 @@ Try a change without beams in practice mode. It runs every step on your computer
 CLEAN_ROOM_LOCAL=1 python3 app.py
 ```
 
+The page header says `Practice mode: no beams, placeholder insights instead of Claude`.
+
 Then rebuild the worker image with `tsh phase apply -f phase.yaml`. Run the tests with `python3 test_privacy.py` in this folder, with Flask installed.
 
 ## Troubleshooting

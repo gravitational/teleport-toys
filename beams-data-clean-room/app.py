@@ -47,6 +47,7 @@ os.makedirs(REPORTS_DIR, exist_ok=True)
 # Practice mode: no Beams and no Claude. A temp folder stands in for the beam
 # and placeholder insights stand in for Claude's.
 LOCAL = os.environ.get("CLEAN_ROOM_LOCAL") == "1"
+BEAM = "the practice folder" if LOCAL else "the beam"   # where status lines say the work happens
 
 # Where the Org Health data comes from:
 #   "csv"      (default) copy data/people_coded.csv into the beam with tsh beams scp
@@ -722,7 +723,7 @@ def parse_json(text):
 
 
 def canned_insights(metrics):
-    """LOCAL dry-run stand-in for Claude: lists the worst metrics per org."""
+    """Practice-mode stand-in for Claude: lists the worst metrics per org."""
     out = {}
     for org, block in metrics["orgs"].items():
         ranked = sorted(
@@ -731,7 +732,7 @@ def canned_insights(metrics):
         )[:3]
         out[org] = [
             {"metric": k, "what": f"{v['label']} is {v['value']}{v['unit']} ({v['status']}).",
-             "why": "(dry run: Claude writes this part)", "next_step": "(dry run)"}
+             "why": "(practice mode: Claude writes this part)", "next_step": "(practice mode)"}
             for k, v in ranked
         ] or [{"metric": "-", "what": "No red or yellow measures.", "why": "", "next_step": "Keep monitoring."}]
     return out
@@ -864,10 +865,10 @@ def playbook_flow(worker, dataset, emit):
         emit("status", f"Pulling the no-names view from {DB_NAME_TELEPORT} through Teleport, inside the beam...")
         pull_from_database(worker)
     else:
-        emit("status", "Copying the raw people data into the beam...")
+        emit("status", f"Copying the raw people data into {BEAM}...")
         worker.put(os.path.join(DATA_DIR, dataset["csv"]), "people_coded.csv")
 
-    emit("status", "Computing org-level metrics inside the beam (raw rows stay in the beam)...")
+    emit("status", f"Computing org-level metrics inside {BEAM} (raw rows stay there)...")
     ref = reference_date(from_database)
     worker.sh(f"cd {worker.path('')} && python3 compute_metrics.py people_coded.csv metrics.json {ref}", timeout=60)
     # Claude works only from playbook.md and metrics.json: the raw rows go before it starts.
@@ -887,7 +888,8 @@ def playbook_flow(worker, dataset, emit):
 
     feedback, insights, reasons = "", None, []
     for attempt in (1, 2, 3):
-        emit("status", f"Claude is writing insights inside the beam (attempt {attempt})...")
+        emit("status", "Writing placeholder insights (practice mode)..." if LOCAL
+             else f"Claude is writing insights inside the beam (attempt {attempt})...")
         prompt = INSIGHT_PROMPT.format(min_group=MIN_GROUP, feedback=feedback)
         raw = run_claude(worker, prompt)
         try:
@@ -926,14 +928,15 @@ def playbook_flow(worker, dataset, emit):
 
 
 def freeform_flow(worker, dataset, emit):
-    emit("status", f"Copying {dataset['csv']} into the beam...")
+    emit("status", f"Copying {dataset['csv']} into {BEAM}...")
     worker.put(os.path.join(DATA_DIR, dataset["csv"]), "data.csv")
-    emit("status", "Claude is analyzing the data inside the beam...")
+    emit("status", "Writing a placeholder report (practice mode)..." if LOCAL
+         else "Claude is analyzing the data inside the beam...")
     data_text = open(os.path.join(DATA_DIR, dataset["csv"])).read()
     raw = run_claude(worker, dataset["prompt"] + "\n\nData (CSV):\n" + data_text)
     if raw is None:   # practice mode: show what a naive report looks like
         rows = [l.split(",") for l in data_text.strip().splitlines()[1:]]
-        raw = "# Dry-run report\n\n" + "\n".join(f"- {r[0]} / {r[1]}: ${int(float(r[2])):,}" for r in rows[:5])
+        raw = "# Practice-mode report\n\n" + "\n".join(f"- {r[0]} / {r[1]}: ${int(float(r[2])):,}" for r in rows[:5])
     emit("status", "Privacy gate: scanning the report before release...")
     reasons = gate_text(raw)
     if reasons:
@@ -1009,7 +1012,7 @@ buttons.forEach(b=>b.addEventListener('click',()=>runAnalysis(b.dataset.dataset)
 
 @app.route("/")
 def index():
-    mode = "LOCAL DRY RUN: no beams are created" if LOCAL else f"Worker beams from the {PHASE} phase"
+    mode = "Practice mode: no beams, placeholder insights instead of Claude" if LOCAL else f"Worker beams from the {PHASE} phase"
     return HTML.replace("__DASH_CSS__", DASH_CSS).replace("__MODE__", mode)
 
 
@@ -1038,9 +1041,11 @@ def run_job(dataset, send):
     started = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
     released, outcome = [], "failed"
     try:
-        emit("status", "Provisioning a fresh disposable worker beam...")
+        emit("status", "Practice mode: no beam, using a temp folder on this computer..." if LOCAL
+             else "Provisioning a fresh disposable worker beam...")
         beam_id = worker.provision()
-        emit("status", f"Beam {beam_id} is up. Waiting for it to be ready...")
+        if not LOCAL:
+            emit("status", f"Beam {beam_id} is up. Waiting for it to be ready...")
         worker.wait_ready()
         flow = playbook_flow if dataset["mode"] == "playbook" else freeform_flow
         run_dir = flow(worker, dataset, emit)
@@ -1062,7 +1067,9 @@ def run_job(dataset, send):
         send("error", msg=msg)
     finally:
         gone = worker.teardown()
-        if worker.beam_id and gone:
+        if LOCAL and gone:
+            send("status", msg="Practice folder deleted.")
+        elif worker.beam_id and gone:
             send("status", msg=f"Beam {worker.beam_id} torn down and confirmed gone. "
                                "Raw data, credential and VM are gone.")
         elif worker.beam_id:
@@ -1073,7 +1080,7 @@ def run_job(dataset, send):
                               "only if it is from this run: another tool may have added it.")
         receipt = [
             "RUN RECEIPT",
-            f"  beam:        {worker.beam_id or '-'}",
+            f"  beam:        {'none (practice mode)' if LOCAL else worker.beam_id or '-'}",
             f"  image:       {worker.image}",
             f"  started:     {started}",
             f"  teardown:    {worker.teardown_status}",
@@ -1086,8 +1093,9 @@ def run_job(dataset, send):
             f"  copied in:   " + (", ".join(f"{k} (sha256 {v})" for k, v in worker.copied_in.items()) or "-"),
             f"  released:    " + (", ".join(released) or "nothing"),
             f"  outcome:     {outcome}",
-            "  query audit: see the Teleport audit log for this beam's session",
         ]
+        if not LOCAL:
+            receipt.append("  query audit: see the Teleport audit log for this beam's session")
         text = "\n".join(receipt)
         print(text, flush=True)   # kept in the console even if the browser has gone
         send("receipt", text=text)
@@ -1138,7 +1146,7 @@ def download(run_id, filename):
 
 
 if __name__ == "__main__":
-    print(f"Clean Room running on http://{HOST}:{PORT}" + (" (LOCAL DRY RUN)" if LOCAL else ""))
+    print(f"Clean Room running on http://{HOST}:{PORT}" + (" (practice mode)" if LOCAL else ""))
     if not LOCAL:
         print(f"Worker beams start from the {PHASE} image (Phase) with roles {BEAM_ROLES}. "
               "Rebuild after editing worker/: tsh phase apply -f phase.yaml")
