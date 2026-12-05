@@ -1,4 +1,3 @@
-#!/usr/bin/env -S npx tsx
 // Run from the operator's laptop using the current Teleport profile.
 
 import { readFileSync } from "node:fs";
