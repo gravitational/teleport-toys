@@ -20,7 +20,7 @@ function stubTools(t) {
 }
 
 for (const outcome of ["verified", "tampered"]) for (const arch of ["amd64", "arm64"]) {
-  test(`phase installs stable kubectl only when its published checksum matches: ${outcome} (${arch})`, (t) => {
+  test(`phase installs the pinned kubectl only when its published checksum matches: ${outcome} (${arch})`, (t) => {
     const { dir, bin } = stubTools(t);
     const tools = join(dir, "tools");
     mkdirSync(tools);
@@ -29,8 +29,7 @@ for (const outcome of ["verified", "tampered"]) for (const arch of ["amd64", "ar
     writeFileSync(join(bin, "curl"), `#!${process.execPath}
 const fs = require('node:fs'), a = process.argv.slice(2), url = a.find(arg => arg.startsWith('https:'));
 fs.appendFileSync(${JSON.stringify(join(dir, "urls"))}, url + '\\n');
-if (url.endsWith('/stable.txt')) process.stdout.write('v1.99.0');
-else if (url.endsWith('.sha256')) process.stdout.write(${JSON.stringify(outcome)} === 'verified' ? require('node:crypto').createHash('sha256').update(${JSON.stringify(binary)}).digest('hex') : 'f'.repeat(64));
+if (url.endsWith('.sha256')) process.stdout.write(${JSON.stringify(outcome)} === 'verified' ? require('node:crypto').createHash('sha256').update(${JSON.stringify(binary)}).digest('hex') : 'f'.repeat(64));
 else fs.writeFileSync(a[a.indexOf('-o')+1], ${JSON.stringify(binary)});
 `, { mode: 0o755 });
     writeFileSync(join(bin, "sha256sum"), `#!${process.execPath}
@@ -39,10 +38,11 @@ const [expected, file] = fs.readFileSync(0,'utf8').trim().split(/\\s+/);
 process.exit(createHash('sha256').update(fs.readFileSync(file)).digest('hex') === expected ? 0 : 1);
 `, { mode: 0o755 });
     const script = join(dir, "phase.sh");
-    writeFileSync(script, parse(readFileSync("phase.yaml", "utf8")).commands[0].shell.replaceAll("/usr/local/bin", tools));
+    const shell = parse(readFileSync("phase.yaml", "utf8")).commands[0].shell;
+    writeFileSync(script, shell.replaceAll("/usr/local/bin", tools));
     const result = spawnSync("/bin/bash", [script], { env: { PATH: `${tools}:${bin}` }, encoding: "utf8" });
-    const kubectl = `https://dl.k8s.io/release/v1.99.0/bin/linux/${arch}/kubectl`;
-    assert.deepEqual(readFileSync(join(dir, "urls"), "utf8").trim().split("\n"), ["https://dl.k8s.io/release/stable.txt", kubectl, `${kubectl}.sha256`]);
+    const kubectl = `https://dl.k8s.io/release/${shell.match(/^version=(v\d+\.\d+\.\d+)$/m)[1]}/bin/linux/${arch}/kubectl`;
+    assert.deepEqual(readFileSync(join(dir, "urls"), "utf8").trim().split("\n"), [kubectl, `${kubectl}.sha256`]);
     if (outcome === "verified") {
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /kubectl-client/);

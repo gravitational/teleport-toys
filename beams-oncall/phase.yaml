@@ -4,10 +4,11 @@ version: v1
 metadata:
   name: oncall-tools
 commands:
-  - comment: Install the current stable kubectl
+  - comment: Install kubectl
     shell: |
       set -eu
-      version="$(curl -fsSL https://dl.k8s.io/release/stable.txt)"
+      # kubectl must be within one minor version of the cluster; change this pin to match yours.
+      version=v1.37.3
       url="https://dl.k8s.io/release/${version}/bin/linux/$(dpkg --print-architecture)/kubectl"
       download="$(mktemp -d)"
       trap 'rm -rf "$download"' EXIT
