@@ -15,7 +15,6 @@ app_token = "/var/lib/teleport/plugins/slack/slack-app-token"
 
 [beams]
 enabled = true
-tsh_path = "/usr/local/bin/tsh"
 profiles_dir = "/var/lib/teleport-slack/beams"
 # Machine ID bot users delegate to. Must match tbot's bot.
 bot_name = "teleport-beams-bot"

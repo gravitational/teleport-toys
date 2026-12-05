@@ -1,5 +1,5 @@
-# Run from this directory after filling in config.toml and secrets/ (see
-# README "Quick start"):
+# Run from this directory after filling in config.toml and secrets/ (see the
+# README):
 #
 #   docker compose up -d --build
 services:
