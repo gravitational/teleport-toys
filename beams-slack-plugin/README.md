@@ -105,7 +105,7 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-The first build clones Teleport and takes a few minutes. On the first start the plugin may exit once with `identity: no such file or directory` before `tbot` writes its identity, and Docker starts it again about 50 seconds later. The bot is ready when the log shows `Receiving Socket Mode events`. Press Ctrl-C to stop following the log. The bot keeps running.
+The first build clones Teleport and takes a few minutes. On the first start the plugin may exit with `identity: no such file or directory` until `tbot` writes its identity. Docker restarts it, and it connects once the identity is there. The bot is ready when the log shows `Receiving Socket Mode events`. Press Ctrl-C to stop following the log. The bot keeps running.
 
 ## 5. Connect your Slack account
 
