@@ -180,7 +180,7 @@ Build the phases, which takes about 2 minutes, then start a beam from `clean-roo
 
 ```sh
 tsh phase apply -f database/phase.yaml
-tsh beams add --phase=clean-room-postgres --roles=postgres-demo-host --no-console
+tsh beams add --phase=clean-room-postgres --roles=postgres-demo-host --no-share-connected-accounts --no-console
 ```
 
 Within a minute, `tsh db ls` lists `hr-demo-db` with the label `env=dummy-hr`.
