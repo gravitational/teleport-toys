@@ -3,7 +3,8 @@
 -- Fictional company "Larkspur Labs", ~300 active employees + recent leavers.
 -- All names, emails, SSNs and bank details are FAKE.
 --
--- Run against the hr_demo database:
+-- database/phase.yaml loads this into the hr_demo database when it builds
+-- the clean-room-postgres image. To load it into another database:
 --   psql -d hr_demo -f database/people_seed.sql
 --
 -- WARNING: this script DROPS and recreates these two objects if they exist:
@@ -418,7 +419,7 @@ INSERT INTO people (emp_id, full_name, email, ssn, bank_account, org, team, job_
 -- SAMPLE ONLY: these codes use a fixed, public salt ('lark-'), so anyone can
 -- rebuild them from the sequential emp_ids. For real data, use a secret salt
 -- the agent and readonly_analyst can't read, or a mapping table of random
--- codes that only an admin can read. See CONNECT_DATABASE.md.
+-- codes that only an admin can read.
 CREATE VIEW v_people_coded AS
 SELECT
     left(md5('lark-' || p.emp_id::text), 10)            AS emp_code,

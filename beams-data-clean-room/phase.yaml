@@ -9,7 +9,6 @@
 # Build or rebuild (after any change in worker/):
 #   chmod -R a+rX worker      # files must be readable by the Beam's user
 #   tsh phase apply -f phase.yaml
-#   tsh phase ls          # wait for clean-room-worker to show "ready"
 version: v1
 metadata:
   name: clean-room-worker

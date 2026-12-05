@@ -1,8 +1,9 @@
-# Teleport role for the Clean Room worker beam.
-# Lets a beam read the hr_demo database ONLY as the read-only Postgres user,
-# which can only SELECT from the no-names view v_people_coded.
-# Change the label below to match the labels on YOUR enrolled database
-# (see the Labels column of `tsh db ls`).
+# Teleport role for the Clean Room worker beam in database mode.
+# Lets a beam read the hr_demo database only as readonly_analyst, which can
+# only SELECT from the no-names view v_people_coded, and use the cluster's
+# LLM endpoints so Claude can run in the beam.
+# If your database has other labels, change db_labels to match the Labels
+# column of `tsh db ls`.
 version: v8
 kind: role
 metadata:
@@ -15,3 +16,5 @@ spec:
       - readonly_analyst
     db_names:
       - hr_demo
+    app_labels:
+      teleport.internal/beams/app-type: llm

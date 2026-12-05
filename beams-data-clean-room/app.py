@@ -809,11 +809,16 @@ def pull_from_database(worker):
         "test -s people_coded.csv && "
         "echo \"rows=$(($(wc -l < people_coded.csv) - 1)) sha=$(sha256sum people_coded.csv | cut -c1-16)\""
     )
-    out = worker.sh(script, timeout=90)
+    hint = (f"Check that `tsh db ls` lists {DB_NAME_TELEPORT} and that CLEAN_ROOM_BEAM_ROLES "
+            "includes clean-room-reader.")
+    try:
+        out = worker.sh(script, timeout=90)
+    except subprocess.TimeoutExpired:
+        # Without database access the VNet name never connects, so psql hangs.
+        raise RuntimeError(f"couldn't reach {DB_NAME_TELEPORT} from the beam within 90 s. {hint}") from None
     m = re.search(r"rows=(\d+) sha=(\w+)", out)
     if not m:
-        raise RuntimeError(f"database pull returned no data. Check that `tsh db ls` lists {DB_NAME_TELEPORT} "
-                           "and that CLEAN_ROOM_BEAM_ROLES includes clean-room-reader.")
+        raise RuntimeError(f"database pull returned no data. {hint}")
     worker.copied_in[f"{DB_NAME_TELEPORT}/{DB_VIEW} via Teleport, {m.group(1)} rows"] = m.group(2)
 
 
