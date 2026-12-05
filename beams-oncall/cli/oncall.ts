@@ -103,8 +103,13 @@ try {
       print(`request ${singleLine(req.id)}\n  user:    ${singleLine(req.user)}\n  roles:   ${req.roles.map(singleLine).join(",")}\n  state:   ${singleLine(req.state)}\n  expires: ${singleLine(req.accessExpiry ?? req.expires)}\n--- change request ---\n${reason}`);
       print(singleLine(approvalWarning(req)));
       const st = loadState(id);
-      // A live executor reports its own steps; after teardown only the saved record is left.
-      if (st?.beam && !st.closedAt) print(`--- executor ---\n${JSON.stringify(await executorStatus(id), null, 2)}`);
+      // A live executor reports its own steps; after teardown or a failed setup only the saved record is left.
+      let live;
+      if (st?.beam && !st.closedAt) {
+        try { live = await executorStatus(id); }
+        catch (error) { print(`executor unavailable: ${singleLine((error as Error).message)}`); }
+      }
+      if (live) print(`--- executor ---\n${JSON.stringify(live, null, 2)}`);
       else if (st) print(`--- executor (saved record) ---\n${JSON.stringify(st, null, 2)}`);
       break;
     }

@@ -60,6 +60,7 @@ else if(a[2] === 'beams' && a[3] === 'exec') {
     Function('require','process',decoded[2])(read,process);
   }
   else if(remote[0] === 'bash') console.log(JSON.stringify({output:data.output,isError:false,status:data.status}));
+  else if(remote[0] === 'test') process.exit(data.journalMissing ? 1 : 0);
   else process.exit(93);
 } else if(a[2] === 'beams' && a[3] === 'scp') {
   const journal = a[4].includes('state.json');
@@ -164,9 +165,10 @@ for (const failure of ["log", "journal", "both", undefined]) test(`teardown arch
   }
 });
 
-test("teardown removes an executor whose setup failed before it wrote a journal or log", async (t) => {
-  const f = fixture(t, { archiveFailure: "both" });
-  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan), phase: "BOOTSTRAP_FAILED" });
+// The TUI submits from inside the investigator, so the laptop may have no record of the failed setup.
+for (const record of ["laptop", "none"]) test(`teardown removes an executor whose setup failed before it wrote a journal or log: ${record} record`, async (t) => {
+  const f = fixture(t, { archiveFailure: "both", journalMissing: true });
+  if (record === "laptop") saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan), phase: "BOOTSTRAP_FAILED" });
   const lines = [];
   await teardown(id, (line) => lines.push(line));
   assert.equal(loadState(id).phase, "TORN_DOWN");
@@ -211,6 +213,10 @@ test("CLI request reasons and executor output cannot send terminal instructions"
   assert.match(result.stdout, /Approving grants native-executor write directly/);
   assert.match(result.stdout, /--- executor ---\n\{\n  "phase": "COMPLETE"/, "status includes the live executor steps");
   assert.doesNotMatch(result.stdout, /\x1b|\x9b/);
+  f.data.unreachable = true; f.save();
+  const offline = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
+  assert.equal(offline.code, 0, offline.stderr);
+  assert.match(offline.stdout, /executor unavailable: .*\n--- executor \(saved record\) ---/s, "an unreachable executor still shows the request and the saved record");
 });
 
 test("cache paths require complete UUIDs", () => {

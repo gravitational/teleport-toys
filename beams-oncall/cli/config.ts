@@ -24,7 +24,7 @@ export function loadConfig(path = CONFIG_PATH): Settings {
     const detail = error instanceof z.ZodError
       ? error.issues.map((issue) => `${issue.path.join(".") || "configuration"}: ${issue.message}`).join("; ")
       : (error as Error).message;
-    throw new Error(`Invalid configuration in ${path}: ${detail}`, { cause: error });
+    throw new Error(`Invalid configuration in ${path}: ${detail}. Fix or delete the file, then run npm run oncall -- setup.`, { cause: error });
   }
 }
 

@@ -276,14 +276,16 @@ export async function teardown(id: string, emit: Emit = stdout): Promise<void> {
     } catch (e) {
       failures.push(`executor log/summary not saved (${(e as Error).message})`);
     }
+    const journal = "/home/beams/plan-runner/state/state.json";
     try {
       const journalPath = join(stateDir(), `${id}.exec-state.json`);
-      await archive("/home/beams/plan-runner/state/state.json", journalPath);
+      await archive(journal, journalPath);
       emit(`execution journal saved: ${journalPath}`);
     } catch (error) { failures.push(`execution journal not saved (${(error as Error).message})`); }
     if (failures.length) {
-      // A failed setup never wrote a journal, and maybe no log, so archiving can't succeed.
-      if (st.phase !== "BOOTSTRAP_FAILED") throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
+      // plan-runner refuses every operation without a journal, so a beam that never got one ran nothing.
+      const neverInitialized = (await beamExec(beamUuid, ["test", "-e", journal], { echo: false })).code === 1;
+      if (!neverInitialized) throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
       emit(`setup had failed, removing the executor anyway: ${failures.join("; ")}`);
     }
     stepLog(`remove beam ${st.beam}`);
