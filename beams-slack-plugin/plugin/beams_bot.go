@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -362,6 +363,11 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 
 	reply, actions := parseBotActions(output)
+	// Messaging someone is a change too, so a planning run that asks for it
+	// waits for a yes even without an approve line.
+	if planning && !slices.Contains(actions, "approve") && slices.ContainsFunc(actions, func(a string) bool { _, _, ok := parseTell(a); return ok }) {
+		actions = append(actions, "approve")
+	}
 	var actionNotes []string
 	for _, action := range actions {
 		if action == "approve" {

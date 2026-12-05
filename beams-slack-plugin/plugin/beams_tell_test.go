@@ -21,6 +21,7 @@ package slack
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -167,4 +168,33 @@ func TestBotHandsOffAfterASentence(t *testing.T) {
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), "beams exec mine 'claude'")
+}
+
+// A plan run that only messages someone, with no approve line, still waits
+// for a yes, and the message goes out after it.
+func TestBotTellWaitsForYes(t *testing.T) {
+	runner, slack, _ := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The site is down. We are on it.\nHANDOFF")
+	runner.Config.TSHPath = filepath.Join(t.TempDir(), "tsh")
+	script := `#!/bin/sh
+case "$3 $4" in
+"beams ls") echo '[{"id":"mine","owner":"alice@example.com"}]' ;;
+"beams exec")
+  case "$6" in
+  *"'plan'"*) printf 'The site returns HTTP 503.\nBEAMS_BOT_ACTION: tell Priya :: The site is down. We are on it.\n' ;;
+  *) printf 'Told Priya.\nBEAMS_BOT_ACTION: tell Priya :: The site is down. We are on it.\n' ;;
+  esac ;;
+*) echo ok ;;
+esac
+`
+	require.NoError(t, os.WriteFile(runner.Config.TSHPath, []byte(script), 0o700))
+	thread := "C1-1700000000.012000"
+
+	out, err := runner.Ask(t.Context(), "T1", "UALICE", thread, "check the site and tell Priya if it is down")
+	require.NoError(t, err)
+	require.Equal(t, "The site returns HTTP 503.\n\nReply *yes* to go ahead, or tell me what to change.", out)
+	require.Empty(t, slack.posts)
+
+	_, err = runner.Ask(t.Context(), "T1", "UALICE", thread, "yes")
+	require.NoError(t, err)
+	require.Equal(t, []string{"C1 1700000000.012000 <@UPRIYA> message from <@UALICE>: The site is down. We are on it."}, slack.posts)
 }
