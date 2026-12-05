@@ -383,14 +383,14 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 			}
 			continue
 		}
+		if planning {
+			// Nothing changes, and nobody is messaged, until the plan is approved.
+			continue
+		}
 		if _, _, ok := parseTell(action); ok {
 			if note := s.tell(ctx, channel, threadTS, action, told); note != "" {
 				actionNotes = append(actionNotes, note)
 			}
-			continue
-		}
-		if planning {
-			// Nothing changes until the plan is approved.
 			continue
 		}
 		note, newBeam, err := s.botAction(ctx, name, action)
@@ -744,9 +744,9 @@ func takeApproval(threadPath string) bool {
 }
 
 // planInstructions tell Claude, in plan mode, to answer or propose a plan.
-const planInstructions = `You are in plan mode: you can look around with read-only tools but cannot change anything yet. If the request only needs information, answer it. If it needs changes (writing or editing files, running commands that change things, installing software, starting services, publishing), reply with a short plan instead: what you'll do in a few bullets, including any script you'll write. Then end with the line:
+const planInstructions = `You are in plan mode: you can look around with read-only tools but cannot change anything yet. If the request only needs information, answer it. If it needs changes (writing or editing files, running commands that change things, installing software, starting services, publishing, messaging people), reply with a short plan instead: what you'll do in a few bullets, including any script you'll write. Then end with the line:
 ` + botActionPrefix + ` approve
-The Slack bot asks the user to approve, and you'll carry the plan out in this same conversation. Until then, don't request publish, unpublish, or create_beam. Don't mention plan mode, plan files, or ExitPlanMode.
+The Slack bot asks the user to approve, and you'll carry the plan out in this same conversation. Until then, don't request publish, unpublish, create_beam, or tell. Don't mention plan mode, plan files, or ExitPlanMode.
 `
 
 func botPrompt(beam, username string, created, planning bool, earlier, request string) string {

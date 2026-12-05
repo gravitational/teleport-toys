@@ -554,14 +554,15 @@ case "$3 $4" in
 "beams ls") echo '[{"id":"mine","owner":"alice@example.com"}]' ;;
 "beams exec")
   case "$6" in
-  *"'plan'"*) printf 'Plan:\n- write check.sh\n- run it\nBEAMS_BOT_ACTION: approve\nBEAMS_BOT_ACTION: publish\n' ;;
-  *) printf 'Done: HTTP 200.\nBEAMS_BOT_ACTION: publish\n' ;;
+  *"'plan'"*) printf 'Plan:\n- write check.sh\n- run it\nBEAMS_BOT_ACTION: approve\nBEAMS_BOT_ACTION: publish\nBEAMS_BOT_ACTION: tell Priya :: check.sh is running\n' ;;
+  *) printf 'Done: HTTP 200.\nBEAMS_BOT_ACTION: publish\nBEAMS_BOT_ACTION: tell Priya :: check.sh is running\n' ;;
   esac ;;
 "beams publish") echo '{"id":"mine","url":"https://mine.example"}' ;;
 *) echo ok ;;
 esac
 `
 	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	slack := &fakeSlack{}
 	runner := BeamsCommandRunner{
 		Config: BeamsConfig{
 			TSHPath:     tshPath,
@@ -570,6 +571,8 @@ esac
 			Users:       map[string]string{"UALICE": "alice@example.com"},
 		},
 		MintIdentity: fakeMint,
+		FindPeople:   slack.find,
+		Post:         slack.post,
 	}
 	ctx := t.Context()
 	_, err := runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
@@ -585,6 +588,7 @@ esac
 	require.Contains(t, string(calls), `'claude' '-p' '--permission-mode' 'plan'`)
 	require.NotContains(t, string(calls), "dangerously")
 	require.NotContains(t, string(calls), "beams publish")
+	require.Empty(t, slack.posts, "nobody is messaged before the plan is approved")
 
 	// Anything but yes or no revises the plan, still in plan mode.
 	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "yes, but check example.org too")
@@ -607,6 +611,7 @@ esac
 	calls, err = os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Regexp(t, `'claude' '-p' '--dangerously-skip-permissions' '--resume' '[0-9a-f-]{36}' 'The user approved your plan.`, string(calls))
+	require.Equal(t, []string{"C1 1700000000.013000 <@UPRIYA> message from <@UALICE>: check.sh is running"}, slack.posts)
 
 	// No drops a plan.
 	_, err = runner.Ask(ctx, "T1", "UALICE", thread, "now delete the script")
