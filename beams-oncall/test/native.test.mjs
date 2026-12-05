@@ -125,6 +125,8 @@ test("native requests fail closed until approval and assume exactly their own gr
   await assert.rejects(gate.require(), /assumed access expired/);
   writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["other-request"], valid_until: new Date(Date.now() + 60_000).toISOString() }));
   await assert.rejects(gate.require(), /holds another access request \(other-request\)/);
+  writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["other-request", "request-id"], valid_until: new Date(Date.now() + 60_000).toISOString() }));
+  await assert.rejects(gate.require(), /holds another access request \(other-request, request-id\)/, "another request's roles would apply to plan commands");
   assert.equal(fixture.callsFor("login").length, 1);
 });
 

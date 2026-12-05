@@ -56,7 +56,7 @@ export class ApprovalGate {
     )).active;
     if (active?.active_requests?.length) {
       const until = Date.parse(active.valid_until ?? "");
-      const reason = !active.active_requests.includes(this.config.requestId)
+      const reason = active.active_requests.length !== 1 || active.active_requests[0] !== this.config.requestId
         ? `executor holds another access request (${active.active_requests.join(", ")})`
         : !(until > Date.now()) ? `assumed access expired at ${active.valid_until}` : undefined;
       return { cr: this.deployedPlan, approved: !reason, reason, assumed: true };
