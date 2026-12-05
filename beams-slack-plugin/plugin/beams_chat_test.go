@@ -200,7 +200,8 @@ func TestFindLLMApp(t *testing.T) {
 	var servers fakeAppLister
 	for _, name := range []string{"anthropic", "openai"} {
 		app, err := types.NewAppV3(types.Metadata{Name: name, Labels: map[string]string{llmAppLabel: "llm"}},
-			types.AppSpecV3{URI: "http://localhost", PublicAddr: name + ".example.teleport.sh"})
+			types.AppSpecV3{URI: "http://localhost", PublicAddr: name + ".example.teleport.sh",
+				LLM: &types.LLM{Models: []*types.LLM_Model{{Name: name + "-first"}, {Name: name + "-second"}}}})
 		require.NoError(t, err)
 		server, err := types.NewAppServerV3FromApp(app, "host", "host-id")
 		require.NoError(t, err)
@@ -209,7 +210,7 @@ func TestFindLLMApp(t *testing.T) {
 	runner := BeamsCommandRunner{Apps: servers}
 	app, err := runner.findLLMApp(t.Context(), "openai")
 	require.NoError(t, err)
-	require.Equal(t, llmApp{Name: "openai", PublicAddr: "openai.example.teleport.sh"}, app)
+	require.Equal(t, llmApp{Name: "openai", PublicAddr: "openai.example.teleport.sh", Model: "openai-first"}, app)
 	_, err = runner.findLLMApp(t.Context(), "gemini")
 	require.Error(t, err)
 }

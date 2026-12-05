@@ -54,9 +54,6 @@ const (
 	// answering.
 	chatMaxReasoningTokens = 4096
 	chatTimeout            = 2 * time.Minute
-
-	defaultChatClaudeModel = "claude-sonnet-4-5"
-	defaultChatCodexModel  = "gpt-5"
 )
 
 // appLister lists Teleport resources; the plugin's Teleport client satisfies it.
@@ -69,6 +66,8 @@ type appLister interface {
 type llmApp struct {
 	Name       string
 	PublicAddr string
+	// Model is the first model the app lists, used unless the config names one.
+	Model string
 }
 
 // chatMessage is one turn of a chat thread. Images go to the model with the
@@ -188,9 +187,12 @@ func callLLMApp(ctx context.Context, s beamsSession, agent string, messages []ch
 	if err != nil {
 		return "", trace.Wrap(err)
 	}
-	model := cmp.Or(s.runner.Config.ChatClaudeModel, defaultChatClaudeModel)
+	model := cmp.Or(s.runner.Config.ChatClaudeModel, app.Model)
 	if agent == agentCodex {
-		model = cmp.Or(s.runner.Config.ChatCodexModel, defaultChatCodexModel)
+		model = cmp.Or(s.runner.Config.ChatCodexModel, app.Model)
+	}
+	if model == "" {
+		return "", trace.NotFound("Teleport app %q lists no models", app.Name)
 	}
 	last := messages[len(messages)-1]
 	s.logRequest(ctx, "chat", last.Content,
@@ -227,7 +229,11 @@ func (r BeamsCommandRunner) findLLMApp(ctx context.Context, name string) (llmApp
 			continue
 		}
 		if app := server.GetApp(); app.GetName() == name {
-			return llmApp{Name: app.GetName(), PublicAddr: app.GetPublicAddr()}, nil
+			found := llmApp{Name: app.GetName(), PublicAddr: app.GetPublicAddr()}
+			if llm := app.GetLLM(); llm != nil && len(llm.Models) > 0 {
+				found.Model = llm.Models[0].Name
+			}
+			return found, nil
 		}
 	}
 	return llmApp{}, trace.NotFound("no Teleport LLM app named %q", name)

@@ -190,7 +190,7 @@ All settings are under `[beams]` in `config.toml`. See
 | `claude_timeout`, `codex_timeout` | `15m` | Time limit for agent runs |
 | `claude_args`, `codex_args` | permission-bypass flags | Extra flags for `/beams claude` and `/beams codex` |
 | `claude_skip_approval` | `false` | Lets Claude Code act on bot requests without plan approval |
-| `chat_claude_model`, `chat_codex_model` | `claude-sonnet-4-5`, `gpt-5` | Models for quick answers |
+| `chat_claude_model`, `chat_codex_model` | first model the app lists | Models for quick answers |
 | `disable_chat` | `false` | Sends every request to a beam |
 | `omit_request_text` | `false` | Leaves request text out of the request log |
 
