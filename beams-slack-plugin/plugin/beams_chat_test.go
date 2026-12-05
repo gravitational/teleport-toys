@@ -214,6 +214,17 @@ func TestFindLLMApp(t *testing.T) {
 	require.Equal(t, llmApp{Name: "openai", PublicAddr: "openai.example.teleport.sh", Model: "openai-first"}, app)
 	_, err = runner.findLLMApp(t.Context(), "gemini")
 	require.Error(t, err)
+
+	// An app that lists no models sends the request to a beam, before any
+	// certificate is minted (minting would fail here: no delegation client).
+	noModels, err := types.NewAppV3(types.Metadata{Name: "anthropic", Labels: map[string]string{llmAppLabel: "llm"}},
+		types.AppSpecV3{URI: "http://localhost", PublicAddr: "anthropic.example.teleport.sh"})
+	require.NoError(t, err)
+	server, err := types.NewAppServerV3FromApp(noModels, "host", "host-id")
+	require.NoError(t, err)
+	s := beamsSession{runner: BeamsCommandRunner{Apps: fakeAppLister{server}}, delegation: testSessionID}
+	_, err = callLLMApp(t.Context(), s, agentClaude, []chatMessage{{Role: "user", Content: "hi"}})
+	require.True(t, trace.IsNotFound(err), "%v", err)
 }
 
 func TestBotAcknowledgesChatAndBeamWorkDifferently(t *testing.T) {

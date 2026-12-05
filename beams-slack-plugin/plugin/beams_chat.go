@@ -183,16 +183,16 @@ func callLLMApp(ctx context.Context, s beamsSession, agent string, messages []ch
 	if err != nil {
 		return "", trace.Wrap(err)
 	}
-	cert, sessionID, err := s.appCertificate(ctx, app)
-	if err != nil {
-		return "", trace.Wrap(err)
-	}
 	model := cmp.Or(s.runner.Config.ChatClaudeModel, app.Model)
 	if agent == agentCodex {
 		model = cmp.Or(s.runner.Config.ChatCodexModel, app.Model)
 	}
 	if model == "" {
 		return "", trace.NotFound("Teleport app %q lists no models", app.Name)
+	}
+	cert, sessionID, err := s.appCertificate(ctx, app)
+	if err != nil {
+		return "", trace.Wrap(err)
 	}
 	last := messages[len(messages)-1]
 	s.logRequest(ctx, "chat", last.Content,
