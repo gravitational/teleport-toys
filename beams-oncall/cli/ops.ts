@@ -323,9 +323,15 @@ async function ownedBinding(beam: { id: string; uuid: string; owner?: string }, 
 async function executorRequest(beamUuid: string, requestId: string, cr: CR): Promise<AccessRequest | undefined> {
   const listed = await beamExec(beamUuid, ["tsh", "--proxy", getProxy(), "request", "ls", "--format", "json", "--my-requests"], { echo: false });
   if (listed.code === 0) return normalizeRequests(JSON.parse(listed.stdout)).find((item) => item.id === requestId);
-  const active = (JSON.parse(await beamExecOk(beamUuid, ["tsh", "--proxy", getProxy(), "status", "--format=json"], { echo: false })) as TshStatus).active;
+  const [status, config] = await Promise.all([
+    beamExecOk(beamUuid, ["tsh", "--proxy", getProxy(), "status", "--format=json"], { echo: false }),
+    beamExecOk(beamUuid, ["cat", "/home/beams/plan-runner/config.sh"], { echo: false }),
+  ]);
+  const active = (JSON.parse(status) as TshStatus).active;
   if (!active?.active_requests?.includes(requestId)) throw new Error(`executor request lookup failed (exit ${listed.code}): ${listed.stderr.trim()}`);
-  return { id: requestId, user: cr.executor!.username, roles: [], state: "APPROVED", reason: serializeCR(cr), created: "", expires: active.valid_until ?? "", accessExpiry: active.valid_until };
+  // plan-runner assumed it only after checking that it requests exactly this role (bootstrap.sh writes ROLE).
+  const role = /^ROLE=(.+)$/m.exec(config)?.[1];
+  return { id: requestId, user: cr.executor!.username, roles: role ? [role] : [], state: "APPROVED", reason: serializeCR(cr), created: "", expires: active.valid_until ?? "", accessExpiry: active.valid_until };
 }
 
 function cachedRuns(): CRRun[] {

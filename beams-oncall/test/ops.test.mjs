@@ -50,6 +50,7 @@ else if(a[2] === 'beams' && a[3] === 'exec') {
   if(remote[0] === 'tsh' && remote.includes('status')) console.log(JSON.stringify({active:data.assumed ? {active_requests:[data.assumed],valid_until:'2030-01-01T00:00:00Z'} : {}}));
   else if(remote[0] === 'tsh' && data.assumed) { console.error('ERROR: bot should not have active requests'); process.exit(1); }
   else if(remote[0] === 'tsh') console.log(JSON.stringify(data.requests));
+  else if(remote[0] === 'cat') console.log("PROXY=teleport.example.com:443\\nKUBE_CLUSTER=example\\nROLE=write");
   else if(remote[0] === 'node') {
     const decoded = require(${JSON.stringify(join(process.cwd(), "node_modules/shell-quote"))}).parse(remote.join(' '));
     const files = {
@@ -260,9 +261,10 @@ test("an executor that has assumed its request still lists it and shows it in st
   assert.equal(request.visibility, "owned");
   assert.equal(request.state, "APPROVED");
   assert.equal(request.accessExpiry, "2030-01-01T00:00:00Z");
+  assert.deepEqual(request.roles, ["write"]);
   const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, new RegExp(`request ${id}\\n.*state:   APPROVED`, "s"));
+  assert.match(result.stdout, new RegExp(`request ${id}\\n.*roles:   write\\n.*state:   APPROVED`, "s"));
   f.data.assumed = "00000000-0000-4000-8000-000000000009"; f.save();
   assert.equal((await listCRs())[0].visibility, "snapshot", "a different assumed request proves nothing about this one");
 });
