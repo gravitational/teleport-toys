@@ -1,252 +1,232 @@
-# Teleport Beams Bot for Slack
+# Slack: Run agents in beams from Slack
 
-<img src="assets/icon.png" alt="Teleport Beams Bot" width="128" align="right">
+Ask for work in Slack. A bot does it in one of your beams, as you, and asks before it changes anything.
 
-Teleport Beams Bot is an operations agent for Slack, built on
-[Teleport Beams](https://www.beams.run/docs/). Describe a problem or a
-task in Slack. The bot does the work in a beam (a short-lived cloud runtime
-with Claude Code and Codex preinstalled), reaches your infrastructure through
-Teleport, keeps the right people informed, and asks for your approval before
-it changes anything.
-
-> @Teleport Beams Bot the live website is down
+Teleport Beams Bot runs Claude Code or Codex in your beams from a Slack thread. Mention it with a task, read its plan, and reply **yes**. It does the work and replies with the result or a link to a page it published. It also answers quick questions without a beam, and lists, creates and deletes your beams.
 
 > @Teleport Beams Bot build a status page for our API and publish it
 
-Every action is **traceable to a human user**. The bot works through a
-Teleport identity delegation that each user grants, so it can only reach what
-that user can reach, beams it creates belong to that user, and every step is recorded in
-Teleport's audit log under their name.
-
-> [!NOTE]
-> This project is part of
-> [`gravitational/teleport-toys`](https://github.com/gravitational/teleport-toys),
-> a collection of examples from the Teleport team. It is not an officially
-> supported Teleport product.
-
-## Features
-
-- **Work in a beam.** Ask for code, a web page, a script, or an
-  investigation. Claude Code (or Codex, if you say "use codex") works in one of
-  your beams, proposes a plan, waits for your **yes**, then does the work and
-  replies with the result or a link.
-- **Notify people.** "Tell Priya the site is down" posts to Priya in the thread,
-  or sends her a direct message, immediately.
-- **Quick answers.** Questions that don't need a computer ("what's the curl
-  command to check a site?") are answered in seconds through Teleport's model
-  proxy, without starting a beam.
-- **Attachments.** Logs, configs, and screenshots attached to a message are
-  copied into your beam for the agent. Small images go directly to the model.
-- **Beam management.** "How many beams do I have?", "create a new beam",
-  "delete curious-shield", or use the `/beams` slash command.
-
-Talk to the bot by mentioning it in a channel (`@Teleport Beams Bot ...`),
-sending it a direct message, starting a channel message with
-"Teleport Beams Bot", or replying in a thread it is already working in. Ask
-"what is a beam?" for a short overview.
+Every action runs under the Teleport identity of the person who asked. The bot reaches only what that person can reach, the beams it creates belong to them, and Teleport's audit log records each step under their name.
 
 ## How it works
 
-```text
-Slack ──Socket Mode──▶ teleport-slack (this plugin) ──tsh, as the user──▶ the user's beams
-                         │                                                  │
-                         │ per-user delegated certificates                  ├─ claude -p / codex exec
-                         ▼                                                  └─ tsh ssh to servers
-                       tbot (Machine ID identity)
+The bot is Teleport's Slack access plugin with a Beams app added. It runs in Docker Compose next to `tbot`, which keeps the bot's Machine ID identity current. It connects to Slack over Socket Mode, so it needs no inbound port or public URL.
+
+The bot never acts on beams as itself:
+
+1. It matches each Slack user to the Teleport user with the same email address. That user needs the role set in `required_role`, which is `beam-user` in the example config.
+2. The first time someone asks for work, the bot sends them a `tsh delegation create-session` command in a direct message. Only the user can create that session, and Teleport asks for MFA. The user replies with the session ID.
+3. For each command, the bot uses the session to get a short-lived certificate for that user, then runs `tsh` as them. Quick answers go to the cluster's `anthropic` or `openai` app with the same kind of certificate.
+
+Claude Code starts in plan mode and changes nothing until the user approves its plan.
+
+## Prerequisites
+
+- A Beams cluster, and permission to create bots and join tokens.
+- A Slack workspace where you can install apps.
+- Docker with Compose, on a machine that stays on. The bot runs all the time, and beams expire after 11 hours, so it can't run in a beam.
+- For each person who will use the bot: a Teleport user whose username is their Slack email address and who has the `beam-user` role, and `tsh` with MFA on their computer. Someone who signs in with SSO has to sign in to Teleport once before the bot can find them. If your usernames aren't email addresses, map Slack users to Teleport users in `[beams.users]` (see [Settings](#settings)).
+
+**Install the client tools and sign in**
+
+Beams is a [Teleport](https://goteleport.com) project and uses [official Teleport client tools](https://goteleport.com/download/client-tools/), which include `tsh` and `tctl`. Cluster: `example.beams.run`. Edit this example to use your cluster name. Add `--auth=passwordless` for a passkey, or `--user=you@example.com` for a password and MFA.
+
+**Local terminal**
+
+```sh
+tsh version
+tsh login --proxy='example.beams.run'
 ```
 
-- The bot extends Teleport's Slack access plugin with a Beams app. The Go
-  source is in [`plugin/`](plugin/), and [`upstream.patch`](upstream.patch)
-  adds the small hooks it needs to the plugin. The image builds against a
-  current Teleport release and bundles a matching `tsh`.
-- Slack connects over **Socket Mode**, so the plugin needs no inbound ports or
-  public URL.
-- A `tbot` sidecar keeps the plugin's Machine ID identity current. For each
-  command, the plugin uses that identity to request a short-lived certificate
-  for the requesting user from the delegation session that user granted. The
-  plugin never acts on beams as itself.
-- Slack users are matched to Teleport users by email address, and only users
-  who hold `required_role` (default `beam-user`) can use the bot.
+## 1. Create the Slack app
 
-## Quick start
+1. At <https://api.slack.com/apps>, click **Create New App**, choose **From a manifest**, pick your workspace, and paste the contents of [`slack-app-manifest.yaml`](slack-app-manifest.yaml).
+2. Under **Basic Information → App-Level Tokens**, generate a token with the `connections:write` scope. Copy the `xapp-...` token.
+3. Under **Basic Information → Display Information**, upload [`assets/icon.png`](assets/icon.png) as the app icon.
+4. Click **Install to Workspace**. Under **OAuth & Permissions**, copy the **Bot User OAuth Token** (`xoxb-...`).
 
-**Prerequisites**
+## 2. Create the Teleport bot
 
-- A Teleport Beams tenant ([beams.run](https://www.beams.run/))
-- `tsh` and `tctl`, signed in as a user who can create bots
-- A Slack workspace where you can install apps
-- Docker with Compose
+The bot gets `access-plugin`, which lets it look up Teleport users by email address, and `beam-user`.
 
-**1. Create the Slack app.** At <https://api.slack.com/apps>, choose
-**Create New App → From a manifest** and paste
-[`slack-app-manifest.yaml`](slack-app-manifest.yaml). Then:
-
-- Under **Basic Information → App-Level Tokens**, create a token with the
-  `connections:write` scope. This is the `xapp-…` token.
-- Under **Basic Information → Display Information**, upload
-  [`assets/icon.png`](assets/icon.png) and set the background color to
-  `#3B2A9E`.
-- Click **Install to Workspace** and copy the **Bot User OAuth Token**
-  (`xoxb-…`) from **OAuth & Permissions**.
-
-**2. Create the Teleport bot.**
+**Teleport administrator terminal**
 
 ```sh
 tctl bots add teleport-beams-bot --roles=access-plugin,beam-user
-tctl bots instances add teleport-beams-bot   # prints a one-time join token
 ```
+<!-- CHECK -->
 
-The `access-plugin` role lets the bot look up users for the email match. Beam
-actions run as each user, not as the bot.
+The command prints a join token. Copy it for the next step. `tbot` uses it only for its first join.
 
-**3. Configure and start.** From this directory:
+## 3. Configure the bot
+
+**Local terminal**
 
 ```sh
+git clone https://github.com/gravitational/teleport-toys.git
+cd teleport-toys/beams-slack-plugin
 cp config.toml.example config.toml
-# In config.toml and tbot.yaml, replace example.beams.run
-# with your tenant's address.
+```
 
+In `config.toml` and `tbot.yaml`, replace `example.beams.run` with your cluster's address. Then save your two Slack tokens and the join token:
+
+```sh
 mkdir -p secrets
 printf '%s' 'xoxb-...'     > secrets/slack-bot-token
 printf '%s' 'xapp-...'     > secrets/slack-app-token
 printf '%s' '<join-token>' > secrets/tbot-token
-
-docker compose up -d --build   # the first build takes several minutes
-docker compose logs -f         # wait for "Receiving Socket Mode events"
 ```
 
-**4. Try it.** Invite the app to a channel with `/invite @Teleport Beams Bot`
-and ask "what can I do with beams?"
+Git ignores `config.toml` and `secrets/`, so the tokens stay out of commits.
 
-### Authorizing the bot
+## 4. Start the bot
 
-The first time someone asks the bot to do work, it sends them a direct message
-with a `tsh delegation create-session ...` command. The user runs it (Teleport
-requires MFA, and only the user can create their own delegation), then replies
-with the session ID. The bot resumes the original request in its thread.
-Delegations last up to 7 days, after which the bot asks again.
+**Local terminal**
 
-## Usage
+```sh
+docker compose up -d --build
+docker compose logs -f
+```
 
-### Work in a beam
+The first build clones Teleport and takes a few minutes. The bot is ready when the log shows `Receiving Socket Mode events`. <!-- CHECK --> Press Ctrl-C to stop following the log. The bot keeps running.
 
-1. The bot chooses a beam: the one this thread already uses, one you name, or
-   your most recent. If you have none, it creates one that you own.
-2. Claude Code first runs in **plan mode** and posts its plan with "Reply
-   *yes* to go ahead, or tell me what to change." Reply **yes** to carry it
-   out, **no** to cancel, or anything else to revise the plan. Codex acts
-   without a plan step.
-3. When the agent needs to `publish` (expose port 8080 as a Teleport app only
-   you can open), `unpublish`, or create another beam, the bot does it for the
-   agent.
-4. Reply in the same thread to keep going ("make the title bigger"). The bot
-   handles one request per thread at a time and queues newer messages.
+## 5. Connect your Slack account
 
-"Delete curious-shield", "delete this beam", and "delete all my beams" are
-handled by the bot directly.
-
-### Quick answers
-
-Questions that don't need a computer go to your tenant's `anthropic` app (or
-`openai` when you say "use codex") through Teleport's app proxy, as you. If the
-request needs a computer after all, the model hands it to a beam along with the
-conversation so far. Set `disable_chat = true` to send every request to a beam.
-
-### Slash commands
+In a Slack channel, invite the bot and ask it for something you can open:
 
 ```text
-/beams help | status | ls
-/beams add [--region=<region>]
-/beams exec <name> <command...>
-/beams claude <name> [--continue] <prompt...>
-/beams codex <name> [--continue] <prompt...>
-/beams publish <name> [--tcp]  |  unpublish <name>  |  rm <name>
-/beams connect [<session-id>]  |  disconnect
+/invite @Teleport Beams Bot
+@Teleport Beams Bot build a web page that says Hello from Slack, and publish it
 ```
 
-Replies are visible only to you. `exec` runs a single shell string, so quote
-commands that use `&&` or pipes, and put a command's flags after `--`
-(`/beams exec <name> -- ls -la`). Other tsh flags are refused. A new beam can
-take a moment to accept connections; commands retry for up to 3 minutes.
+The first time, the bot says in the thread that it sent you a direct message. The message holds a command like this one:
 
-## Configuration
+```sh
+tsh delegation create-session --proxy=example.beams.run:443 --user=you@example.com --bot=teleport-beams-bot --allow-all --session-ttl=168h
+```
 
-All settings are under `[beams]` in `config.toml`. See
-[`config.toml.example`](config.toml.example) for a complete file.
+Run it on your computer. Teleport asks for MFA and prints a session ID. Reply to the bot's direct message with that ID, and the bot picks up your request in its thread. `/beams connect <session-id>` works too.
 
-| Key | Default | Description |
+The session lasts 7 days, the most Teleport allows. Each person who uses the bot does this once. When the session expires, the bot sends a new command.
+
+## 6. Approve the plan and open the result
+
+Claude Code looks at your request in plan mode and replies with a plan that ends with this line:
+
+```text
+Reply *yes* to go ahead, or tell me what to change.
+```
+
+Reply **yes** to go ahead, **no** to cancel, or anything else to change the plan. If you have no beam, the bot creates one for you. A new beam can take up to 3 minutes to accept connections. When the work is done, the bot replies with a link to the published page. Open it. Teleport serves it like any other app, so only people whose roles allow it can open it.
+
+Check that the beam belongs to you:
+
+**Local terminal**
+
+```sh
+tsh beams ls
+```
+
+The beam the bot worked in is in your list. Reply in the same thread to keep going ("make the heading bigger"). The bot stays in the same beam and the agent remembers the conversation.
+
+To reach the bot, mention it, send it a direct message, start a channel message with "Teleport Beams Bot", or reply in a thread it's working in. You can also ask it to:
+
+- **Use Codex.** Start with "use codex to ...". Codex works without a plan step.
+- **Read attachments.** The bot copies attached files into the beam under `/tmp/slack-attachments/`. Small images also go to the model.
+- **Answer a quick question.** "What's the curl command to check a site's certificate?" goes to the cluster's `anthropic` app (`openai` after "use codex"), with no beam. If the model finds that the request needs a computer, it hands it to a beam along with the conversation so far.
+- **Tell someone.** `tell <name> the page is up` posts the message to that person right away, in the thread or as a direct message. When Claude Code works from a plan, it messages people only after you approve the plan.
+- **Manage beams.** "How many beams do I have?", "create a new beam", `delete <beam-name>`, "delete this beam" or "delete all my beams".
+
+## Slash commands
+
+The bot's replies to `/beams` are visible only to you.
+
+| Command | What it does |
+| --- | --- |
+| `/beams help` | Lists these commands |
+| `/beams connect [<session-id>]` | Saves a session ID, or with no ID sends you the command that creates one |
+| `/beams disconnect` | Makes the bot forget your session |
+| `/beams status` | Shows whether you're connected, and as which Teleport user |
+| `/beams ls` | Lists your beams |
+| `/beams add [--region=<region>]` | Creates a beam |
+| `/beams exec <name> <command...>` | Runs a shell command in a beam |
+| `/beams claude <name> [--continue] <prompt...>` | Runs Claude Code in a beam, with no plan step |
+| `/beams codex <name> [--continue] <prompt...>` | Runs Codex in a beam |
+| `/beams publish <name> [--tcp]` | Publishes the beam's port 8080 |
+| `/beams unpublish <name>` | Stops publishing |
+| `/beams rm <name>` | Deletes a beam |
+
+`exec` runs a single shell string, so quote commands that use `&&` or pipes, and put a command's flags after `--`, as in `/beams exec <name> -- ls -la`.
+
+## Settings
+
+All settings are under `[beams]` in `config.toml`. These are the ones you might change. The rest have working defaults.
+
+| Key | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `false` | Enables `/beams` and the bot |
-| `bot_name` | | Machine ID bot that users delegate to (**required**) |
-| `required_role` | | Teleport role a user must hold (this or `users` is **required**) |
-| `users` | | `"<slack-user-id>" = "<teleport-user>"` overrides that skip the role check |
-| `proxy` | `teleport.addr` | Tenant proxy address for `tsh` |
-| `plugin_identity` | `teleport.identity` | Identity file written by `tbot` |
-| `profiles_dir` | temp dir | Per-user state (delegation sessions, threads) |
-| `tsh_path` | `tsh` | Path to the `tsh` binary |
-| `delegation_ttl` | `168h` | Session length in the suggested `tsh` command (maximum 7 days) |
-| `identity_ttl` | `15m` | Lifetime of each per-command certificate |
-| `command_timeout` | `2m` | Time limit for `tsh` commands |
-| `claude_timeout`, `codex_timeout` | `15m` | Time limit for agent runs |
-| `claude_args`, `codex_args` | permission-bypass flags | Extra flags for `/beams claude` and `/beams codex` |
-| `claude_skip_approval` | `false` | Lets Claude Code act on bot requests without plan approval |
-| `chat_claude_model`, `chat_codex_model` | first model the app lists | Models for quick answers |
+| `bot_name` | none, required | The Teleport bot from step 2 |
+| `required_role` | none | The role a Slack user's Teleport user needs. The example sets `beam-user`. |
+| `[beams.users]` | none | `"<slack-user-id>" = "<teleport-user>"` pairs for users whose Teleport username isn't their Slack email. These users skip the role check. |
+| `chat_claude_model`, `chat_codex_model` | the first model the cluster's app lists | Models for quick answers |
 | `disable_chat` | `false` | Sends every request to a beam |
-| `omit_request_text` | `false` | Leaves request text out of the request log |
+| `delegation_ttl` | `168h` | Session length in the command the bot sends |
 
-Socket Mode reads the `xapp-` token from `review.app_token`. Access request
-review itself stays disabled.
+You need `required_role`, `[beams.users]`, or both. Restart the bot after a change with `docker compose restart`.
 
 ## Security and audit
 
-- Beam actions, agent runs, and quick answers all run under the requesting
-  user's Teleport identity, from a certificate issued per command from that
-  user's delegation. Teleport RBAC and beam ownership apply as usual.
-- Per-command certificates are written to `0600` temporary files and deleted
-  after use. The plugin's own identity is mounted read-only.
-- Work in a beam is an SSH command, so Teleport's audit log records the full
-  command, including the prompt. Quick answers are recorded as app sessions,
-  and the bot also writes each question and answer into the user's newest beam
-  so the text appears in the audit log.
-- The plugin logs one `Beams bot request` line per request: who asked, the
-  Teleport user it ran as, the kind of request, and the request text (unless
-  `omit_request_text` is set). Delegation session IDs are never logged.
-- Coding agents run inside the beam with tool permissions enabled (Claude Code
-  only after you approve its plan). Beams are short-lived, but anything a beam
-  can reach is reachable by whoever writes the prompt. Grant `beam-user`
-  accordingly.
+- Teleport roles and beam ownership apply as usual, because every command runs as the user who asked. The bot writes each per-command certificate to a temporary file only it can read, and deletes it after use.
+- Work in a beam is an SSH command, so Teleport's audit log records the full command, prompt included. Quick answers show up as app sessions, and the bot also writes each question and answer into the user's newest beam so the text reaches the audit log.
+- The bot logs one `Beams bot request` line per request: who asked, the Teleport user it ran as, the kind of request and the request text. Set `omit_request_text = true` to leave the text out. Session IDs are never logged.
+- After you approve a plan, Claude Code runs with its tool permissions on. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so grant `beam-user` with that in mind.
+
+## Troubleshooting
+
+- **`no Teleport user "<email>"; sign in to Teleport once, then retry`.** No Teleport user has that Slack email address. SSO users must sign in once. If the username is something else, add the Slack user to `[beams.users]`.
+- **`Teleport user "<email>" does not have the "beam-user" role`.** Give the user the role, or change `required_role`.
+- **`your Slack profile has no email address`, or `Slack did not return the file; the app needs the files:read scope`.** The Slack app is missing a scope. Compare its scopes with [`slack-app-manifest.yaml`](slack-app-manifest.yaml) and reinstall it.
+- **`Your authorization has expired.`** Your session ran out. Run the new command in the message, and reply with the new session ID.
+- **A quick answer fails with `model API returned 400 Bad Request` and `requested model ... is not supported`.** `chat_claude_model` or `chat_codex_model` names a model your cluster doesn't have. Remove the setting, or set a model your cluster lists (see [Built-in inference](https://www.beams.run/docs/llm/built-in/)).
+- **The bot never logs `Receiving Socket Mode events`.** Run `docker compose logs tbot`. If the join token expired or was already used, make a new one with `tctl bots instances add teleport-beams-bot`, save it in `secrets/tbot-token`, and run `docker compose up -d` again.
+- **`permission denied` in the logs for `config.toml`, `tbot.yaml` or a file in `secrets/`.** Your umask made the files readable only by you, and the containers run as UID 10001. Run `sudo chown -R 10001 secrets` and `chmod a+r config.toml tbot.yaml`, then `docker compose up -d`. `config.toml` and `tbot.yaml` hold only paths, no secrets.
+
+## Limitations
+
+- The bot works on one request per thread at a time. If you send more while it works, it keeps only the newest and runs it next.
+- Replies longer than 2,800 bytes are cut off with `… output truncated`.
+- `/beams disconnect` and stopping the bot don't end a session. `tsh` has no command to revoke one, so it stays valid until it expires.
+
+## Clean up
+
+Stop the bot and delete its volumes, which hold its identity and everyone's saved sessions:
+
+**Local terminal**
+
+```sh
+docker compose down -v
+```
+
+Remove the Teleport bot:
+
+**Teleport administrator terminal**
+
+```sh
+tctl bots rm teleport-beams-bot
+```
+
+Delete the Slack app at <https://api.slack.com/apps>. Remove the beams the bot made for you with `tsh beams ls` and `tsh beams rm <beam-name>`. Sessions expire on their own.
+
+## What's next?
+
+- Publish a service from a beam yourself, over HTTP or TCP: [Publish](https://www.beams.run/docs/runtime/publish/).
+- See which models your cluster serves for quick answers: [Built-in inference](https://www.beams.run/docs/llm/built-in/).
+- Let an agent ask for temporary access to a resource, with a human review: [Access requests](https://www.beams.run/docs/identity/access-requests/).
+- Build your team's tools into a beam image with a [phase](https://www.beams.run/docs/phases/getting-started/). Start a beam from it with `/beams add --phase=<phase>`, then name that beam in your request.
 
 ## Development
 
-```sh
-make test     # first run clones Teleport into .teleport/
-make vet
-make build    # bin/teleport-slack
-make image    # docker build
-```
-
-[`scripts/teleport-tree.sh`](scripts/teleport-tree.sh) checks out the pinned
-Teleport release, applies `upstream.patch`, and links `plugin/*.go` into
-`integrations/access/slack/`. Edit files in `plugin/` and test in place. If you
-change Teleport's own files in that directory, run `make patch` to update
-`upstream.patch`. Tests use a fake `tsh`, so they need no Teleport cluster or
-Slack workspace.
-
-```text
-plugin/                  Beams app source (Go, package slack)
-upstream.patch           hooks into Teleport's Slack plugin
-Dockerfile               Teleport + upstream.patch + plugin/ → image with tsh
-docker-compose.yml       tbot and the plugin
-slack-app-manifest.yaml  Slack app definition
-config.toml.example      plugin configuration
-tbot.yaml                tbot configuration
-```
-
-To upgrade Teleport, change `TELEPORT_REF` and `TSH_VERSION` in the
-`Dockerfile` and the `tbot` image tag in `docker-compose.yml`, then run
-`make clean test`.
+Run the tests with `make test`. The first run clones Teleport into `.teleport/`.
 
 ## License
 
-AGPL-3.0, the same license as the Teleport source this project extends. See
-[LICENSE](LICENSE).
+AGPL-3.0, the same license as the Teleport source this project extends. See [LICENSE](LICENSE).
