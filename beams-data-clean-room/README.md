@@ -123,7 +123,7 @@ Steps 6 to 8 move the Org Health data from the sample CSV to a PostgreSQL databa
 
 You need two roles:
 
-- `postgres-demo-host` lets the database beam sign its database certificate and create its own join token. It's the role from the PostgreSQL guide.
+- `clean-room-db-host` lets the database beam sign its database certificate and create its own join token. It has the same rules as the PostgreSQL guide's `postgres-demo-host` role, under its own name, so this guide never replaces or deletes that role.
 - `clean-room-reader` is the only role the worker beam gets in database mode. It allows the sample database only as `readonly_analyst`, a PostgreSQL user that can read the view and nothing else, plus the cluster's LLM endpoints, so Claude can run:
 
 ```yaml
@@ -148,7 +148,7 @@ spec:
    **Local terminal**
 
    ```sh
-   tctl create -f database/postgres-demo-host.yaml
+   tctl create -f database/clean-room-db-host.yaml
    tctl create -f database/clean-room-reader.yaml
    ```
 
@@ -159,12 +159,12 @@ spec:
    ```sh
    me=$(tsh status --format=json | jq -r .active.username)
    roles=$(tctl get "users/$me" --format=json | jq -r '.[0].spec.roles | join(",")')
-   tctl users update "$me" --set-roles="$roles,postgres-demo-host,clean-room-reader"
+   tctl users update "$me" --set-roles="$roles,clean-room-db-host,clean-room-reader"
    ```
 
 3. Log in again, so that your session includes the new roles.
 
-**Warning:** `postgres-demo-host` can create and replace join tokens of any type. Give it only to the database beam, never to a worker beam.
+**Warning:** `clean-room-db-host` can create and replace join tokens of any type. Give it only to the database beam, never to a worker beam.
 
 ## 7. Start the database beam
 
@@ -174,13 +174,13 @@ spec:
 - The `v_people_coded` view leaves those columns out and shows people and managers as short codes.
 - `readonly_analyst` can read the view and nothing else.
 
-Build the phases, which takes about 2 minutes, then start a beam from `clean-room-postgres`, delegating only `postgres-demo-host`:
+Build the phases, which takes about 2 minutes, then start a beam from `clean-room-postgres`, delegating only `clean-room-db-host`:
 
 **Local terminal**
 
 ```sh
 tsh phase apply -f database/phase.yaml
-tsh beams add --phase=clean-room-postgres --roles=postgres-demo-host --no-share-connected-accounts --no-console
+tsh beams add --phase=clean-room-postgres --roles=clean-room-db-host --no-share-connected-accounts --no-console
 ```
 
 Within a minute, `tsh db ls` lists `hr-demo-db` with the label `env=dummy-hr`.
@@ -326,9 +326,9 @@ Then rebuild the worker image with `tsh phase apply -f phase.yaml`. Run the test
 
    ```sh
    me=$(tsh status --format=json | jq -r .active.username)
-   roles=$(tctl get "users/$me" --format=json | jq -r '[.[0].spec.roles[] | select(. != "postgres-demo-host" and . != "clean-room-reader")] | join(",")')
+   roles=$(tctl get "users/$me" --format=json | jq -r '[.[0].spec.roles[] | select(. != "clean-room-db-host" and . != "clean-room-reader")] | join(",")')
    tctl users update "$me" --set-roles="$roles"
-   tctl rm roles/postgres-demo-host
+   tctl rm roles/clean-room-db-host
    tctl rm roles/clean-room-reader
    ```
 

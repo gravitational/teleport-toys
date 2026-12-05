@@ -1,0 +1,16 @@
+# Teleport role for the database beam. It has the same rules as the beams.run
+# PostgreSQL guide's postgres-demo-host role, under its own name, so this guide
+# never replaces or deletes that role. It lets the beam sign its database
+# server certificate and create its own join token. Never give it to the
+# worker beam.
+kind: role
+version: v8
+metadata:
+  name: clean-room-db-host
+spec:
+  allow:
+    rules:
+      - resources: [database_certificate]
+        verbs: [create]
+      - resources: [token]
+        verbs: [create, update]
