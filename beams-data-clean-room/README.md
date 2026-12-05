@@ -143,7 +143,7 @@ spec:
       teleport.internal/beams/app-type: llm
 ```
 
-1. Create both roles:
+1. Create both roles. `tctl create -f` replaces a role that already has the same name:
 
    **Local terminal**
 
@@ -152,14 +152,14 @@ spec:
    tctl create -f database/clean-room-reader.yaml
    ```
 
-2. You can delegate only roles that you hold. Add both roles to your user while keeping your existing roles:
+2. You can delegate only roles that you hold. Add both roles to your user while keeping your existing roles. `unique` keeps a second run from listing a role twice:
 
    **Local terminal**
 
    ```sh
    me=$(tsh status --format=json | jq -r .active.username)
-   roles=$(tctl get "users/$me" --format=json | jq -r '.[0].spec.roles | join(",")')
-   tctl users update "$me" --set-roles="$roles,clean-room-db-host,clean-room-reader"
+   roles=$(tctl get "users/$me" --format=json | jq -r '.[0].spec.roles + ["clean-room-db-host", "clean-room-reader"] | unique | join(",")')
+   tctl users update "$me" --set-roles="$roles"
    ```
 
 3. Log in again, so that your session includes the new roles.
