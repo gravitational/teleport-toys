@@ -67,14 +67,16 @@ if (process.env.TELEPORT_LOGIN_AGENT_DIR !== '/native/signer' || process.env.TEL
   process.exit(90);
 }
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify(args) + '\\n');
+const active = fs.existsSync(path.join(dir, 'active')) ? JSON.parse(fs.readFileSync(path.join(dir, 'active'), 'utf8')) : undefined;
 if (args.includes('ls')) {
+  // Like Teleport: a bot that has assumed a request may not look requests up.
+  if (active) { console.error('ERROR: bot should not have active requests'); process.exit(1); }
   console.log(fs.readFileSync(path.join(dir, 'requests.json'), 'utf8'));
 } else if (args.includes('status')) {
-  const activeRequests = fs.existsSync(path.join(dir, 'active')) ? ['request-id'] : [];
-  console.log(JSON.stringify({ active: { active_requests: activeRequests } }));
+  console.log(JSON.stringify({ active: active ?? { valid_until: new Date(Date.now() + 3_600_000).toISOString() } }));
 } else if (args.includes('login')) {
   if (!args.includes('--request-id=request-id')) process.exit(91);
-  fs.writeFileSync(path.join(dir, 'active'), 'yes');
+  fs.writeFileSync(path.join(dir, 'active'), JSON.stringify({ active_requests: ['request-id'], valid_until: new Date(Date.now() + 1_800_000).toISOString() }));
 } else if (args.includes('kube')) {
   console.log(JSON.stringify({ args, stdin: fs.readFileSync(0, 'utf8') }));
 } else {
@@ -104,19 +106,25 @@ test("native requests fail closed until approval and assume exactly their own gr
   const fixture = nativeFixture(t);
   const gate = fixture.createGate();
   await assert.rejects(gate.require(), /PENDING/);
+  fixture.request.spec.state = "DENIED";
+  fixture.saveRequest();
+  await assert.rejects(gate.require(), /DENIED/);
   assert.equal(fixture.callsFor("login").length, 0);
 
   fixture.request.spec.state = "APPROVED";
   fixture.saveRequest();
-  assert.equal((await gate.require()).request.user, plan.executor.username);
+  await gate.require();
   assert.equal(fixture.callsFor("login").length, 1);
   await gate.require();
+  assert.equal((await gate.status()).approved, true, "the assumed grant is read from the certificate");
   assert.equal(fixture.callsFor("login").length, 1, "reuse the active native grant");
+  assert.equal(fixture.callsFor("ls").length, 3, "no request lookups once the request is assumed");
   assert.ok(fixture.callsFor("ls").every((args) => args.includes("--my-requests")));
 
-  fixture.request.spec.state = "DENIED";
-  fixture.saveRequest();
-  await assert.rejects(gate.require(), /DENIED/);
+  writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["request-id"], valid_until: new Date(Date.now() - 1).toISOString() }));
+  await assert.rejects(gate.require(), /assumed access expired/);
+  writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["other-request"], valid_until: new Date(Date.now() + 60_000).toISOString() }));
+  await assert.rejects(gate.require(), /holds another access request \(other-request\)/);
   assert.equal(fixture.callsFor("login").length, 1);
 });
 

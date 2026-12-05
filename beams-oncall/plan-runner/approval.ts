@@ -1,6 +1,7 @@
 // Approval gate. plan-runner never trusts a CR handed to it on the command line;
 // it loads the CR from the Access Request itself, via the native identity, and
-// re-checks the request state before every command.
+// re-checks approval before every command: the request until plan-runner assumes
+// it, then the certificate that carries it.
 
 import { readFileSync } from "node:fs";
 import { parseCR, validateCommands, validateChangeSemantics, type CR } from "../shared/cr";
@@ -22,10 +23,12 @@ export interface Approval {
 }
 
 export interface ApprovalStatus {
-  request: AccessRequest;
+  /** Absent once the request is assumed: Teleport then refuses lookups. */
+  request?: AccessRequest;
   cr: CR;
   approved: boolean;
   reason?: string;
+  assumed?: boolean;
 }
 
 export class ApprovalGate {
@@ -44,6 +47,21 @@ export class ApprovalGate {
    * the request names the approval role.
    */
   async status(): Promise<ApprovalStatus> {
+    // Teleport refuses request lookups from a bot holding an assumed request ("bot should not
+    // have active requests"). plan-runner assumes it only after the full check below, Teleport
+    // assumes only approved requests, and the certificate expires with the grant.
+    const active = (await runJson<TshStatus>(
+      ["tsh", "--proxy", this.config.proxy, "status", "--format=json"],
+      { env: nativeEnv(), echo: false },
+    )).active;
+    if (active?.active_requests?.length) {
+      const until = Date.parse(active.valid_until ?? "");
+      const reason = !active.active_requests.includes(this.config.requestId)
+        ? `executor holds another access request (${active.active_requests.join(", ")})`
+        : !(until > Date.now()) ? `assumed access expired at ${active.valid_until}` : undefined;
+      return { cr: this.deployedPlan, approved: !reason, reason, assumed: true };
+    }
+
     const request = await getRequest(this.config.requestId, {
       proxy: this.config.proxy,
       env: nativeEnv(),
@@ -57,7 +75,7 @@ export class ApprovalGate {
     validateCommands(submittedPlan, this.config.allowedExecutables);
     validateChangeSemantics(submittedPlan);
     const reason = this.rejectionReason(request, submittedPlan);
-    return { request, cr: this.deployedPlan, approved: !reason, reason };
+    return { request, cr: this.deployedPlan, approved: !reason, reason, assumed: false };
   }
 
   private rejectionReason(request: AccessRequest, submittedPlan: CR): string | undefined {
@@ -79,22 +97,17 @@ export class ApprovalGate {
   }
 
   /** Throws if the request is not currently approved and valid. */
-  async require(): Promise<Approval> {
+  async require(): Promise<void> {
     const approval = await this.status();
     if (!approval.approved) throw new Error(approval.reason);
     // Reuse an active grant. The native signer owns reissuance; an extra login
     // is unnecessary and may switch certificates while a command is running.
-    const status = await runJson<TshStatus>(
-      ["tsh", "--proxy", this.config.proxy, "status", "--format=json"],
-      { env: nativeEnv(), echo: false },
-    );
-    if (!status.active?.active_requests?.includes(approval.request.id)) {
+    if (!approval.assumed) {
       await runOk(
-        ["tsh", "--proxy", this.config.proxy, "login", `--request-id=${approval.request.id}`],
+        ["tsh", "--proxy", this.config.proxy, "login", `--request-id=${this.config.requestId}`],
         { env: nativeEnv(), timeoutMs: 30_000, echo: false },
       );
     }
-    return { request: approval.request, cr: approval.cr };
   }
 }
 

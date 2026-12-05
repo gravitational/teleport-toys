@@ -111,12 +111,16 @@ fs.readFileSync = function(path, ...options) {
   writeFileSync(join(dir, "tsh"), `#!${process.execPath}
 const fs = require('node:fs'), a = process.argv.slice(2), dir = ${JSON.stringify(dir)};
 fs.appendFileSync(dir+'/calls', JSON.stringify(a)+'\\n');
+const assumed = fs.existsSync(dir+'/assumed');
 if(a.includes('request') && a.includes('ls')) {
+  if(assumed) { console.error('ERROR: bot should not have active requests'); process.exit(1); }
+  console.log(JSON.stringify([${JSON.stringify(request)}]));
+} else if(a.includes('status')) {
   const count = fs.existsSync(dir+'/lookups') ? Number(fs.readFileSync(dir+'/lookups','utf8'))+1 : 1;
   fs.writeFileSync(dir+'/lookups',String(count));
   if(count === 4) { console.error('temporary transport failure'); process.exit(7); }
-  console.log(JSON.stringify([${JSON.stringify(request)}]));
-} else if(a.includes('status')) console.log(JSON.stringify({active:{active_requests:[${JSON.stringify(requestId)}]}}));
+  console.log(JSON.stringify({active:assumed ? {active_requests:[${JSON.stringify(requestId)}],valid_until:new Date(Date.now()+3600000).toISOString()} : {}}));
+} else if(a.includes('login')) fs.writeFileSync(dir+'/assumed','');
 else if(a.includes('kube')) console.log('command completed');
 else process.exit(99);
 `, { mode: 0o755 });
@@ -299,8 +303,10 @@ test("approval lookup failures before a command leave the operation retryable", 
   writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const read=fs.readFileSync; fs.readFileSync=function(p,...o){if(p==='/etc/teleport-beam/owners')return 'operator@example.com\\n';if(p==='/etc/teleport-beam/sshd_config')return 'AuthorizedPrincipalsCommand /usr/local/bin/beams-authorized-principals %u %i\\n';return read.call(this,p,...o)};syncBuiltinESMExports();`);
   writeFileSync(join(dir, "tsh"), `#!${process.execPath}
 const fs=require('node:fs'),a=process.argv.slice(2),dir=${JSON.stringify(dir)};
-if(a.includes('request')&&a.includes('ls')){let n=fs.existsSync(dir+'/count')?+fs.readFileSync(dir+'/count','utf8')+1:1;fs.writeFileSync(dir+'/count',String(n));if(fs.existsSync(dir+'/fail')&&n===+fs.readFileSync(dir+'/fail','utf8')){console.error('temporary failure');process.exit(7)}console.log(JSON.stringify([${JSON.stringify(request)}]));}
-else if(a.includes('status'))console.log(JSON.stringify({active:{active_requests:[${JSON.stringify(id)}]}}));
+const assumed=fs.existsSync(dir+'/assumed');
+if(a.includes('request')&&a.includes('ls')){if(assumed){console.error('ERROR: bot should not have active requests');process.exit(1)}console.log(JSON.stringify([${JSON.stringify(request)}]));}
+else if(a.includes('status')){let n=fs.existsSync(dir+'/count')?+fs.readFileSync(dir+'/count','utf8')+1:1;fs.writeFileSync(dir+'/count',String(n));if(fs.existsSync(dir+'/fail')&&n===+fs.readFileSync(dir+'/fail','utf8')){console.error('temporary failure');process.exit(7)}console.log(JSON.stringify({active:assumed?{active_requests:[${JSON.stringify(id)}],valid_until:new Date(Date.now()+3600000).toISOString()}:{}}));}
+else if(a.includes('login'))fs.writeFileSync(dir+'/assumed','');
 else if(a.includes('kube')){fs.appendFileSync(dir+'/commands',JSON.stringify(a)+'\\n');console.log('ok')}else process.exit(99);
 `, { mode: 0o755 });
   const invoke = async op => JSON.parse((await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,

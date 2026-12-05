@@ -25,6 +25,7 @@ export interface TshStatus {
     username?: string;
     roles?: string[];
     active_requests?: string[];
+    valid_until?: string;
   };
   username?: string;
 }
