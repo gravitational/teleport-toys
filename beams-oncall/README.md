@@ -335,7 +335,8 @@ Continue from step 4. The expected fix scales `web` back to two replicas, and th
 
 ## Troubleshooting
 
-- **`Investigation could not prepare read access to Kubernetes cluster example-k8s`.** The investigator beam has only the beam roles from setup, and none of them can read the cluster. Check that the beam roles are `beam-user,oncall-reader`, that you signed in again after you got `oncall-reader`, and that the cluster has the label the roles expect. If the next line says `kubectl not found`, set the tools phase to `oncall-tools` in setup.
+- **`Investigation could not prepare read access to Kubernetes cluster example-k8s`.** The investigator beam has only the beam roles from setup, and none of them can read the cluster. Check that the beam roles are `beam-user,oncall-reader`, that you signed in again after you got `oncall-reader`, and that the cluster has the label the roles expect.
+- **`kubectl not found. Start beams from the tools phase built from phase.yaml.`** The tools phase in setup has no `kubectl`. Press `S` in the app, or run `npm run oncall -- setup`, and set the tools phase to `oncall-tools`.
 - **`Your user's Teleport role does not allow Kubernetes access`, right after you got a role.** Setup's Alertmanager search or `tsh proxy kube` on your computer still uses your old login. Sign in again with `tsh login`. Beams get your current roles, so they don't need this.
 - **`Could not discover Alertmanager services`, or `No accessible Alertmanager API found`.** Your login can't list services or read Alertmanager through the Kubernetes service proxy. Check the Alertmanager service in `examples/kubernetes-rbac.yaml`, enter the service as `namespace/service:port` in setup, or load alerts from a file.
 - **`The requested write role oncall-writer is already a standing role on beam ...`.** Remove `oncall-writer` from the beam roles in setup and from your user's roles.
