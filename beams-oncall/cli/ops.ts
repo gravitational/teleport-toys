@@ -317,6 +317,17 @@ async function ownedBinding(beam: { id: string; uuid: string; owner?: string }, 
   return { cr, requestId: deployed.request };
 }
 
+/** The executor's own view of its request. Teleport refuses lookups from an executor that has
+ * assumed its request, so then read the grant from its certificate: plan-runner checked the
+ * request against this deployed plan before assuming it. */
+async function executorRequest(beamUuid: string, requestId: string, cr: CR): Promise<AccessRequest | undefined> {
+  const listed = await beamExec(beamUuid, ["tsh", "--proxy", getProxy(), "request", "ls", "--format", "json", "--my-requests"], { echo: false });
+  if (listed.code === 0) return normalizeRequests(JSON.parse(listed.stdout)).find((item) => item.id === requestId);
+  const active = (JSON.parse(await beamExecOk(beamUuid, ["tsh", "--proxy", getProxy(), "status", "--format=json"], { echo: false })) as TshStatus).active;
+  if (!active?.active_requests?.includes(requestId)) throw new Error(`executor request lookup failed (exit ${listed.code}): ${listed.stderr.trim()}`);
+  return { id: requestId, user: cr.executor!.username, roles: [], state: "APPROVED", reason: serializeCR(cr), created: "", expires: active.valid_until ?? "", accessExpiry: active.valid_until };
+}
+
 function cachedRuns(): CRRun[] {
   return readdirSync(stateDir()).filter((name) => /^[0-9a-f-]{36}\.json$/.test(name)).flatMap((name) => {
     try { return [RunSchema.parse(JSON.parse(readFileSync(join(stateDir(), name), "utf8")))]; } catch { return []; }
@@ -350,11 +361,7 @@ export async function listCRs(): Promise<ListedRequest[]> {
     try {
       const { cr, requestId } = await ownedBinding(beam, owner);
       inspected.set(beam.uuid, requestId);
-      let req = all.find((item) => item.id === requestId);
-      if (!req) {
-        const raw = await beamExecOk(beam.uuid, ["tsh", "--proxy", getProxy(), "request", "ls", "--format", "json", "--my-requests"], { echo: false });
-        req = normalizeRequests(JSON.parse(raw)).find((item) => item.id === requestId);
-      }
+      const req = all.find((item) => item.id === requestId) ?? await executorRequest(beam.uuid, requestId, cr);
       if (!req || req.user !== cr.executor!.username || JSON.stringify(parseCR(req.reason)) !== JSON.stringify(cr)) return;
       const local = loadState(requestId);
       saveState({ requestId, target: "kube", username: cr.executor!.username, beam: beam.id, beamUuid: beam.uuid, phase: local?.phase ?? "READY", closedAt: local?.closedAt, plan: serializeCR(cr) });
