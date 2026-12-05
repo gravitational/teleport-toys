@@ -119,13 +119,13 @@ The session lasts 7 days, the most Teleport allows. Each person who uses the bot
 
 ## 6. Approve the plan and open the result
 
-Claude Code looks at your request in plan mode and replies with a plan that ends with this line:
+The bot works in your newest beam. If you have none, it creates one first, and a new beam can take up to 3 minutes to accept connections. Claude Code then looks at your request in plan mode and replies with a plan that ends with this line:
 
 ```text
 Reply *yes* to go ahead, or tell me what to change.
 ```
 
-Reply **yes** to go ahead, **no** to cancel, or anything else to change the plan. If you have no beam, the bot creates one for you. A new beam can take up to 3 minutes to accept connections. When the work is done, the bot replies with a link to the published page. Open it. Teleport serves it like any other app, so only people whose roles allow it can open it.
+Reply **yes** to go ahead, **no** to cancel, or anything else to change the plan. When the work is done, the bot replies with a link to the published page. Open it. Teleport serves it like any other app, so only people whose roles allow it can open it.
 
 Check that the beam belongs to you:
 
