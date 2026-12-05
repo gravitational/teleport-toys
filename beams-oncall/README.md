@@ -2,14 +2,14 @@
 
 Investigate a Kubernetes alert in a read-only beam, then run the fix only after a person approves it.
 
-beams-oncall is a terminal app that runs on your computer. When an alert fires, it starts a beam where an agent reads the cluster with read-only access and drafts a change request: a short list of `kubectl` commands, each with a check and an undo command. When you submit the change request, a second beam asks Teleport for temporary write access. Nothing in the cluster changes until a reviewer approves that access request, and then you run the steps one at a time.
+beams-oncall is a terminal app that runs on your computer. When an alert fires, it starts a beam where an agent reads the cluster with read-only access and drafts a change request: a short list of `kubectl` commands, with a command to verify each change and one to roll it back. When you submit the change request, a second beam asks Teleport for temporary write access. Nothing in the cluster changes until a reviewer approves that access request, and then you run the steps one at a time.
 
 ## How it works
 
-- **The investigator beam** starts from the `oncall-tools` phase with only the roles you give it in setup, `beam-user` and `oncall-reader`, and without your connected accounts. The agent runs once as a `beamctl` service. It reads the cluster through `tsh proxy kube`, with a `kubectl` filter that allows only reads, follows the files in `runbooks/`, and calls the model through your cluster's LLM gateway. It writes a draft change request, or a conclusion with no change when the evidence doesn't support one. When the agent finds related Teleport audit events, the draft lists them.
-- **The executor beam** starts when you submit. The investigator creates it, so its owners are you and the investigator. It runs `tsh request create --roles oncall-writer --nowait` with the whole change request as the request's reason. Until someone approves the request, it has only read access.
+- **The investigator beam** starts from the `oncall-tools` phase with the roles you give it in setup, `beam-user` and `oncall-reader`, and without your connected accounts. The agent runs once as a `beamctl` service. It reads the cluster through `tsh proxy kube`, with a `kubectl` filter that allows only reads, follows the files in `runbooks/`, and calls the model through your cluster's LLM gateway. It writes a draft change request, or a conclusion with no change when the evidence doesn't support one. When the agent finds related Teleport audit events, the draft lists them.
+- **The executor beam** starts when you submit. When you submit from the app, the investigator creates it, so its owners are you and the investigator. It runs `tsh request create --roles oncall-writer --nowait` with the whole change request as the request's reason. Until someone approves the request, it has only read access.
 - **The reviewer** reads the commands in the request and approves or denies it from their own Teleport login.
-- **Before each command**, the executor checks that the request is approved, unexpired, and holds the change request it deployed. It takes the approved access with `tsh login --request-id`, runs one step as plain arguments with no shell, then runs that step's check. A journal on the executor's disk records every step, so a retried command returns the recorded result, and rollback runs the undo commands in reverse order.
+- **Each step** runs only after the executor checks that the request is approved, unexpired, and holds the change request it deployed. The executor then takes the approved access with `tsh login --request-id`, runs the step's command as plain arguments with no shell, and runs its `verify` command. A journal on the executor's disk records every step, so no step runs twice, and rollback runs the `rollback` commands in reverse order.
 
 Teleport roles and Kubernetes RBAC decide what each beam can do. The executor adds order, checks and rollback on top. It can't stop a beam owner who opens a shell in the executor.
 
@@ -19,8 +19,8 @@ Teleport roles and Kubernetes RBAC decide what each beam can do. The executor ad
 - Permission to create roles and phases and to edit users, for example with the `editor` role.
 - A Kubernetes cluster enrolled in Teleport. [Enroll a Kubernetes cluster](https://www.beams.run/docs/guides/kubernetes/) shows how. Step 1 needs `kubectl` with admin access to it.
 - Alertmanager in that cluster, for live alerts. Without it, you can load alerts from a JSON file.
-- A second person to review requests. The reviewer role refuses anyone who holds `oncall-reader` or `oncall-writer`, so you can't approve your own change requests.
-- Node.js 22 or later, npm, and git.
+- A second person to review requests. The reviewer role refuses anyone who holds `oncall-reader` or `oncall-writer`, so you can't approve your own change requests, unless another of your roles can review `oncall-writer` requests.
+- Node.js 22 or later, npm, git, `kubectl` and `jq` on the computer that runs the app.
 
 **Install the client tools and sign in**
 
@@ -32,6 +32,8 @@ Beams is a [Teleport](https://goteleport.com) project and uses [official Telepor
 tsh version
 tsh login --proxy='example.beams.run'
 ```
+
+An administrator does steps 1 and 2 once for the cluster. Each on-call person does step 3 once on their own computer. Steps 4 to 7 happen for every alert, with the reviewer doing step 5.
 
 ## 1. Create the roles
 
@@ -48,13 +50,13 @@ cd teleport-toys/beams-oncall
 
 | Role | Give it to | It allows |
 | --- | --- | --- |
-| `oncall-reader` | You. Every beam the app starts carries it. | Read every Kubernetes resource in the cluster, as group `oncall-readers`. Request `oncall-writer` for up to 30 minutes. Query the audit log. |
+| `oncall-reader` | Every on-call person. Every beam the app starts carries it. | Read every Kubernetes resource in the cluster, as group `oncall-readers`. Request `oncall-writer` for up to 30 minutes. Query the whole cluster's audit log. The agent sends what it reads to the model. |
 | `oncall-writer` | Nobody. Teleport grants it only through an approved request. | Change resources in namespace `oncall-example`, as group `oncall-writers`. |
 | `oncall-reviewer` | The reviewer. | Review requests for `oncall-writer`, unless the reviewer holds `oncall-reader` or `oncall-writer`. |
 
 The reader and writer roles apply only to Kubernetes clusters with the Teleport label `beams-access: example-k8s`. Add that label when you enroll the cluster, with `--set labels.beams-access=example-k8s` on the Teleport agent's Helm chart, or change `kubernetes_labels` in both roles to a label your cluster already has. To let the writer change another namespace, edit `oncall-writer`.
 
-[examples/kubernetes-rbac.yaml](examples/kubernetes-rbac.yaml) sets up the cluster side. It creates namespace `oncall-example` and binds `oncall-readers` to the built-in `view` role, which can't read secrets, so the investigator can't either. It lets `oncall-readers` read Alertmanager through `alertmanager-operated:9093` in namespace `monitoring`. If your Alertmanager runs somewhere else, change that service and namespace. It also lets `oncall-writers` change workloads in `oncall-example`.
+[examples/kubernetes-rbac.yaml](examples/kubernetes-rbac.yaml) sets up the cluster side. It creates namespace `oncall-example` and binds `oncall-readers` to the built-in `view` role, which can't read secrets, so the investigator can't either. It lets `oncall-readers` read Alertmanager through `alertmanager-operated:9093` in namespace `monitoring`. If your Alertmanager runs somewhere else, change that service and namespace. If you have no Alertmanager, delete the two `oncall-alertmanager` documents first. The file also lets `oncall-writers` change workloads in `oncall-example`.
 
 Create the roles and apply the bindings:
 
@@ -65,25 +67,39 @@ tctl create -f teleport/roles.yaml
 kubectl apply -f examples/kubernetes-rbac.yaml
 ```
 
-<!-- CHECK: tctl create -f with three roles in one file -->
-
 You can delegate only roles you hold. Add `oncall-reader` to your user while keeping your existing roles:
 
 **Local terminal**
 
 ```sh
-me=$(tsh status --format=json | jq -r .active.username)
-roles=$(tctl get "users/$me" --format=json | jq -r '.[0].spec.roles | join(",")')
-tctl users update "$me" --set-roles="$roles,oncall-reader"
+user=$(tsh status --format=json | jq -r .active.username)
+roles=$(tctl get "users/$user" --format=json | jq -r '.[0].spec.roles | join(",")')
+tctl users update "$user" --set-roles="$roles,oncall-reader"
 ```
 
-Give `oncall-reviewer` to the reviewer the same way, or through your SSO role mapping. Both of you sign in again, so your sessions include the new roles.
+Run the same lines for every other on-call person, with their username in `user=`. Give `oncall-reviewer` to the reviewer:
+
+**Local terminal**
+
+```sh
+user=reviewer@example.com
+roles=$(tctl get "users/$user" --format=json | jq -r '.[0].spec.roles | join(",")')
+tctl users update "$user" --set-roles="$roles,oncall-reviewer"
+```
+
+For SSO users, add the roles to your SSO role mapping instead. Everyone who got a role signs in again, so their sessions include it.
 
 **Warning:** Never add `oncall-writer` to anyone's standing roles or to the app's beam roles. The app refuses to submit a change request from a beam that already holds it.
 
 ## 2. Build the tools phase
 
-The investigator and executor beams start from the `oncall-tools` phase, which adds `kubectl` to the default image. `phase.yaml` pins it with `version=v1.37.3`. Kubernetes supports `kubectl` within one minor version of the cluster, so check your cluster's version with `kubectl version` and change the pin if it's further away. Then build the phase once:
+A phase is an image your cluster builds from a file and rebuilds every 24 hours. See [Phases](https://www.beams.run/docs/phases/getting-started/). The investigator and executor beams start from the `oncall-tools` phase, which adds `kubectl` to the default image. If `oncall-tools` already exists in your cluster, skip this step.
+
+`phase.yaml` pins `kubectl` with `version=v1.37.3`. Kubernetes supports `kubectl` within one minor version of the cluster, so check your cluster's version with `kubectl version` and change the pin if it's further away.
+
+The build runs with the roles you can delegate, `editor` included, and `tsh phase apply` can't narrow them. This build uses no Teleport access. To build a phase with fewer roles, create it with `tsh phase add --roles` instead.
+
+Build the phase:
 
 **Local terminal**
 
@@ -91,7 +107,7 @@ The investigator and executor beams start from the `oncall-tools` phase, which a
 tsh phase apply -f phase.yaml --no-console
 ```
 
-The command streams build logs and returns when the image is ready.
+The command streams build logs and ends with `Applied 1 Phases.` when the image is ready.
 
 ## 3. Set up the app
 
@@ -102,7 +118,7 @@ npm ci
 npm run oncall
 ```
 
-The app asks for its settings the first time it needs each one. It suggests your current `tsh` login, looks up the Kubernetes clusters, Alertmanager services and models you can use, and picks one by itself when there's only one choice. Answer the rest:
+The app asks for its settings the first time it needs each one. It uses your current `tsh` login, looks up the Kubernetes clusters, Alertmanager services and models you can use, and picks one by itself when there's only one choice. Answer the rest:
 
 | When | It asks for | Answer |
 | --- | --- | --- |
@@ -113,15 +129,15 @@ The app asks for its settings the first time it needs each one. It suggests your
 | First investigation | Tools phase that provides kubectl | `oncall-tools` |
 | First submission | Write role to request for this change | `oncall-writer` |
 
-The app creates nothing in Teleport or in the cluster while it asks. It saves your answers in `~/.oncallrc`, in the format of [.oncallrc.example](.oncallrc.example). To change them, press `S` in the app or run `npm run oncall -- setup`. The variables `CR_PROXY`, `CR_KUBE_CLUSTER`, `CR_ALERTMANAGER_SERVICE`, `CR_MODEL`, `CR_BEAM_ROLES`, `CR_BEAM_PHASE` and `CR_APPROVAL_ROLE` override the file, and `ONCALLRC` points the app to another file.
+The app creates nothing in Teleport or in the cluster while it asks. It saves your answers in `~/.oncallrc`, in the format of [.oncallrc.example](.oncallrc.example). To change them, press `S` in the app or run `npm run oncall -- setup`. The variables `CR_KUBE_CLUSTER`, `CR_ALERTMANAGER_SERVICE`, `CR_MODEL`, `CR_BEAM_ROLES`, `CR_BEAM_PHASE` and `CR_APPROVAL_ROLE` override the file, and `ONCALLRC` points the app to another file. `CR_PROXY` must match the saved proxy.
 
 ## 4. Investigate an alert
 
 The app has three panes: **Alerts**, **Investigations** and **Change Requests**. Tab or `1` to `3` switches panes, the arrow keys or `j` and `k` select, and `[` and `]` scroll the details. The footer lists the keys for the selected item. `R` refreshes, `L` shows the app's log, and `q` quits.
 
-No alert firing? [Try it with a demo alert](#try-it-with-a-demo-alert) creates one.
+If no alert is firing, [create a demo alert](#try-it-with-a-demo-alert).
 
-1. In Alerts, select an alert and press `i`. The app starts the investigator beam and adds a row to Investigations.
+1. In Alerts, select an alert and press `i`. The app starts the investigator beam and adds a row to Investigations. An investigation stops after 20 minutes.
 2. When the investigation ends, the row shows a draft or a conclusion. A draft has the same shape as [examples/change-request.yaml](examples/change-request.yaml):
 
    ```yaml
@@ -135,7 +151,7 @@ No alert firing? [Try it with a demo alert](#try-it-with-a-demo-alert) creates o
        verify: kubectl -n workload wait --for=jsonpath='{.status.availableReplicas}'=3 deploy/api --timeout=90s
    ```
 
-   Each step has one `run` command, a `rollback` command that undoes it, and a `verify` command that waits for the new state and fails if it doesn't arrive.
+   Each step has one `run` command. A `rollback` command undoes it, and a `verify` command waits for the new state and fails if it doesn't arrive. Both are optional, and a step that only reads has no `rollback`.
 3. Press `e` to edit the draft in your `$VISUAL` or `$EDITOR`.
 4. Press `s` and type `yes` to submit it. The app starts the executor beam, which files the access request. The request appears in Change Requests as `PENDING`.
 
@@ -145,7 +161,7 @@ From a script, `npm run oncall -- investigate alert.json` runs the same investig
 
 ## 5. Review and approve
 
-The reviewer signs in from their own computer and checks the request: who asked for it (the executor beam), the role (`oncall-writer`), and every command in the change request. Get the request ID from Change Requests and send it to them. In their terminal they run `tsh request show`, then one of the review commands:
+Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user, and `executor.owner` in the reason names the person who submitted it. In their terminal they run `tsh request show`, then one of the review commands:
 
 **Reviewer's terminal**
 
@@ -160,7 +176,7 @@ tsh request review --approve --reason='Reviewed the change request' REQUEST_ID
 tsh request review --deny --reason='Scale-up is not the right fix' REQUEST_ID
 ```
 
-They can also open `https://example.beams.run/web/requests/REQUEST_ID`, or press `a` or `d` in their own copy of the app, where Change Requests lists the requests they can review.
+They can also open `https://example.beams.run/web/requests/REQUEST_ID`. Or they can install the app with the commands from step 3 and press `a` or `d` in Change Requests, which lists the requests they can review.
 
 Approval gives `oncall-writer` to the executor until the request expires, after 30 minutes at most with these roles.
 
@@ -168,9 +184,9 @@ Approval gives `oncall-writer` to the executor until the request expires, after 
 
 Back in your app, select the request in Change Requests. After approval, use these keys, and type `yes` to confirm each one:
 
-- `n` runs the next step and its check.
-- `v` runs the check of the last completed step again.
-- `b` rolls back the last completed step.
+- `n` runs the next step and its `verify` command.
+- `v` runs the `verify` command of the last completed step again.
+- `b` rolls back the last completed step. It appears once every step has passed or one has failed.
 
 When every step has passed, the details show `Executor: COMPLETE`. The alert leaves Alerts once Alertmanager sees it resolve. Press `R` to refresh.
 
@@ -178,7 +194,7 @@ From a script, `npm run oncall -- run REQUEST_ID` runs every step and rolls back
 
 Every command, rollback included, needs an approval that hasn't expired. If it expires, submit a new change request.
 
-## 7. Clean up
+## 7. Remove the beams
 
 In Change Requests, press `x` to remove the executor. The app first saves the executor's log, journal and a summary to a folder under `~/.oncall/`, then deletes the beam. In Investigations, press `X` to remove the investigator. From a script:
 
@@ -191,28 +207,18 @@ tsh beams rm INVESTIGATOR_UUID
 
 `npm run oncall -- investigate` prints the investigator's UUID. Removing beams doesn't undo changes in the cluster, so roll back first if you need to.
 
-To remove everything this guide created, delete the phase and the bindings, remove `oncall-reviewer` from the reviewer, then remove `oncall-reader` from your user and delete the roles:
+## Try it with a demo alert
+
+If no alert is firing, [scripts/example-up.sh](scripts/example-up.sh) creates a real one. It needs Prometheus, Alertmanager and the Prometheus Operator in the cluster. The kube-prometheus-stack Helm chart installs all three. The script expects Helm release `monitoring` in namespace `monitoring`:
 
 **Local terminal**
 
 ```sh
-tsh phase rm oncall-tools
-kubectl delete -f examples/kubernetes-rbac.yaml
-me=$(tsh status --format=json | jq -r .active.username)
-roles=$(tctl get "users/$me" --format=json | jq -r '[.[0].spec.roles[] | select(. != "oncall-reader")] | join(",")')
-tctl users update "$me" --set-roles="$roles"
-tctl rm roles/oncall-reader
-tctl rm roles/oncall-writer
-tctl rm roles/oncall-reviewer
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm install monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --create-namespace
 ```
 
-Deleting the bindings also deletes namespace `oncall-example` and everything in it. Teleport keeps the access requests and audit events according to your cluster's retention settings.
-
-## Try it with a demo alert
-
-If no alert is firing, [scripts/example-up.sh](scripts/example-up.sh) creates a real one. It needs the Prometheus Operator and Alertmanager in the cluster, for example from the kube-prometheus-stack Helm chart, with the service `alertmanager-operated`.
-
-The script runs `kubectl` through your current Teleport login, so the fault shows up in the audit log. Sign in to the right cluster first. Your login needs Kubernetes rights to create a deployment and a service in `oncall-example` and a `PrometheusRule` in the monitoring namespace. `oncall-reader` and `oncall-writer` aren't enough. The script uses its own kubeconfig and leaves `~/.kube/config` alone.
+The script runs `kubectl` through your current Teleport login, so the fault shows up in the audit log. Sign in to the right cluster first. Your login needs Kubernetes rights to create a deployment and a service in `oncall-example` and a `PrometheusRule` in `monitoring`. `oncall-reader` and `oncall-writer` aren't enough. <!-- CHECK: demo grant --> The script uses its own kubeconfig and leaves `~/.kube/config` alone.
 
 **Local terminal**
 
@@ -220,7 +226,7 @@ The script runs `kubectl` through your current Teleport login, so the fault show
 CR_KUBE_CLUSTER=example-k8s bash scripts/example-up.sh
 ```
 
-`CR_KUBE_CLUSTER` is the cluster's name in Teleport. If kube-prometheus-stack isn't installed as Helm release `monitoring` in namespace `monitoring`, set `CR_MONITORING_RELEASE` and `CR_MONITORING_NAMESPACE` to match. The operator loads only the alert rules labeled with its release name.
+`CR_KUBE_CLUSTER` is the cluster's name in Teleport. If you installed kube-prometheus-stack under another release name or namespace, set `CR_MONITORING_RELEASE` and `CR_MONITORING_NAMESPACE` to match. The operator loads only the alert rules labeled with its release name.
 
 The script deploys `web`, an nginx deployment with two replicas, and its service in namespace `oncall-example`. It adds a rule that fires `OncallExampleWebUnavailable` 30 seconds after fewer than two replicas are available. It checks that `web` serves traffic, then scales it to zero, and ends like this:
 
@@ -232,9 +238,7 @@ Review the resulting draft, submit it, then arrange approval in Change Requests.
 Remove only this example with: KUBECONFIG=/home/you/.oncall/example-example-k8s/kubeconfig kubectl delete -f /home/you/.oncall/example-example-k8s/example-resources.json
 ```
 
-Continue from step 4. The expected fix scales `web` back to two replicas, and the alert clears about a minute after the step passes. Running the script again re-arms the fault. It refuses to change resources it didn't create.
-
-To remove the demo, run the `kubectl delete` command it printed, then `rm -rf ~/.oncall/example-example-k8s`. The namespace stays, because the bindings from step 1 use it too.
+Continue from step 4. The expected fix scales `web` back to two replicas, and the alert clears about a minute after the step passes. Running the script again re-arms the fault. It refuses to change resources it didn't create. [Clean up](#clean-up) shows how to remove it.
 
 ## Troubleshooting
 
@@ -245,25 +249,60 @@ To remove the demo, run the `kubectl delete` command it printed, then `rm -rf ~/
 - **`Invalid configuration in ...`.** The settings file has a mistake, or comes from an older version of the app. Fix or delete the file, then run `npm run oncall -- setup`.
 - **`stopped waiting for approval of request ... after 15 minutes`.** Nobody reviewed the request in time. After a reviewer approves it, run `npm run oncall -- run REQUEST_ID` again.
 - **`access request expired at ...`.** The approval ran out. Submit a new change request.
-- **`previous operation was interrupted; outcome uncertain` or `another operation is running or was interrupted`.** A command started and its result was lost. The executor blocks every later operation instead of guessing. Check the workload and the audit log, then submit a new change request. Don't remove the lock or reset the journal.
+- **`previous operation was interrupted; outcome uncertain` or `another operation is running or was interrupted`.** A command started and its result was lost. The executor then blocks every later operation, because it can't tell whether the command ran. Check the workload and the audit log, then submit a new change request. Don't remove the lock or reset the journal.
 - **`Executor retained; retry teardown after archiving succeeds`.** The app couldn't copy the executor's log or journal. Check that the beam still runs with `tsh beams ls`, then retry.
 - **The investigation fails with a quota error.** Built-in inference has [token quotas](https://www.beams.run/docs/llm/budgets/). Wait, or press `S` and pick another model.
 
 ## Limitations
 
 - **Approval gives `oncall-writer` to whoever asked.** The change request in the reason doesn't limit the role. A person who holds `oncall-reader` can also request `oncall-writer` directly, and approving that gives them write access with no executor involved. The reviewer's copy of the app can't confirm that the requester is an executor beam, so check the requester before approving.
-- **Beam owners can open a shell in the executor.** The executor's checks guard the workflow, not that shell. Teleport and Kubernetes RBAC set the limit.
-- **Changes made outside Teleport aren't in its audit log,** so the investigator can't tie them to a person. An audit event shows an action, not that it caused the alert.
+- **Beam owners can open a shell in the executor.** Nothing in the executor limits that shell. Teleport and Kubernetes RBAC set the limit.
+- **Changes made outside Teleport aren't in its audit log,** so the investigator can't tie them to a person. An audit event doesn't prove the action caused the alert.
 - **A change request has at most 12 steps.** It runs only `kubectl`, takes literal values with no variables or shell operators, and must fit in Teleport's 4096-byte request reason.
 - **Expiry doesn't stop a running command.** A command the Kubernetes API already accepted can finish after the approval ends.
 - **The journal lives in the executor beam.** If the beam expires, or someone removes it with `tsh beams rm` instead of `x` or `teardown`, its log and journal are gone.
 - **One cluster per Alertmanager.** Live alerts go to the cluster chosen in setup, whatever their `cluster` label says.
 - **One Teleport cluster per settings file.** To switch, run `npm run oncall -- setup --proxy` with the other cluster's address.
 
+## Clean up
+
+To remove the demo alert, run the `kubectl delete` command the script printed, then `rm -rf ~/.oncall/example-example-k8s`. The namespace stays, because the bindings from step 1 use it too.
+
+To remove everything else this guide created, delete the phase and the bindings. Deleting the bindings also deletes namespace `oncall-example` and everything in it:
+
+**Local terminal**
+
+```sh
+tsh phase rm oncall-tools
+kubectl delete -f examples/kubernetes-rbac.yaml
+```
+
+Remove the roles from every user who holds them before you delete the roles. For each user, set `user=` and `role=`, then run the last two lines:
+
+**Local terminal**
+
+```sh
+user=reviewer@example.com role=oncall-reviewer
+roles=$(tctl get "users/$user" --format=json | jq -r --arg role "$role" '[.[0].spec.roles[] | select(. != $role)] | join(",")')
+tctl users update "$user" --set-roles="$roles"
+```
+
+Then delete the roles:
+
+**Local terminal**
+
+```sh
+tctl rm roles/oncall-reader
+tctl rm roles/oncall-writer
+tctl rm roles/oncall-reviewer
+```
+
+Teleport keeps the access requests and audit events according to your cluster's retention settings.
+
 ## What's next?
 
 - Write a runbook for your alerts. For each alert, the investigator reads `runbooks/<alertname>.md`, or `runbooks/_default.md` when no file matches, plus every other file whose name starts with `_`. Editing these files changes how the investigator works.
-- Write a change request by hand, starting from [examples/change-request.yaml](examples/change-request.yaml), and submit it with `npm run oncall -- submit my-change.yaml --cluster example-k8s`.
+- Write a change request by hand, starting from [examples/change-request.yaml](examples/change-request.yaml). Change its namespace to one `oncall-writer` can change, such as `oncall-example`, and submit it with `npm run oncall -- submit my-change.yaml --cluster example-k8s`.
 - Add tools to the beams: edit `phase.yaml` and run `tsh phase apply` again. See [Phases](https://www.beams.run/docs/phases/getting-started/).
 - Read how reviews work in [Access requests](https://www.beams.run/docs/identity/access-requests/), and which roles a beam carries in [Delegation](https://www.beams.run/docs/identity/delegation/).
 - Run the tests with `npm test`. They use stand-in `tsh` and `kubectl` programs and need no cluster.
