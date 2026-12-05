@@ -823,9 +823,6 @@ func (r BeamsCommandRunner) mintDelegatedCerts(ctx context.Context, sessionID, u
 	if err != nil {
 		return nil, nil, trace.BadParameter("invalid beams.identity_ttl: %v", err)
 	}
-	if ttl <= 0 || ttl > time.Hour {
-		return nil, nil, trace.BadParameter("beams.identity_ttl must be between 1s and 1h")
-	}
 
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

@@ -21,6 +21,7 @@ package slack
 import (
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gravitational/trace"
 
@@ -87,6 +88,25 @@ func (c *Config) checkAndSetBeamsDefaults() error {
 	}
 	if c.Beams.DelegationTTL == "" {
 		c.Beams.DelegationTTL = "168h"
+	}
+	// Checked here so a typo stops the plugin at startup instead of failing
+	// every request.
+	for key, value := range map[string]string{
+		"identity_ttl":    c.Beams.IdentityTTL,
+		"delegation_ttl":  c.Beams.DelegationTTL,
+		"command_timeout": c.Beams.CommandTTL,
+		"claude_timeout":  c.Beams.ClaudeTimeout,
+		"codex_timeout":   c.Beams.CodexTimeout,
+	} {
+		if value == "" {
+			continue
+		}
+		if d, err := time.ParseDuration(value); err != nil || d <= 0 {
+			return trace.BadParameter("invalid beams.%s %q: use a positive duration such as \"15m\"", key, value)
+		}
+	}
+	if ttl, _ := time.ParseDuration(c.Beams.IdentityTTL); ttl > time.Hour {
+		return trace.BadParameter("beams.identity_ttl must be 1h or less")
 	}
 	if c.Beams.Proxy == "" {
 		return trace.BadParameter("missing required value beams.proxy")

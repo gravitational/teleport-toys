@@ -349,3 +349,22 @@ exit 1
 	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
 	require.Equal(t, `Codex failed: requested model "x" is not supported`, trace.UserMessage(err))
 }
+
+func TestBeamsConfigChecksDurations(t *testing.T) {
+	newConfig := func() *Config {
+		c := &Config{Beams: BeamsConfig{Enabled: true, Proxy: "example.beams.run:443", PluginIdentity: "/identity", BotName: "teleport-beams-bot", RequiredRole: "beam-user"}}
+		c.Review.AppToken = "xapp-test"
+		return c
+	}
+	require.NoError(t, newConfig().checkAndSetBeamsDefaults())
+
+	c := newConfig()
+	c.Beams.ClaudeTimeout = "15 min"
+	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "invalid beams.claude_timeout")
+	c = newConfig()
+	c.Beams.CommandTTL = "-1m"
+	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "invalid beams.command_timeout")
+	c = newConfig()
+	c.Beams.IdentityTTL = "2h"
+	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "beams.identity_ttl must be 1h or less")
+}
