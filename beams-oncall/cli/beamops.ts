@@ -8,7 +8,6 @@ import { echo, quoteShellArg, run, runJson, runOk, type RunOpts, type TshStatus 
 export { getProxy } from "../shared/settings";
 export const REPO = process.env.ONCALL_PROJECT_DIR ?? fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
-export const ambientEnv = nativeEnv;
 export function stateDir(): string {
   const directory = profileStateDir(getProxy());
   if (!existsSync(directory)) mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -22,7 +21,7 @@ export function step(msg: string) {
 export async function currentUser(): Promise<string> {
   const status = await runJson<TshStatus>(
     ["tsh", "--proxy", getProxy(), "status", "--format", "json"],
-    { echo: false, env: ambientEnv() },
+    { echo: false, env: nativeEnv() },
   );
   return status?.active?.username ?? status?.username ?? "";
 }
@@ -63,7 +62,7 @@ export async function createBeam(roles = process.env.CR_BEAM_ROLES): Promise<Bea
   const beam = await runJson<BeamInfo>(
     ["tsh", "--proxy", getProxy(), "beams", "add", "--no-console", "--format", "json", ...(roles?.trim() ? ["--roles", roles.trim()] : []),
       ...(phase ? ["--phase", phase] : [])],
-    { timeoutMs: 180_000, env: ambientEnv() },
+    { timeoutMs: 180_000, env: nativeEnv() },
   );
   try {
     await waitForBeam(beam.id);
@@ -76,7 +75,7 @@ export async function createBeam(roles = process.env.CR_BEAM_ROLES): Promise<Bea
 }
 
 export async function listBeams(): Promise<BeamInfo[]> {
-  return runJson<BeamInfo[]>(["tsh", "--proxy", getProxy(), "beams", "ls", "--format", "json"], { echo: false, env: ambientEnv() });
+  return runJson<BeamInfo[]>(["tsh", "--proxy", getProxy(), "beams", "ls", "--format", "json"], { echo: false, env: nativeEnv() });
 }
 
 /** A new beam can take a few seconds before SSH accepts commands; retry a no-op until it does. */
@@ -84,7 +83,7 @@ export async function waitForBeam(beam: string, timeoutMs = 90_000): Promise<voi
   const start = Date.now();
   let last = "";
   while (Date.now() - start < timeoutMs) {
-    const r = await run(beamExecArgv(beam, ["true"]), { echo: false, timeoutMs: 30_000, env: ambientEnv() });
+    const r = await run(beamExecArgv(beam, ["true"]), { echo: false, timeoutMs: 30_000, env: nativeEnv() });
     if (r.code === 0) return;
     last = r.stderr.trim().split("\n").pop() ?? "";
     await new Promise((res) => setTimeout(res, 3000));
@@ -97,10 +96,10 @@ export function beamExecArgv(beam: string, argv: string[]): string[] {
   return ["tsh", "--proxy", getProxy(), "beams", "exec", beam, "--", ...argv.map(quoteShellArg)];
 }
 
-type BeamExecOptions = Pick<RunOpts, "timeoutMs" | "redact" | "echo">;
+type BeamExecOptions = Pick<RunOpts, "timeoutMs" | "echo">;
 
 export async function beamExec(beam: string, argv: string[], opts: BeamExecOptions = {}) {
-  return run(beamExecArgv(beam, argv), { timeoutMs: opts.timeoutMs ?? 600_000, redact: opts.redact, echo: opts.echo, env: ambientEnv() });
+  return run(beamExecArgv(beam, argv), { timeoutMs: opts.timeoutMs ?? 600_000, echo: opts.echo, env: nativeEnv() });
 }
 
 /** Like beamExec but throws on non-zero exit. */
@@ -111,7 +110,7 @@ export async function beamExecOk(beam: string, argv: string[], opts: BeamExecOpt
 }
 
 export async function beamScp(local: string, beam: string, remote: string): Promise<void> {
-  await runOk(["tsh", "--proxy", getProxy(), "beams", "scp", local, `${beam}:${remote}`], { env: ambientEnv() });
+  await runOk(["tsh", "--proxy", getProxy(), "beams", "scp", local, `${beam}:${remote}`], { env: nativeEnv() });
 }
 
 /**
@@ -138,13 +137,13 @@ export async function beamInit(beam: string, entries: Array<{ local: string; rem
 
 /** Copy a file out of a beam (beam:remote → local). */
 export async function beamScpFrom(beam: string, remote: string, local: string): Promise<void> {
-  await runOk(["tsh", "--proxy", getProxy(), "beams", "scp", `${beam}:${remote}`, local], { env: ambientEnv() });
+  await runOk(["tsh", "--proxy", getProxy(), "beams", "scp", `${beam}:${remote}`, local], { env: nativeEnv() });
 }
 
 export async function removeBeam(beam: string): Promise<void> {
   // Native resource deletion can race the reconciler; retry comparison conflicts.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const removed = await run(["tsh", "--proxy", getProxy(), "beams", "rm", beam], { env: ambientEnv() });
+    const removed = await run(["tsh", "--proxy", getProxy(), "beams", "rm", beam], { env: nativeEnv() });
     if (removed.code === 0 || /not found/i.test(removed.stderr)) return;
     if (attempt < 2 && /condition failed|concurrently|compare failed/i.test(removed.stderr)) {
       await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));

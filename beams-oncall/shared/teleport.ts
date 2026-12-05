@@ -15,8 +15,6 @@ export interface RunOpts {
   timeoutMs?: number;
   /** Print the command to stderr before running. Default true. */
   echo?: boolean;
-  /** Redact these substrings in the echoed command line. */
-  redact?: string[];
 }
 
 /** Fields used from `tsh status --format=json`, for human and native workload profiles. */
@@ -43,12 +41,8 @@ export function setEchoSink(sink: (line: string) => void): () => void {
 export function echo(line: string): void { echoSink(terminalText(line)); }
 
 export function run(argv: string[], opts: RunOpts = {}): Promise<RunResult> {
-  const { env = process.env, cwd, timeoutMs = 120_000, echo: shouldEcho = true, redact = [] } = opts;
-  if (shouldEcho) {
-    let line = argv.map(quoteShellArg).join(" ");
-    for (const r of redact) if (r) line = line.split(r).join("<redacted>");
-    echo(`$ ${line}`);
-  }
+  const { env = process.env, cwd, timeoutMs = 120_000, echo: shouldEcho = true } = opts;
+  if (shouldEcho) echo(`$ ${argv.map(quoteShellArg).join(" ")}`);
   return new Promise((resolve, reject) => {
     const child = spawn(argv[0], argv.slice(1), { env, cwd, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -128,8 +122,6 @@ function stateName(s: unknown): RequestState {
 }
 
 export interface TshOpts {
-  /** identity file for `tsh -i` (bot identity inside the beam). */
-  identity?: string;
   proxy?: string;
   env?: NodeJS.ProcessEnv;
   /** Native workloads only need their own requests, including after elevation. */
@@ -137,10 +129,7 @@ export interface TshOpts {
 }
 
 function tshBase(o: TshOpts): string[] {
-  const argv = ["tsh"];
-  if (o.identity) argv.push("-i", o.identity);
-  if (o.proxy) argv.push("--proxy", o.proxy);
-  return argv;
+  return o.proxy ? ["tsh", "--proxy", o.proxy] : ["tsh"];
 }
 
 export async function listRequests(o: TshOpts = {}): Promise<AccessRequest[]> {

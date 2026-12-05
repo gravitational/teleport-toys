@@ -244,15 +244,14 @@ test("CLI help works without Teleport configuration; live commands explain missi
 });
 
 test("native login agent stays available and reviewer credentials are isolated", async () => {
-  const { ambientEnv } = await import("../cli/beamops.ts");
-  const { isolatedEnv } = await import("../shared/native.ts");
+  const { isolatedEnv, nativeEnv } = await import("../shared/native.ts");
   const keys = ["TELEPORT_LOGIN_AGENT_DIR", "TELEPORT_IDENTITY_FILE", "TELEPORT_KEY_AGENT_DIR"];
   const saved = keys.map((k) => process.env[k]);
   try {
     process.env.TELEPORT_LOGIN_AGENT_DIR = "/native/login-agent";
     process.env.TELEPORT_IDENTITY_FILE = "/legacy/identity";
     process.env.TELEPORT_KEY_AGENT_DIR = "/legacy/key-agent";
-    for (const env of [ambientEnv()]) {
+    for (const env of [nativeEnv()]) {
       assert.equal(env.TELEPORT_LOGIN_AGENT_DIR, "/native/login-agent");
       assert.equal(env.TELEPORT_IDENTITY_FILE, undefined);
       assert.equal(env.TELEPORT_KEY_AGENT_DIR, undefined);

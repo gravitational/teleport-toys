@@ -11,7 +11,6 @@ import { verifyNativeOwners } from "../plan-runner/native-access";
 import {
   getProxy,
   REPO,
-  ambientEnv,
   beamExec,
   beamExecOk,
   beamInit,

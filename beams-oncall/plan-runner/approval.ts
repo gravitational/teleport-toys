@@ -1,6 +1,6 @@
 // Approval gate. plan-runner never trusts a CR handed to it on the command line;
 // it loads the CR from the Access Request itself, via the native identity, and
-// re-checks the request state on every tool call (with a short cache).
+// re-checks the request state before every command.
 
 import { readFileSync } from "node:fs";
 import { parseCR, validateCommands, validateChangeSemantics, type CR } from "../shared/cr";
@@ -14,8 +14,6 @@ export interface ApprovalConfig {
   /** Exact role the request must name. */
   approvalRole: string;
   allowedExecutables: readonly string[];
-  /** cache TTL for the request lookup */
-  cacheMs?: number;
 }
 
 export interface Approval {
@@ -31,7 +29,6 @@ export interface ApprovalStatus {
 }
 
 export class ApprovalGate {
-  private cached?: { at: number; value: ApprovalStatus };
   private readonly deployedPlan: CR;
   private readonly executorUsername: string;
 
@@ -47,9 +44,6 @@ export class ApprovalGate {
    * the request names the approval role.
    */
   async status(): Promise<ApprovalStatus> {
-    const ttl = this.config.cacheMs ?? 10_000;
-    if (this.cached && Date.now() - this.cached.at < ttl) return this.cached.value;
-
     const request = await getRequest(this.config.requestId, {
       proxy: this.config.proxy,
       env: nativeEnv(),
@@ -63,9 +57,7 @@ export class ApprovalGate {
     validateCommands(submittedPlan, this.config.allowedExecutables);
     validateChangeSemantics(submittedPlan);
     const reason = this.rejectionReason(request, submittedPlan);
-    const value: ApprovalStatus = { request, cr: this.deployedPlan, approved: !reason, reason };
-    this.cached = { at: Date.now(), value };
-    return value;
+    return { request, cr: this.deployedPlan, approved: !reason, reason };
   }
 
   private rejectionReason(request: AccessRequest, submittedPlan: CR): string | undefined {
@@ -88,7 +80,6 @@ export class ApprovalGate {
 
   /** Throws if the request is not currently approved and valid. */
   async require(): Promise<Approval> {
-    this.invalidate();
     const approval = await this.status();
     if (!approval.approved) throw new Error(approval.reason);
     // Reuse an active grant. The native signer owns reissuance; an extra login
@@ -104,10 +95,6 @@ export class ApprovalGate {
       );
     }
     return { request: approval.request, cr: approval.cr };
-  }
-
-  invalidate(): void {
-    this.cached = undefined;
   }
 }
 
@@ -128,5 +115,4 @@ export class DevApprovalGate {
   async status(): Promise<ApprovalStatus> {
     return { ...this.value, approved: true };
   }
-  invalidate(): void {}
 }

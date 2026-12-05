@@ -76,7 +76,6 @@ export const CRSchema = z.object({
 export type Step = z.infer<typeof StepSchema>;
 export type CR = z.infer<typeof CRSchema>;
 export type ExecutorRef = z.infer<typeof ExecutorRefSchema>;
-export type AlertRef = z.infer<typeof AlertRefSchema>;
 
 export function parseCR(text: string): CR {
   const doc = parseYaml(text);

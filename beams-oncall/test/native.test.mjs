@@ -88,7 +88,6 @@ if (args.includes('ls')) {
     proxy: "teleport.example.com:443",
     approvalRole: "oncall-change",
     allowedExecutables: ["kubectl"],
-    cacheMs: 0,
   });
   const readCalls = () => {
     try {

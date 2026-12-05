@@ -147,10 +147,6 @@ export class CRState {
     if (allDone) this.phase = "COMPLETE";
   }
 
-  isTerminal(): boolean {
-    return ["ROLLED_BACK", "ROLLBACK_FAILED", "ROLLBACK_PARTIAL", "ABORTED"].includes(this.phase);
-  }
-
   status(extra: Record<string, unknown> = {}) {
     const next = this.nextStepIndex();
     const rollback = this.nextRollbackIndex();
