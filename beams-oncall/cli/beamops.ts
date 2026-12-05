@@ -1,4 +1,4 @@
-import { writeFileSync, mkdirSync, existsSync, rmSync, cpSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync, rmSync, cpSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nativeEnv } from "../shared/native";
@@ -129,6 +129,7 @@ export async function beamInit(beam: string, entries: Array<{ local: string; rem
   }
   const archive = join(stateDir(), `init-${label}.tgz`);
   await runOk(["tar", "czf", archive, "-C", stage, "."], { echo: false });
+  chmodSync(archive, 0o600);
   rmSync(stage, { recursive: true, force: true });
   await beamScp(archive, beam, "/home/beams/init.tgz");
   await beamExecOk(beam, ["tar", "xzf", "/home/beams/init.tgz", "-C", "/home/beams"]);

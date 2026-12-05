@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -100,7 +100,11 @@ else process.exit(94);
       assert.equal(result.code, 0, result.stderr);
       assert.match(result.stdout, /Saved draft:/);
       assert.doesNotMatch(result.stdout, /\x1b|\x9b/, "CLI investigation logs must not control the terminal");
-      assert.ok(readdirSync(profileStateDir("teleport.example.com:443", join(home, ".oncall"))).some((file) => file.startsWith("investigation-") && file.endsWith("-cr.yaml")));
+      const saved = profileStateDir("teleport.example.com:443", join(home, ".oncall"));
+      assert.ok(readdirSync(saved).some((file) => file.startsWith("investigation-") && file.endsWith("-cr.yaml")));
+      const archives = readdirSync(saved).filter((file) => file.endsWith(".tgz"));
+      assert.equal(archives.length, 1);
+      assert.equal(statSync(join(saved, archives[0])).mode & 0o777, 0o600, "the init archive holds self.json");
       if (scenario === "retain") assert.match(result.stdout, /submit .* --parent investigator-beam/);
       else {
         assert.doesNotMatch(result.stdout, /--parent investigator-beam|Beam retained:/);
