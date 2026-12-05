@@ -4,7 +4,7 @@ Analyze sensitive HR data in a disposable beam and release only privacy-checked,
 
 A small web app on your computer sends HR data into a fresh worker beam for each run. A fixed script computes org-health measures there, and Claude writes insights from those measures. The app copies the measures and Claude's reply back to your computer, and a privacy gate in the app checks every string before it is shown or saved. Then the app deletes the beam and prints a receipt of what went in and what came out.
 
-All data in this repository is fictional. The measures, thresholds and privacy rules are a starting point, not HR or legal advice. Before you use real employee data, review the project with your HR, legal, privacy and security teams, and check the laws and policies that apply to you, such as data protection and works council rules.
+All data in this repository is fictional. The measures, thresholds and privacy rules are a starting point, not HR or legal advice. Before you use real employee data, review the project with your HR, legal, privacy and security teams, and check the laws and policies that apply to you, such as data protection, employment and works council rules.
 
 ## How it works
 
@@ -18,7 +18,7 @@ All data in this repository is fictional. The measures, thresholds and privacy r
 ## Prerequisites
 
 - A cluster with Beams enabled, and the `beam-user` role, so you can create beams and phases and delegate `beam-user` to a beam.
-- Python 3 with the `venv` module, and git.
+- macOS or Linux, Python 3 with the `venv` module, and git.
 - For steps 6 to 8 only: permission to create roles and edit your own user, for example with the `editor` role, and `jq`.
 
 **Install the client tools and sign in**
@@ -46,7 +46,7 @@ pip install flask
 
 ## 2. Build the worker image
 
-`phase.yaml` copies the `worker` folder into `/opt/clean-room` in the image, and nothing else from this repository. No data goes into the image.
+A phase is a beam image that Beams builds from a YAML file. Every beam you start from it gets the same files. `phase.yaml` copies the `worker` folder into `/opt/clean-room` in the image, and nothing else from this repository. No data goes into the image.
 
 **Local terminal**
 
@@ -168,7 +168,7 @@ spec:
 
 ## 7. Start the database beam
 
-`database/phase.yaml` is the PostgreSQL guide's phase with the sample HR data in place of its demo table. It builds two phases: `clean-room-postgres-seed` holds `database/people_seed.sql`, and `clean-room-postgres` loads it into a database named `hr_demo`:
+`database/phase.yaml` is the PostgreSQL guide's phase with the sample HR data in place of its demo table. A phase stage either copies files or runs commands, so the seed file gets its own stage. It builds two phases: `clean-room-postgres-seed` holds `database/people_seed.sql`, and `clean-room-postgres` loads it into a database named `hr_demo`:
 
 - The `people` table holds the raw data, including names, emails and SSNs.
 - The `v_people_coded` view leaves those columns out and shows people and managers as short codes.
@@ -226,6 +226,8 @@ CLEAN_ROOM_BEAM_ROLES=clean-room-reader \
 CLEAN_ROOM_REFERENCE_DATE=2026-10-01 \
 python3 app.py
 ```
+
+`CLEAN_ROOM_REFERENCE_DATE` keeps the sample's date, so the dashboard matches step 4. Without it, database mode uses the latest quarter start.
 
 Click **Run Org Health Dashboard**. The page says `Pulling the no-names view from hr-demo-db through Teleport, inside the beam...`, and the dashboard matches step 4. The receipt now names the database instead of the CSV file:
 
