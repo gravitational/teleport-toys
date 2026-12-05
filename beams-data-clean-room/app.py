@@ -1053,7 +1053,8 @@ def run_job(dataset, send):
             outcome = "blocked by privacy gate, nothing released"
         elif "OUT OF DATE" in worker.image:   # set only by use_phase_toolkit's stale-image stop
             outcome = "stopped: worker image out of date"
-        msg = str(exc)
+        # A timeout's own text is the whole command line; name the step instead.
+        msg = f'This step timed out: "{last_status[0]}"' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
         if gate_hits(msg):
             # Error text can carry what the agent or a beam command printed
             # (worker.sh raises with their output), so it must pass the gate too.
