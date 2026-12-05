@@ -25,7 +25,7 @@ To reach the bot, mention it, send it a direct message, start a channel message 
 - **Use Codex.** Start with "use codex to ...". Codex works without a plan step.
 - **Read attachments.** The bot copies attached files into the beam under `/tmp/slack-attachments/`. Small images also go to the model.
 - **Answer a quick question.** "What's the curl command to check a site's certificate?" goes to the cluster's `anthropic` app (`openai` after "use codex"), with no beam. If the model finds that the request needs a computer, it hands it to a beam along with the conversation so far.
-- **Tell someone.** `tell <name> the page is up` posts the message to that person right away, in the thread or as a direct message. If the request also needs work in a beam, the agent there sends the message, and Claude Code does that only after you approve its plan.
+- **Tell someone.** In a new thread, `tell <name> the site is down` posts the message right away, in the thread or as a direct message. When the request also needs work in a beam, or the thread already works in one, the agent in the beam sends the message when its run finishes. With Claude Code, that is the run after you approve the plan.
 - **Manage beams.** "How many beams do I have?", "create a new beam", `delete <beam-name>`, "delete this beam" or "delete all my beams".
 
 ## Prerequisites
