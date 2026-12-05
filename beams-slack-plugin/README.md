@@ -54,7 +54,6 @@ The bot gets `access-plugin`, which lets it look up Teleport users by email addr
 ```sh
 tctl bots add teleport-beams-bot --roles=access-plugin,beam-user
 ```
-<!-- CHECK -->
 
 The command prints a join token. Copy it for the next step. `tbot` uses it only for its first join.
 
@@ -88,7 +87,7 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-The first build clones Teleport and takes a few minutes. The bot is ready when the log shows `Receiving Socket Mode events`. <!-- CHECK --> Press Ctrl-C to stop following the log. The bot keeps running.
+The first build clones Teleport and takes a few minutes. The bot is ready when the log shows `Receiving Socket Mode events`. Press Ctrl-C to stop following the log. The bot keeps running.
 
 ## 5. Connect your Slack account
 
