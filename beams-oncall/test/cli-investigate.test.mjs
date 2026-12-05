@@ -61,6 +61,8 @@ else process.exit(94);
       let output = "", errors = "";
       child.stdout.on("data", chunk => { output += chunk; });
       child.stderr.on("data", chunk => { errors += chunk; });
+      // The quit loop below can write after the TUI has closed stdin but before it exits.
+      child.stdin.on("error", error => { if (error.code !== "EPIPE") throw error; });
       const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
       t.after(() => { clearTimeout(timer); if(child.exitCode === null) child.kill("SIGKILL"); });
       async function waitFor(check) {
