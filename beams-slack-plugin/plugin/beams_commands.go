@@ -888,7 +888,7 @@ func beamsHelp() string {
 /beams disconnect
 /beams status
 /beams ls
-/beams add [--region=<region>]
+/beams add [--region=<region>] [--phase=<phase>]
 /beams exec <name> <command...>
 /beams claude <name> [--continue] <prompt...>
 /beams codex <name> [--continue] <prompt...>

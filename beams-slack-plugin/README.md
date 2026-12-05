@@ -156,7 +156,7 @@ The bot's replies to `/beams` are visible only to you.
 | `/beams disconnect` | Makes the bot forget your session |
 | `/beams status` | Shows whether you're connected, and as which Teleport user |
 | `/beams ls` | Lists your beams |
-| `/beams add [--region=<region>]` | Creates a beam |
+| `/beams add [--region=<region>] [--phase=<phase>]` | Creates a beam, from a phase if you name one |
 | `/beams exec <name> <command...>` | Runs a shell command in a beam |
 | `/beams claude <name> [--continue] <prompt...>` | Runs Claude Code in a beam, with no plan step |
 | `/beams codex <name> [--continue] <prompt...>` | Runs Codex in a beam |
