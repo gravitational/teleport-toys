@@ -235,7 +235,7 @@ func (a *BeamsApp) runMessage(ctx context.Context, event BeamsMessageEvent, thre
 	// has to authorize the bot. Threads already working in a beam say so;
 	// others may get a quick chat answer, and the runner reports if the
 	// request moves to a beam.
-	if announce && !isInstantRequest(request) && a.runner.Connected(event.TeamID, event.User) {
+	if announce && !isBeamsIntroQuestion(request) && a.runner.Connected(event.TeamID, event.User) {
 		if a.runner.ThreadUsesBeam(event.TeamID, event.User, threadKey) {
 			a.reply(ctx, event, threadTS, beamWorkReply)
 		} else {

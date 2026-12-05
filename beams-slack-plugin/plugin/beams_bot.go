@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +51,11 @@ var (
 	beamsListQuestion = regexp.MustCompile(`(?i)\b(list|show|what|which|how many|do i have)\b`)
 	beamsPlural       = regexp.MustCompile(`(?i)\bbeams\b`)
 	beamsActionWord   = regexp.MustCompile(`(?i)\b(create|make|build|new|add|publish|unpublish|deploy|run|install|write|delete|remove|rm|start|stop|fix|update|change|set up|setup)\b`)
+
+	// yesReply and noReply are whole-message answers to a plan, so "yes,
+	// but use port 9090" is a change rather than a yes.
+	yesReply = regexp.MustCompile(`(?i)^\W*(yes|yep|yeah|sure|ok|okay|go ahead|do it|approved?|lgtm|sounds good|start it)(\W+(please|thanks|thank you|go ahead|do it))*\W*$`)
+	noReply  = regexp.MustCompile(`(?i)^\W*(no|nope|cancel|stop|never ?mind|don't|do not|leave it)(\W+(thanks|thank you))*\W*$`)
 )
 
 // botRequest extracts the request from a Slack message addressed to the
@@ -131,34 +137,18 @@ func isBeamsIntroQuestion(text string) bool {
 	return beamsIntroQuestion.MatchString(strings.TrimSpace(text))
 }
 
-// beamsIntro summarizes https://goteleport.com/docs/beams/ in terms of what
-// this Slack integration can do. The incident line appears only when incident
-// response is on.
-func beamsIntro(incidentResponse bool) string {
-	var b strings.Builder
-	b.WriteString(`I can get things done for you using Teleport, I work via short-lived computers in the cloud called Beams where AI agents can work safely and securely. Each beam belongs to you, everything done in it is recorded under your name, and it cleans itself up after a day.
+// beamsIntro summarizes https://www.beams.run/docs/ in terms of what this
+// Slack integration can do.
+const beamsIntro = `I can get things done for you using Teleport, I work via short-lived computers in the cloud called Beams where AI agents can work safely and securely. Each beam belongs to you, everything done in it is recorded under your name, and it cleans itself up after 11 hours.
 
 Here's what you can do, right here in Slack:
-`)
-	if incidentResponse {
-		b.WriteString(`• *Report a problem.* "@Teleport Beams Bot live website is down": I'll contact the service owner, diagnose the server behind the site through Teleport, and offer the fix.
-`)
-	}
-	b.WriteString(`• *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
+• *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
 • *Loop people in.* "tell Priya the website is down" and I'll message her right away.
 • *Keep going in the same thread* to make changes, like "make the title bigger."
 • *Manage your beams*: "how many beams do I have?", "create a new beam", or "delete this beam".
 
 Comfortable with commands? ` + "`/beams help`" + ` lists everything, including running Claude Code or Codex yourself.
-Learn more: https://goteleport.com/docs/beams/`)
-	return b.String()
-}
-
-// isInstantRequest reports whether the bot answers a request immediately,
-// without Teleport or a Claude run.
-func isInstantRequest(text string) bool {
-	return isBeamsIntroQuestion(text)
-}
+Learn more: https://www.beams.run/docs/`
 
 // Handle handles a natural-language request. It picks one of the user's beams
 // (or creates one), hands the request to Claude Code there, and carries out
@@ -169,7 +159,7 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		return AskResult{}, trace.BadParameter("invalid Slack thread")
 	}
 	if isBeamsIntroQuestion(text) {
-		return AskResult{Reply: beamsIntro(r.Config.IncidentResponse)}, nil
+		return AskResult{Reply: beamsIntro}, nil
 	}
 	s, err := r.newSession(ctx, teamID, userID)
 	if err != nil {
@@ -217,15 +207,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 	threadPath := filepath.Join(threadsDir, threadKey)
 	thread := readThreadState(threadPath)
-	if reply, ok, err := s.runIncident(ctx, threadPath, text, beams, thread.beam); ok || err != nil {
-		return AskResult{Reply: truncateSlackOutput(strings.Join(append(notes, reply), "\n\n"))}, trace.Wrap(err)
-	}
-	// A plan waiting for approval is answered by the next message: yes carries
-	// it out, no drops it, and anything else revises it.
-	awaitingApproval := takeApproval(threadPath)
-	if awaitingApproval && noReply.MatchString(text) {
-		return AskResult{Reply: "OK, I won't go ahead with that."}, nil
-	}
 	if names, ok := removeTargets(text, beams, thread.beam); ok {
 		s.logRequest(ctx, "delete", text, "beams", names)
 		reply, err := s.removeBeams(ctx, beams, names, thread, threadPath, notes)
@@ -239,6 +220,13 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 			}
 		}
 		return AskResult{Reply: truncateSlackOutput(strings.Join(append(notes, formatBeamsList(beams, time.Now(), "You don't have any beams yet. Ask me to create one.")), "\n\n"))}, nil
+	}
+	// A plan waiting for approval is answered by the next message that isn't a
+	// delete or list request: yes carries it out, no drops it, and anything
+	// else revises it.
+	awaitingApproval := takeApproval(threadPath)
+	if awaitingApproval && noReply.MatchString(text) {
+		return AskResult{Reply: "OK, I won't go ahead with that."}, nil
 	}
 
 	agent := thread.agent
@@ -265,14 +253,16 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		case err != nil:
 			return AskResult{}, trace.Wrap(err, "getting a chat answer from %s", agentDisplayName(agent))
 		default:
-			// Messages for other people go out right away, before any beam work.
-			var tellNotes []string
-			for _, action := range actions {
-				if note := s.tell(ctx, channel, threadTS, action, told); note != "" {
-					tellNotes = append(tellNotes, note)
-				}
-			}
+			// A request the model hands to a beam keeps its tell lines out of
+			// this turn: the coding agent sees the same request and sends them
+			// once the user approves its plan.
 			if !handoff {
+				var tellNotes []string
+				for _, action := range actions {
+					if note := s.tell(ctx, channel, threadTS, action, told); note != "" {
+						tellNotes = append(tellNotes, note)
+					}
+				}
 				if err := writeThreadState(threadPath, threadState{agent: agent}); err != nil {
 					return AskResult{}, trace.Wrap(err)
 				}
@@ -289,9 +279,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 				return AskResult{Reply: truncateSlackOutput(strings.Join(parts, "\n\n"))}, nil
 			}
 			chatHistory = history
-			for _, note := range tellNotes {
-				reportProgress(ctx, note)
-			}
 		}
 	}
 
@@ -340,9 +327,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		}
 		request = text + "\n\n" + attachmentPrompt(paths)
 	}
-	if sent := alreadyTold(told); sent != "" {
-		request += "\n\n" + sent
-	}
 
 	// Claude plans first and acts once the user approves the plan, which only
 	// makes sense in the conversation that made it.
@@ -379,6 +363,11 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 
 	reply, actions := parseBotActions(output)
+	// Messaging someone is a change too, so a planning run that asks for it
+	// waits for a yes even without an approve line.
+	if planning && !slices.Contains(actions, "approve") && slices.ContainsFunc(actions, func(a string) bool { _, _, ok := parseTell(a); return ok }) {
+		actions = append(actions, "approve")
+	}
 	var actionNotes []string
 	for _, action := range actions {
 		if action == "approve" {
@@ -390,14 +379,14 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 			}
 			continue
 		}
+		if planning {
+			// Nothing changes, and nobody is messaged, until the plan is approved.
+			continue
+		}
 		if _, _, ok := parseTell(action); ok {
 			if note := s.tell(ctx, channel, threadTS, action, told); note != "" {
 				actionNotes = append(actionNotes, note)
 			}
-			continue
-		}
-		if planning {
-			// Nothing changes until the plan is approved.
 			continue
 		}
 		note, newBeam, err := s.botAction(ctx, name, action)
@@ -620,9 +609,6 @@ func (s beamsSession) takePendingRequest() *PendingRequest {
 // create beams as them. The instructions always go to a direct message; a
 // request made in a channel only gets a pointer to it there.
 func (s beamsSession) requestAuthorization(channel, threadTS, request string) (AskResult, error) {
-	if s.runner.Config.BotName == "" {
-		return AskResult{}, trace.BadParameter("delegation is not configured; set beams.bot_name")
-	}
 	data, err := json.Marshal(PendingRequest{Channel: channel, ThreadTS: threadTS, Text: request})
 	if err != nil {
 		return AskResult{}, trace.Wrap(err)
@@ -751,9 +737,9 @@ func takeApproval(threadPath string) bool {
 }
 
 // planInstructions tell Claude, in plan mode, to answer or propose a plan.
-const planInstructions = `You are in plan mode: you can look around with read-only tools but cannot change anything yet. If the request only needs information, answer it. If it needs changes (writing or editing files, running commands that change things, installing software, starting services, publishing), reply with a short plan instead: what you'll do in a few bullets, including any script you'll write. Then end with the line:
+const planInstructions = `You are in plan mode: you can look around with read-only tools but cannot change anything yet. If the request only needs information, answer it. If it needs changes (writing or editing files, running commands that change things, installing software, starting services, publishing, messaging people), reply with a short plan instead: what you'll do in a few bullets, including any script you'll write. Then end with the line:
 ` + botActionPrefix + ` approve
-The Slack bot asks the user to approve, and you'll carry the plan out in this same conversation. Until then, don't request publish, unpublish, or create_beam. Don't mention plan mode, plan files, or ExitPlanMode.
+The Slack bot asks the user to approve, and you'll carry the plan out in this same conversation. Until then, don't request publish, unpublish, create_beam, or tell. Don't mention plan mode, plan files, or ExitPlanMode.
 `
 
 func botPrompt(beam, username string, created, planning bool, earlier, request string) string {

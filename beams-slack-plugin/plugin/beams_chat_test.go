@@ -26,6 +26,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -200,7 +201,8 @@ func TestFindLLMApp(t *testing.T) {
 	var servers fakeAppLister
 	for _, name := range []string{"anthropic", "openai"} {
 		app, err := types.NewAppV3(types.Metadata{Name: name, Labels: map[string]string{llmAppLabel: "llm"}},
-			types.AppSpecV3{URI: "http://localhost", PublicAddr: name + ".example.teleport.sh"})
+			types.AppSpecV3{URI: "http://localhost", PublicAddr: name + ".example.teleport.sh",
+				LLM: &types.LLM{Models: []*types.LLM_Model{{Name: name + "-first"}, {Name: name + "-second"}}}})
 		require.NoError(t, err)
 		server, err := types.NewAppServerV3FromApp(app, "host", "host-id")
 		require.NoError(t, err)
@@ -209,9 +211,20 @@ func TestFindLLMApp(t *testing.T) {
 	runner := BeamsCommandRunner{Apps: servers}
 	app, err := runner.findLLMApp(t.Context(), "openai")
 	require.NoError(t, err)
-	require.Equal(t, llmApp{Name: "openai", PublicAddr: "openai.example.teleport.sh"}, app)
+	require.Equal(t, llmApp{Name: "openai", PublicAddr: "openai.example.teleport.sh", Model: "openai-first"}, app)
 	_, err = runner.findLLMApp(t.Context(), "gemini")
 	require.Error(t, err)
+
+	// An app that lists no models sends the request to a beam, before any
+	// certificate is minted (minting would fail here: no delegation client).
+	noModels, err := types.NewAppV3(types.Metadata{Name: "anthropic", Labels: map[string]string{llmAppLabel: "llm"}},
+		types.AppSpecV3{URI: "http://localhost", PublicAddr: "anthropic.example.teleport.sh"})
+	require.NoError(t, err)
+	server, err := types.NewAppServerV3FromApp(noModels, "host", "host-id")
+	require.NoError(t, err)
+	s := beamsSession{runner: BeamsCommandRunner{Apps: fakeAppLister{server}}, delegation: testSessionID}
+	_, err = callLLMApp(t.Context(), s, agentClaude, []chatMessage{{Role: "user", Content: "hi"}})
+	require.True(t, trace.IsNotFound(err), "%v", err)
 }
 
 func TestBotAcknowledgesChatAndBeamWorkDifferently(t *testing.T) {
@@ -344,14 +357,17 @@ func TestBotUsesAttachments(t *testing.T) {
 
 	// Other files go to a beam: copied in, with their path in the prompt.
 	notes := attachment{Name: "my notes.txt", MimeType: "text/plain", Data: []byte("todo")}
-	_, err = runner.Ask(withAttachments(ctx, []attachment{notes}), "T1", "UALICE", "C1-1700000000.004100", "summarize these notes")
+	_, err = runner.Ask(withAttachments(ctx, []attachment{notes, notes}), "T1", "UALICE", "C1-1700000000.004100", "summarize these notes")
 	require.NoError(t, err)
 	require.Len(t, chat.calls, 1, "non-image files skip chat")
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), "beams exec mine mkdir -p /tmp/slack-attachments")
-	require.Regexp(t, `beams scp \S+/upload-\d+ mine:/tmp/slack-attachments/my_notes.txt`, string(calls))
-	require.Contains(t, string(calls), "- /tmp/slack-attachments/my_notes.txt")
+	// Two files with the same name land in two places.
+	copied := regexp.MustCompile(`beams scp \S+/upload-\d+ mine:/tmp/slack-attachments/(\d+)-my_notes.txt`).FindAllStringSubmatch(string(calls), -1)
+	require.Len(t, copied, 2)
+	require.NotEqual(t, copied[0][1], copied[1][1])
+	require.Contains(t, string(calls), "- /tmp/slack-attachments/"+copied[1][1]+"-my_notes.txt")
 }
 
 // waitForBackground makes the test wait for work the runner leaves running,

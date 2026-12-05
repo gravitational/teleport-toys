@@ -306,7 +306,6 @@ func TestBotAnswersListFromTSH(t *testing.T) {
 func TestBotBeamsIntro(t *testing.T) {
 	for _, text := range []string{"what can i do with beams", "What can I do with Teleport Beams?", "what could we do with beams", "what are beams", "what is a beam?", "what are beams for"} {
 		require.True(t, isBeamsIntroQuestion(text), text)
-		require.True(t, isInstantRequest(text), text)
 	}
 	for _, text := range []string{"how many beams do i have", "what beams do i have", "what can i do with beams to build a website"} {
 		require.False(t, isBeamsIntroQuestion(text), text)
@@ -315,16 +314,14 @@ func TestBotBeamsIntro(t *testing.T) {
 	runner := BeamsCommandRunner{Config: BeamsConfig{TSHPath: "/nonexistent/tsh", ProfilesDir: t.TempDir()}}
 	out, err := runner.Ask(t.Context(), "T1", "UNOBODY", "C1-1700000000.000700", "what can I do with beams?")
 	require.NoError(t, err)
-	require.Equal(t, beamsIntro(false), out)
-	require.NotContains(t, out, "live website")
-	require.Contains(t, beamsIntro(true), "live website is down")
+	require.Equal(t, beamsIntro, out)
 	require.Contains(t, out, "/beams help")
-	require.Contains(t, out, "https://goteleport.com/docs/beams/")
+	require.Contains(t, out, "https://www.beams.run/docs/")
 
 	bot := &fakeBeamsBot{}
 	app := &BeamsApp{bot: bot, runner: runner, seen: newRecentSet(10), threads: newThreadQueue()}
 	app.handleMessage(t.Context(), BeamsMessageEvent{TeamID: "T1", User: "UNOBODY", Channel: "C1", TS: "1700000000.000800"}, "what are beams")
-	require.Equal(t, []string{beamsIntro(false)}, bot.replies, "no \"On it\" message for instant answers")
+	require.Equal(t, []string{beamsIntro}, bot.replies, "no \"On it\" message for instant answers")
 }
 
 func TestRequestedAgent(t *testing.T) {
@@ -556,14 +553,15 @@ case "$3 $4" in
 "beams ls") echo '[{"id":"mine","owner":"alice@example.com"}]' ;;
 "beams exec")
   case "$6" in
-  *"'plan'"*) printf 'Plan:\n- write check.sh\n- run it\nBEAMS_BOT_ACTION: approve\nBEAMS_BOT_ACTION: publish\n' ;;
-  *) printf 'Done: HTTP 200.\nBEAMS_BOT_ACTION: publish\n' ;;
+  *"'plan'"*) printf 'Plan:\n- write check.sh\n- run it\nBEAMS_BOT_ACTION: approve\nBEAMS_BOT_ACTION: publish\nBEAMS_BOT_ACTION: tell Priya :: check.sh is running\n' ;;
+  *) printf 'Done: HTTP 200.\nBEAMS_BOT_ACTION: publish\nBEAMS_BOT_ACTION: tell Priya :: check.sh is running\n' ;;
   esac ;;
 "beams publish") echo '{"id":"mine","url":"https://mine.example"}' ;;
 *) echo ok ;;
 esac
 `
 	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
+	slack := &fakeSlack{}
 	runner := BeamsCommandRunner{
 		Config: BeamsConfig{
 			TSHPath:     tshPath,
@@ -572,6 +570,8 @@ esac
 			Users:       map[string]string{"UALICE": "alice@example.com"},
 		},
 		MintIdentity: fakeMint,
+		FindPeople:   slack.find,
+		Post:         slack.post,
 	}
 	ctx := t.Context()
 	_, err := runner.Run(ctx, "T1", "UALICE", "connect "+testSessionID)
@@ -587,6 +587,7 @@ esac
 	require.Contains(t, string(calls), `'claude' '-p' '--permission-mode' 'plan'`)
 	require.NotContains(t, string(calls), "dangerously")
 	require.NotContains(t, string(calls), "beams publish")
+	require.Empty(t, slack.posts, "nobody is messaged before the plan is approved")
 
 	// Anything but yes or no revises the plan, still in plan mode.
 	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "yes, but check example.org too")
@@ -596,6 +597,11 @@ esac
 	require.NoError(t, err)
 	require.Regexp(t, `'--permission-mode' 'plan' '--resume' '[0-9a-f-]{36}' 'The user replied to your plan: yes, but check example.org too`, string(calls))
 
+	// A side question doesn't drop the plan.
+	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "how many beams do I have?")
+	require.NoError(t, err)
+	require.Contains(t, out, "You have *1 beam*")
+
 	// Yes carries it out in the same conversation.
 	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "yes please")
 	require.NoError(t, err)
@@ -604,6 +610,7 @@ esac
 	calls, err = os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Regexp(t, `'claude' '-p' '--dangerously-skip-permissions' '--resume' '[0-9a-f-]{36}' 'The user approved your plan.`, string(calls))
+	require.Equal(t, []string{"C1 1700000000.013000 <@UPRIYA> message from <@UALICE>: check.sh is running"}, slack.posts)
 
 	// No drops a plan.
 	_, err = runner.Ask(ctx, "T1", "UALICE", thread, "now delete the script")

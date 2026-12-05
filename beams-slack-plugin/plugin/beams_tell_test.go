@@ -21,6 +21,7 @@ package slack
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -136,26 +137,26 @@ func TestBotTellNeedsOnePerson(t *testing.T) {
 	require.Empty(t, slack.posts)
 }
 
-func TestBotTellsBeforeBeamWork(t *testing.T) {
+func TestBotWaitsToTellWhenHandingOff(t *testing.T) {
 	runner, slack, logPath := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The production website is down. We're on it.\nHANDOFF")
 	_, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.010000", "tell Priya the website is down and write a script to test it")
 	require.NoError(t, err)
-	require.Len(t, slack.posts, 1)
+	require.Empty(t, slack.posts, "nobody is messaged before the plan is approved")
 
-	// The coding agent knows the message already went out.
+	// The coding agent gets the whole request, so it can send the message after approval.
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
-	require.Contains(t, string(calls), "already sent these messages")
-	require.Contains(t, string(calls), "Priya Raman: The production website is down.")
+	require.Contains(t, string(calls), "'--permission-mode' 'plan'")
+	require.Contains(t, string(calls), "Request: tell Priya the website is down and write a script to test it")
 
-	// A repeat from the agent is not sent twice.
+	// The same person is not messaged twice in one request.
 	s, err := runner.newSession(t.Context(), "T1", "UALICE")
 	require.NoError(t, err)
 	told := map[string]string{}
 	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell Priya :: once", told))
 	require.Empty(t, s.tell(t.Context(), "C1", "1.2", "tell priya.r :: twice", told))
-	require.Len(t, slack.posts, 2)
-	require.True(t, strings.HasSuffix(slack.posts[1], "once"))
+	require.Len(t, slack.posts, 1)
+	require.True(t, strings.HasSuffix(slack.posts[0], "once"))
 }
 
 func TestBotHandsOffAfterASentence(t *testing.T) {
@@ -163,8 +164,37 @@ func TestBotHandsOffAfterASentence(t *testing.T) {
 	out, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1700000000.011000", "tell Priya the website is down and set up a monitor")
 	require.NoError(t, err)
 	require.NotContains(t, out, "HANDOFF")
-	require.Len(t, slack.posts, 1)
+	require.Empty(t, slack.posts)
 	calls, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(calls), "beams exec mine 'claude'")
+}
+
+// A plan run that only messages someone, with no approve line, still waits
+// for a yes, and the message goes out after it.
+func TestBotTellWaitsForYes(t *testing.T) {
+	runner, slack, _ := tellRunner(t, "BEAMS_BOT_ACTION: tell Priya :: The site is down. We are on it.\nHANDOFF")
+	runner.Config.TSHPath = filepath.Join(t.TempDir(), "tsh")
+	script := `#!/bin/sh
+case "$3 $4" in
+"beams ls") echo '[{"id":"mine","owner":"alice@example.com"}]' ;;
+"beams exec")
+  case "$6" in
+  *"'plan'"*) printf 'The site returns HTTP 503.\nBEAMS_BOT_ACTION: tell Priya :: The site is down. We are on it.\n' ;;
+  *) printf 'Told Priya.\nBEAMS_BOT_ACTION: tell Priya :: The site is down. We are on it.\n' ;;
+  esac ;;
+*) echo ok ;;
+esac
+`
+	require.NoError(t, os.WriteFile(runner.Config.TSHPath, []byte(script), 0o700))
+	thread := "C1-1700000000.012000"
+
+	out, err := runner.Ask(t.Context(), "T1", "UALICE", thread, "check the site and tell Priya if it is down")
+	require.NoError(t, err)
+	require.Equal(t, "The site returns HTTP 503.\n\nReply *yes* to go ahead, or tell me what to change.", out)
+	require.Empty(t, slack.posts)
+
+	_, err = runner.Ask(t.Context(), "T1", "UALICE", thread, "yes")
+	require.NoError(t, err)
+	require.Equal(t, []string{"C1 1700000000.012000 <@UPRIYA> message from <@UALICE>: The site is down. We are on it."}, slack.posts)
 }

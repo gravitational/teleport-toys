@@ -1,5 +1,5 @@
-# Run from this directory after filling in config.toml and secrets/ (see
-# README "Quick start"):
+# Run from this directory after filling in config.toml and secrets/ (see the
+# README):
 #
 #   docker compose up -d --build
 services:
@@ -33,9 +33,7 @@ services:
       - ALL
 
   teleport-slack:
-    # Built from this directory. Set BEAMS_SLACK_PLUGIN_IMAGE to run an image
-    # you pushed to a registry instead.
-    image: ${BEAMS_SLACK_PLUGIN_IMAGE:-beams-slack-plugin:local}
+    image: beams-slack-plugin:local
     build: .
     restart: unless-stopped
     depends_on:
