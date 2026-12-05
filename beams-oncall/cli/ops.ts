@@ -484,8 +484,6 @@ function executionSummary(id: string, st: CRRun, log: string): string {
   }
   const refused = events.filter((e) => e.msg === "approval check failed" || e.msg === "denied");
   if (refused.length) lines.push("", `## Refused before running: ${refused.length}`, ...refused.map((e) => `- ${e.ts}  ${e.error ?? e.reason}`));
-  const denied = events.filter((e) => /RBAC denied/.test(e.msg ?? ""));
-  if (denied.length) lines.push("", `## Denied by Teleport RBAC: ${denied.length}`, ...denied.map((d) => `- step ${d.step}`));
   lines.push("", "## Where to look in Teleport", "", `- audit log: kube.request by ${st.username ?? "?"} on the cluster; native SSH sessions on beam ${st.beamUuid ?? st.beam ?? "?"}; request ${id}`);
   return lines.join("\n") + "\n";
 }
