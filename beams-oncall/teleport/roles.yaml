@@ -30,6 +30,13 @@ spec:
           - list
           - watch
         api_group: "*"
+      # Live alerts: Alertmanager's API through the Kubernetes service proxy.
+      - kind: services
+        api_group: ""
+        namespace: monitoring
+        name: alertmanager-operated
+        verbs:
+          - proxy
     rules:
       - resources:
           - audit_query

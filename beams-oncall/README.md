@@ -50,13 +50,13 @@ cd teleport-toys/beams-oncall
 
 | Role | Give it to | It allows |
 | --- | --- | --- |
-| `oncall-reader` | Every on-call person. Every beam the app starts carries it. | Read every Kubernetes resource in the cluster, as group `oncall-readers`. Request `oncall-writer` for up to 30 minutes. Query the whole cluster's audit log. The agent sends what it reads to the model. |
+| `oncall-reader` | Every on-call person. Every beam the app starts carries it. | Read every Kubernetes resource in the cluster, and Alertmanager's API through service `alertmanager-operated` in namespace `monitoring`, as group `oncall-readers`. Request `oncall-writer` for up to 30 minutes. Query the whole cluster's audit log. The agent sends what it reads to the model. |
 | `oncall-writer` | Nobody. Teleport grants it only through an approved request. | Change resources in namespace `oncall-example`, as group `oncall-writers`. |
 | `oncall-reviewer` | The reviewer. | Review requests for `oncall-writer`, unless the reviewer holds `oncall-reader` or `oncall-writer`. |
 
 The reader and writer roles apply only to Kubernetes clusters with the Teleport label `beams-access: example-k8s`. Add that label when you enroll the cluster, with `--set labels.beams-access=example-k8s` on the Teleport agent's Helm chart, or change `kubernetes_labels` in both roles to a label your cluster already has. To let the writer change another namespace, edit `oncall-writer`.
 
-[examples/kubernetes-rbac.yaml](examples/kubernetes-rbac.yaml) sets up the cluster side. It creates namespace `oncall-example` and binds `oncall-readers` to the built-in `view` role, which can't read secrets, so the investigator can't either. It lets `oncall-readers` read Alertmanager through `alertmanager-operated:9093` in namespace `monitoring`. If your Alertmanager runs somewhere else, change that service and namespace. If you have no Alertmanager, delete the two `oncall-alertmanager` documents first. The file also lets `oncall-writers` change workloads in `oncall-example`.
+[examples/kubernetes-rbac.yaml](examples/kubernetes-rbac.yaml) sets up the cluster side. It creates namespace `oncall-example` and binds `oncall-readers` to the built-in `view` role, which can't read secrets, so the investigator can't either. It lets `oncall-readers` read Alertmanager through `alertmanager-operated:9093` in namespace `monitoring`. If your Alertmanager runs somewhere else, change that service and namespace here and in `oncall-reader`. If you have no Alertmanager, delete the two `oncall-alertmanager` documents first. The file also lets `oncall-writers` change workloads in `oncall-example`.
 
 Create the roles and apply the bindings:
 
