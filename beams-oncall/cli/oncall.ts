@@ -88,7 +88,7 @@ try {
     }
     case "submit": {
       if (values.parent && values.cluster) throw new Error("--parent uses the investigator's recorded cluster; omit --cluster");
-      const st = await submit(need(arg, "cr.yaml path"), "kube", undefined, values.parent, undefined, values.cluster);
+      const st = await submit(need(arg, "cr.yaml path"), undefined, values.parent, undefined, values.cluster);
       print(`review with your authorized Teleport identity:  ${quote(["tsh", "--proxy", getProxy(), "request", "review", "--approve", st.requestId])}`);
       print(`then:                    npm run oncall -- exec ${st.requestId}   (one step at a time), or npm run oncall -- run ${st.requestId}`);
       break;

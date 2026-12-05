@@ -27,8 +27,6 @@ import {
 
 export type { Operation } from "../shared/cr";
 
-export const ALLOW: Record<string, string[]> = { kube: ["kubectl"] };
-
 export type Emit = (line: string) => void;
 const stdout: Emit = (l) => console.log(terminalText(l));
 
@@ -59,12 +57,11 @@ export const TERMINAL = ["ROLLED_BACK", "ROLLBACK_FAILED", "ROLLBACK_PARTIAL", "
 
 // ---- submit = register executor, then file the request --------------------------------
 
-export async function submit(file: string, target: CRRun["target"], emit: Emit = stdout, parentBeam?: string, humanOwner?: string, kubeCluster = process.env.CR_KUBE_CLUSTER): Promise<CRRun> {
-  if (target !== "kube") throw new Error("Native change requests currently support the Kubernetes target only");
+export async function submit(file: string, emit: Emit = stdout, parentBeam?: string, humanOwner?: string, kubeCluster = process.env.CR_KUBE_CLUSTER): Promise<CRRun> {
   const approvalRole = process.env.CR_APPROVAL_ROLE;
   if (!approvalRole) throw new Error("Choose the write-access request role with npm run oncall -- setup or CR_APPROVAL_ROLE");
   const cr = parseCR(readFileSync(file, "utf8"));
-  validateCommands(cr, ALLOW[target]);
+  validateCommands(cr, ["kubectl"]);
   validateChangeSemantics(cr);
   const caller = await currentUser();
   const owner = humanOwner ?? caller;
@@ -90,7 +87,7 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
   if (!process.env.ONCALL_PACKAGED) await bundle("bundle:plan-runner");
   stepLog("create executor beam with delegated read access");
   const beam = await createBeam();
-  const executor: CRRun = { requestId: "", target, beam: beam.id, beamUuid: beam.uuid };
+  const executor: CRRun = { requestId: "", target: "kube", beam: beam.id, beamUuid: beam.uuid };
   stepLog(`executor beam ${beam.id} created`);
   try {
     const username = (await requireRequestRoleNotStanding(beam.id, approvalRole)).active?.username;

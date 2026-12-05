@@ -14,5 +14,5 @@ applySettings({ proxy: self.proxy, ...ProfileSchema.parse({
   approval_role: requestedRole || self.approvalRole,
 }) });
 const { submit } = await import("./ops");
-const st = await submit(file, "kube", (line) => process.stderr.write(line + "\n"), self.alias, owner);
+const st = await submit(file, (line) => process.stderr.write(line + "\n"), self.alias, owner);
 console.log(JSON.stringify(st));

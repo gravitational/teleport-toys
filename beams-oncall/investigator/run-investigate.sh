@@ -9,6 +9,6 @@ finish() {
   mv "$DIR/exit-code.tmp" "$DIR/exit-code"
 }
 trap finish EXIT
-node "$DIR/investigate.mjs" --alert "$DIR/alert.json" --prompt "$DIR/prompt.md" \
+node "$DIR/investigate.mjs" --alert "$DIR/alert.json" \
   --runbooks "$DIR/runbooks" --self "$DIR/self.json" --out "$DIR/cr.yaml" \
   --kube-cluster "${1:?Kubernetes cluster}"

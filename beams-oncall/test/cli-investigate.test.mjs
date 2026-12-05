@@ -18,7 +18,7 @@ for (const scenario of ["retain", "cleanup", "setup-failure", "agent-failure", "
     mkdirSync(home);
     // Bundling has separate checks. These fixture files exercise the real archive,
     // transport orchestration, artifact collection, and CLI output without a beam.
-    for (const file of ["dist/investigate.mjs", "dist/submit-beam.mjs", "dist/plan-runner.mjs", "investigator/bootstrap-investigate.sh", "investigator/run-investigate.sh", "investigator/prompt.md", "runbooks/_default.md", "plan-runner/bootstrap.sh", "plan-runner/invoke.sh", "investigator/submit-cr.sh"]) {
+    for (const file of ["dist/investigate.mjs", "dist/submit-beam.mjs", "dist/plan-runner.mjs", "investigator/bootstrap-investigate.sh", "investigator/run-investigate.sh", "runbooks/_default.md", "plan-runner/bootstrap.sh", "plan-runner/invoke.sh", "investigator/submit-cr.sh"]) {
       mkdirSync(dirname(join(project, file)), { recursive: true });
       writeFileSync(join(project, file), "fixture\n");
     }

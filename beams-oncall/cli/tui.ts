@@ -229,7 +229,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
       return;
     }
     await ensureSettings(["approval_role", ...(!entry.cluster ? ["kube_cluster" as const] : [])]);
-    const result = await submit(entry.path!, "kube", log, entry.beam, undefined, entry.cluster || cluster());
+    const result = await submit(entry.path!, log, entry.beam, undefined, entry.cluster || cluster());
     entry.requestId = result.requestId;
     saveHistory();
     pane = 2;

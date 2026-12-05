@@ -57,7 +57,6 @@ export async function investigate(o: InvestigateOptions) {
       { local: join(REPO, "dist/investigate.mjs"), remote: "investigate/investigate.mjs" },
       { local: join(REPO, "investigator/bootstrap-investigate.sh"), remote: "investigate/bootstrap.sh" },
       { local: join(REPO, "investigator/run-investigate.sh"), remote: "investigate/run.sh" },
-      { local: join(REPO, "investigator/prompt.md"), remote: "investigate/prompt.md" },
       { local: join(REPO, "runbooks"), remote: "investigate/runbooks" },
       { local: o.alertFile, remote: "investigate/alert.json" },
       { local: join(REPO, "dist/plan-runner.mjs"), remote: "investigate/dist/plan-runner.mjs" },

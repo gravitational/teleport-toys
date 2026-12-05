@@ -22,7 +22,6 @@ const { values: args } = parseArgs({
     runbooks: { type: "string", default: "./runbooks" },
     "kube-cluster": { type: "string" },
     out: { type: "string", default: "cr.yaml" },
-    prompt: { type: "string", default: "./prompt.md" },
     model: { type: "string", default: process.env.CR_MODEL },
     "max-turns": { type: "string", default: "25" },
     self: { type: "string" },
@@ -212,7 +211,7 @@ async function main(): Promise<InvestigationResult> {
   let turns = 0;
   const agent = new Agent({
     initialState: {
-      systemPrompt: loadPrompt(args.prompt!).replaceAll("{{runbooks}}", runbooks),
+      systemPrompt: loadPrompt().replaceAll("{{runbooks}}", runbooks),
       model,
       thinkingLevel: "off",
       tools: [kubectlTool, auditTool, draftTool, concludeTool],
@@ -255,16 +254,10 @@ try {
   process.exitCode = 1;
 }
 
-/** The Markdown prompt file, minus its explanatory header (everything above the first `---`). */
-function loadPrompt(path: string): string {
-  let text: string;
-  if (existsSync(path)) text = readFileSync(path, "utf8");
-  else {
-    process.stderr.write(`prompt file ${path} not found; using the copy bundled at build time\n`);
-    text = bundledPrompt;
-  }
-  const i = text.indexOf("\n---\n");
-  return (i >= 0 ? text.slice(i + 5) : text).trim();
+/** The bundled Markdown prompt, minus its explanatory header (everything above the first `---`). */
+function loadPrompt(): string {
+  const i = bundledPrompt.indexOf("\n---\n");
+  return (i >= 0 ? bundledPrompt.slice(i + 5) : bundledPrompt).trim();
 }
 
 /** General runbooks (`_*.md`, always) followed by the alert's runbook (or `_default.md`). */
