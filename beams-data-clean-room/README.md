@@ -302,6 +302,7 @@ Then rebuild the worker image with `tsh phase apply -f phase.yaml`. Run the test
 - **`unknown long flag '--roles'` or `'--phase'`.** Your `tsh` is older than 18.11.10. Install the current client tools.
 - **`The clean-room-worker image is out of date`.** The image's files differ from `worker/`. Rebuild it with `tsh phase apply -f phase.yaml`.
 - **`couldn't read the worker toolkit` with `Permission denied`.** The image keeps each file's permissions. Run `chmod -R a+rX worker`, then rebuild the image.
+- **`tsh phase apply` says `You do not have permission to delegate the following roles`.** A phase keeps the roles you held when you first built it. If one of them has since been taken off your user, delete the phase with `tsh phase rm` (a database phase before its seed phase) and build it again.
 - **`Claude failed inside the beam (exit 1)`.** The beam's Claude Code may be too old for `--restricted`. Check with `claude --help` in a new beam.
 - **`Port 8080 is in use by another program`.** Start the app on another port, for example `CLEAN_ROOM_PORT=8090 python3 app.py`, and open that port.
 - **The receipt says `teardown: NOT removed`.** Run the `tsh beams rm` command it prints.
