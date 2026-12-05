@@ -40,9 +40,18 @@ tsh login --proxy='example.beams.run'
 
 ## 1. Create the Slack app
 
-1. At <https://api.slack.com/apps>, click **Create New App**, choose **From a manifest**, pick your workspace, and paste the contents of [`slack-app-manifest.yaml`](slack-app-manifest.yaml).
+Clone the repository. It holds the Slack app manifest and icon that this step uses.
+
+**Local terminal**
+
+```sh
+git clone https://github.com/gravitational/teleport-toys.git
+cd teleport-toys/beams-slack-plugin
+```
+
+1. At <https://api.slack.com/apps>, click **Create New App**, choose **From a manifest**, pick your workspace, and paste the contents of `slack-app-manifest.yaml`.
 2. Under **Basic Information → App-Level Tokens**, generate a token with the `connections:write` scope. Copy the `xapp-...` token.
-3. Under **Basic Information → Display Information**, upload [`assets/icon.png`](assets/icon.png) as the app icon.
+3. Under **Basic Information → Display Information**, upload `assets/icon.png` as the app icon.
 4. Click **Install to Workspace**. Under **OAuth & Permissions**, copy the **Bot User OAuth Token** (`xoxb-...`).
 
 ## 2. Create the Teleport bot
@@ -59,11 +68,11 @@ The command prints a join token. Copy it for the next step. `tbot` uses it only 
 
 ## 3. Configure the bot
 
+In the `beams-slack-plugin` folder:
+
 **Local terminal**
 
 ```sh
-git clone https://github.com/gravitational/teleport-toys.git
-cd teleport-toys/beams-slack-plugin
 cp config.toml.example config.toml
 ```
 
