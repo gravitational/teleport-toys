@@ -83,7 +83,7 @@ Give `oncall-reviewer` to the reviewer the same way, or through your SSO role ma
 
 ## 2. Build the tools phase
 
-The investigator and executor beams start from the `oncall-tools` phase, which adds `kubectl` to the default image. `phase.yaml` pins one `kubectl` version. <!-- CHECK: name of the version setting in phase.yaml --> Kubernetes supports `kubectl` within one minor version of the cluster, so check your cluster's version with `kubectl version` and change the pin if it's further away. Then build the phase once:
+The investigator and executor beams start from the `oncall-tools` phase, which adds `kubectl` to the default image. `phase.yaml` pins it with `version=v1.37.3`. Kubernetes supports `kubectl` within one minor version of the cluster, so check your cluster's version with `kubectl version` and change the pin if it's further away. Then build the phase once:
 
 **Local terminal**
 
