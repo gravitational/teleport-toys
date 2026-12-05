@@ -137,6 +137,7 @@ Object.defineProperty(process.stdout, 'columns', {value: 150}); Object.definePro
 import {appendFileSync,writeFileSync,existsSync} from 'node:fs';
 const a = process.argv.slice(2);
 appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + '\\n');
+if (a.includes('request') && a.includes('ls') && existsSync(${JSON.stringify(join(dir, "slow-refresh"))})) await new Promise((resolve) => setTimeout(resolve, 1000));
 if (a.includes('request') && a.includes('ls')) console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'native-executor',roles:['chosen-write'],state:${JSON.stringify(approved ? "APPROVED" : "PENDING")},request_reason:${JSON.stringify(plan)}}}]));
 else if (a[2] === 'beams' && a[3] === 'ls') {
   if (${JSON.stringify(scenario)} === 'reviewer') { console.error('access denied'); process.exit(1); }
@@ -233,9 +234,18 @@ else process.exit(93);
   } else {
     child.stdin.write("3");
     await waitFor(() => output.includes(approved ? "Approval: active" : "Awaiting approval"));
+    if (approved) {
+      // A key pressed during a refresh waits for it instead of being dropped.
+      writeFileSync(join(dir, "slow-refresh"), "");
+      const mark = output.length;
+      child.stdin.write("R");
+      await waitFor(() => output.slice(mark).includes("refreshing"));
+    }
     child.stdin.write("n");
     if (approved) {
       await waitFor(() => output.includes("Type yes to confirm"));
+      assert.doesNotMatch(output, /Wait for refresh to finish/);
+      rmSync(join(dir, "slow-refresh"));
       assert.equal(operations().length, 0, "selection must not execute before confirmation");
       child.stdin.write("yes\r");
       await waitFor(() => operations().length === 1);

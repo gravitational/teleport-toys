@@ -80,6 +80,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
   let pane = 0, scroll = 0;
   let showLog = false, refreshing = false, stopped = false, restart = false;
   let busy: string | undefined;
+  let refreshed = Promise.resolve();
   let prompt: Prompt | undefined;
   let lastRefresh = "";
   let finish!: () => void;
@@ -103,6 +104,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
   const currentRequest = () => pane === 1 ? currentInvestigation()?.requestId : pane === 2 ? requests[selections[2]]?.request.id : undefined;
 
   async function guarded(label: string, action: () => Promise<void>) {
+    // A refresh takes a few seconds; hold the key until it ends instead of dropping it.
+    if (refreshing && !busy) await refreshed;
     if (busy || refreshing) { log(`Wait for ${busy || "refresh"} to finish.`); return; }
     busy = label;
     tui.requestRender();
@@ -142,6 +145,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
   async function refresh() {
     if (busy || refreshing || stopped || prompt) return;
     refreshing = true;
+    let settle!: () => void;
+    refreshed = new Promise((resolve) => { settle = resolve; });
     tui.requestRender();
     try {
       // Keep whichever source succeeded visible if the other source is unavailable.
@@ -170,7 +175,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
         catch (error) { live.delete(id); log(`Executor: ${(error as Error).message}`); }
       }
       lastRefresh = new Date().toLocaleTimeString();
-    } finally { refreshing = false; if (!stopped) tui.requestRender(); }
+    } finally { refreshing = false; settle(); if (!stopped) tui.requestRender(); }
   }
 
   function ask(label: string, accept: Prompt["accept"], value = "") { prompt = { label, value, accept }; }
