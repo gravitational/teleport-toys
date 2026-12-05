@@ -354,6 +354,7 @@ Continue from step 4. The expected fix scales `web` back to two replicas, and th
 - **Beam owners can open a shell in the executor.** Nothing in the executor limits that shell. Teleport and Kubernetes RBAC set the limit.
 - **Changes made outside Teleport aren't in its audit log,** so the investigator can't tie them to a person. An audit event doesn't prove the action caused the alert.
 - **A change request has at most 12 steps.** It runs only `kubectl`, takes literal values with no variables or shell operators, and must fit in Teleport's 4096-byte request reason.
+- **Deleting a request doesn't take back access the executor already took.** The executor's certificate carries the request until it expires, at most 30 minutes with the roles from step 1.
 - **Expiry doesn't stop a running command.** A command the Kubernetes API already accepted can finish after the approval ends.
 - **The journal lives in the executor beam.** If the beam expires, or someone removes it with `tsh beams rm` instead of `x` or `teardown`, its log and journal are gone.
 - **One cluster per Alertmanager.** Live alerts go to the cluster chosen in setup, whatever their `cluster` label says.
