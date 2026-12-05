@@ -62,7 +62,7 @@ class SampleAndGateTest(unittest.TestCase):
 
     def test_text_gate(self):
         for text in ["Two engineers left.", "3 in Sales left this year.", "Two from G&A quit.",
-                     "3 with low ratings left.", "1-2 direct reports quit.", "３ engineers left.",
+                     "3 with low ratings left.", "Two in R&D's platform group quit.", "1-2 direct reports quit.", "３ engineers left.",
                      "Pay for emp_56121ed67d is low.", "Salary $215,000.", "A team of 3 managers.",
                      "2/9 new reps quit.", "Write to jo@example.com."]:
             self.assertTrue(app.gate_text(text), text)

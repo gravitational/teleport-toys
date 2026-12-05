@@ -145,8 +145,8 @@ DATASETS = {
 # --------------------------------------------------------------------------
 
 
-def run_cmd(args, timeout, input_text=None):
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input_text)
+def run_cmd(args, timeout):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
 def list_beam_ids():
@@ -409,7 +409,7 @@ STRICT_PATTERNS = [
         # also with a place or group in between ("3 in Sales left", "Two from G&A quit"),
         # but not "1 on 1s with recently promoted managers".
         rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:(?:in|from|at|on(?!\s+(?:1|one)s?\b)|of|with|within|across)\s+"
-        rf"(?:[\w&-]+\s+){{1,4}}?)?(?:{LEAVE_FILLERS}\s+){{0,3}}{LEAVE_VERBS}\b"
+        rf"(?:[\w&'’-]+\s+){{1,4}}?)?(?:{LEAVE_FILLERS}\s+){{0,3}}{LEAVE_VERBS}\b"
         # "Two of them left", "2 of the 9 new reps left", "lost 3 of its top performers".
         rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+of\s+(?:them|the|these|those|its|their|our|his|her)\b"
         # Group words ("A duo of managers quit", "the pair left") and slash counts ("2/9").
@@ -739,7 +739,7 @@ def canned_insights(metrics):
 
 
 STATUS_COLORS = {"green": "#169984", "yellow": "#D4A017", "red": "#C62828", "suppressed": "#90A4AE"}
-STATUS_LABEL = {"green": "Healthy", "yellow": "Watch", "red": "Act", "suppressed": "Suppressed (&lt;5)"}
+STATUS_LABEL = {"green": "Healthy", "yellow": "Watch", "red": "Act", "suppressed": f"Suppressed (&lt;{MIN_GROUP})"}
 
 
 def fmt(m):
@@ -815,6 +815,9 @@ def pull_from_database(worker):
             "includes clean-room-reader.")
     try:
         out = worker.sh(script, timeout=90)
+    except RuntimeError:
+        # psql's error can quote values from the reader's own view; keep it in the beam.
+        raise RuntimeError(f"database pull failed inside the beam. {hint}") from None
     except subprocess.TimeoutExpired:
         # Without database access the VNet name never connects, so psql hangs.
         raise RuntimeError(f"couldn't reach {DB_NAME_TELEPORT} from the beam within 90 s. {hint}") from None
@@ -825,7 +828,7 @@ def pull_from_database(worker):
 
 
 def use_phase_toolkit(worker):
-    """Phase mode: the playbook and metrics script are already in the image.
+    """The playbook and metrics script are already in the image.
     Copy them into the run folder, and stop the run if they differ from this
     repo's worker/ files (meaning the Phase needs rebuilding with `tsh phase apply`)."""
     files = " ".join(f"{PHASE_TOOLKIT_DIR}/{f}" for f in TOOLKIT_FILES)
@@ -1090,8 +1093,8 @@ def run_job(dataset, send):
         if worker.unaccounted:
             receipt.append("  CHECK:       possible leftover beam(s): " + ", ".join(worker.unaccounted))
         receipt += [
-            f"  copied in:   " + (", ".join(f"{k} (sha256 {v})" for k, v in worker.copied_in.items()) or "-"),
-            f"  released:    " + (", ".join(released) or "nothing"),
+            "  copied in:   " + (", ".join(f"{k} (sha256 {v})" for k, v in worker.copied_in.items()) or "-"),
+            "  released:    " + (", ".join(released) or "nothing"),
             f"  outcome:     {outcome}",
         ]
         if not LOCAL:
@@ -1147,6 +1150,8 @@ def download(run_id, filename):
 
 if __name__ == "__main__":
     print(f"Clean Room running on http://{HOST}:{PORT}" + (" (practice mode)" if LOCAL else ""))
+    if DATA_SOURCE == "database" and not LOCAL:
+        print(f"Database mode: Org Health reads {DB_VIEW} from {DB_NAME_TELEPORT} through Teleport.")
     if not LOCAL:
         print(f"Worker beams start from the {PHASE} image (Phase) with roles {BEAM_ROLES}. "
               "Rebuild after editing worker/: tsh phase apply -f phase.yaml")

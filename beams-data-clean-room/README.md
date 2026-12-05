@@ -227,6 +227,12 @@ CLEAN_ROOM_REFERENCE_DATE=2026-10-01 \
 python3 app.py
 ```
 
+```text
+Clean Room running on http://127.0.0.1:8080
+Database mode: Org Health reads v_people_coded from hr-demo-db through Teleport.
+Worker beams start from the clean-room-worker image (Phase) with roles clean-room-reader. Rebuild after editing worker/: tsh phase apply -f phase.yaml
+```
+
 `CLEAN_ROOM_REFERENCE_DATE` keeps the sample's date, so the dashboard matches step 4. Without it, database mode uses the latest quarter start.
 
 Click **Run Org Health Dashboard**. The page says `Pulling the no-names view from hr-demo-db through Teleport, inside the beam...`, and the dashboard matches step 4. The receipt now names the database instead of the CSV file:
@@ -300,6 +306,7 @@ Then rebuild the worker image with `tsh phase apply -f phase.yaml`. Run the test
 - **`Port 8080 is in use by another program`.** Start the app on another port, for example `CLEAN_ROOM_PORT=8090 python3 app.py`, and open that port.
 - **The receipt says `teardown: NOT removed`.** Run the `tsh beams rm` command it prints.
 - **`hr-demo-db` doesn't appear in `tsh db ls`.** Read the setup log in the database beam with `tsh beams exec <database-beam> -- beamctl logs database-setup`.
+- **`database pull failed inside the beam`.** psql failed in the worker beam. The app hides psql's message, because it can quote values from your view. To see it, run the psql check from step 7 in a beam with the same roles.
 - **`couldn't reach hr-demo-db from the beam within 90 s`.** The worker beam has no role that allows the database. Check that `CLEAN_ROOM_BEAM_ROLES` includes `clean-room-reader`, and that `tsh db ls` lists `hr-demo-db`.
 
 ## Limitations
