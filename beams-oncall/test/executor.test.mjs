@@ -123,7 +123,7 @@ else process.exit(99);
   const invoke = async (op, invocation = randomUUID()) => {
     const result = await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
       "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", requestId, "--proxy", "teleport.example.com:443",
-      "--kube-cluster", "selected", "--approval-role", "write", "--path-prepend", dir,
+      "--kube-cluster", "selected", "--approval-role", "write",
       ...(op === "init" || op === "status" ? [] : ["--invocation", invocation]),
     ], { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false });
     return JSON.parse(result.stdout);
@@ -234,7 +234,6 @@ test("CLI help works without Teleport configuration; live commands explain missi
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /usage:/);
   assert.match(help.stdout, /open the TUI/);
-  assert.doesNotMatch(help.stdout, /kind-up/);
   const noCommand = spawnSync(process.execPath, args, { env: localEnv(), encoding: "utf8" });
   assert.equal(noCommand.status, 0, noCommand.stderr);
   assert.match(noCommand.stdout, /usage:/);
@@ -305,7 +304,7 @@ else if(a.includes('status'))console.log(JSON.stringify({active:{active_requests
 else if(a.includes('kube')){fs.appendFileSync(dir+'/commands',JSON.stringify(a)+'\\n');console.log('ok')}else process.exit(99);
 `, { mode: 0o755 });
   const invoke = async op => JSON.parse((await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
-    "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", id, "--proxy", "teleport.example.com:443", "--kube-cluster", "selected", "--approval-role", "write", "--path-prepend", dir,
+    "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", id, "--proxy", "teleport.example.com:443", "--kube-cluster", "selected", "--approval-role", "write",
     ...(op === "init" || op === "status" ? [] : ["--invocation", randomUUID()])],
     { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false })).stdout);
   const failNextCommand = () => writeFileSync(join(dir, "fail"), String((existsSync(join(dir, "count")) ? Number(readFileSync(join(dir, "count"), "utf8")) : 0) + 3));

@@ -104,10 +104,11 @@ try {
       print(singleLine(approvalWarning(req)));
       const st = loadState(id);
       // A live executor reports its own steps; after teardown or a failed setup only the saved record is left.
+      // Without a record on this computer, Teleport may still know the executor.
       let live;
-      if (st?.beam && !st.closedAt) {
+      if (!st || (st.beam && !st.closedAt)) {
         try { live = await executorStatus(id); }
-        catch (error) { print(`executor unavailable: ${singleLine((error as Error).message)}`); }
+        catch (error) { if (st) print(`executor unavailable: ${singleLine((error as Error).message)}`); }
       }
       if (live) print(`--- executor ---\n${JSON.stringify(live, null, 2)}`);
       else if (st) print(`--- executor (saved record) ---\n${JSON.stringify(st, null, 2)}`);

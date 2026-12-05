@@ -22,7 +22,6 @@ const { positionals: [command], values: args } = parseArgs({
     proxy: { type: "string" },
     allow: { type: "string", default: "kubectl" },
     "approval-role": { type: "string" },
-    "path-prepend": { type: "string" },
     "audit-log": { type: "string" },
     invocation: { type: "string" },
     expect: { type: "string" },
@@ -114,7 +113,7 @@ async function invoke(): Promise<RunnerReply> {
       try {
         result = await execCommand(cmd.command, {
           allowedExecutables: allowed, native: args.native, proxy: args.proxy,
-          kubeCluster: args["kube-cluster"], pathPrepend: args["path-prepend"] ? [args["path-prepend"]] : [],
+          kubeCluster: args["kube-cluster"],
         }, cmd.stdin);
       } catch (error) {
         if (!(error instanceof CommandNotStartedError)) throw error; // Preserve intent for unknown outcomes.

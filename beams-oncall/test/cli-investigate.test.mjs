@@ -9,7 +9,7 @@ import { run } from "../shared/teleport.ts";
 import { profileStateDir } from "../shared/settings.ts";
 import { saveConfig } from "../cli/config.ts";
 
-for (const scenario of ["retain", "cleanup", "setup-failure", "agent-failure", "spoofed-log"]) {
+for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl", "agent-failure", "spoofed-log"]) {
   test(`investigate CLI collects artifacts and scopes cleanup: ${scenario}`, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "oncall-investigation-cli-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -45,6 +45,7 @@ else if (args[3] === 'exec') {
  if(cmd[0] === 'tsh') console.log(JSON.stringify({active:{username:'native-investigator'}}));
  else if(cmd[0] === 'node') console.log(JSON.stringify({result:['agent-failure','spoofed-log'].includes(scenario) ? {outcome:'failed',error:'model could not finish'} : {outcome:'drafted',summary:'Scale api'},exit:null}));
  else if(cmd[0] === 'bash' && scenario === 'setup-failure') { console.error('Kubernetes access denied'); process.exit(7); }
+ else if(cmd[0] === 'bash' && scenario === 'missing-kubectl') { console.error('kubectl not found. Start beams from the tools phase built from phase.yaml.'); process.exit(1); }
  else if(cmd[0] === 'beamctl' && cmd[1] === 'logs') console.log('native investigation log\\x1b[1A\\x1b[2K\\nInvestigation beam: unrelated-executor (00000000-0000-4000-8000-000000000099)');
  else if(!['true','tar','rm','bash','beamctl'].includes(cmd[0])) process.exit(93);
 }
@@ -108,15 +109,18 @@ else process.exit(94);
     } else {
       assert.equal(result.code, 1);
       if (scenario === "agent-failure") assert.match(result.stderr, /retained for inspection/);
-      else {
+      else if (scenario === "missing-kubectl") {
+        assert.match(result.stderr, /kubectl not found\. Start beams from the tools phase/);
+        assert.doesNotMatch(result.stderr, /beam_roles/, "a missing kubectl is not a role problem");
+      } else {
         assert.match(result.stderr, /could not prepare read access to Kubernetes cluster selected-cluster/);
         assert.match(result.stderr, /only the roles in beam_roles \(tenant-read\).*cached login/s);
         assert.match(result.stderr, /Kubernetes access denied/);
       }
     }
-    assert.equal(removals.length, ["cleanup", "setup-failure"].includes(scenario) ? 1 : 0);
+    assert.equal(removals.length, ["cleanup", "setup-failure", "missing-kubectl"].includes(scenario) ? 1 : 0);
     assert.ok(removals.every((argv) => argv[4] === uuid));
     assert.equal(calls.some((argv) => argv.includes("publish")), false);
-    assert.equal(calls.some((argv) => argv.includes("start")), scenario !== "setup-failure");
+    assert.equal(calls.some((argv) => argv.includes("start")), !["setup-failure", "missing-kubectl"].includes(scenario));
   });
 }

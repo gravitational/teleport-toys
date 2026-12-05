@@ -70,6 +70,7 @@ export async function investigate(o: InvestigateOptions) {
     try {
       emit(await beamExecOk(beam.uuid, ["bash", "/home/beams/investigate/bootstrap.sh", getProxy(), kubeCluster]));
     } catch (error) {
+      if ((error as Error).message.includes("kubectl not found")) throw error;
       throw new Error(`Investigation could not prepare read access to Kubernetes cluster ${kubeCluster}.\n` +
         `The beam has only the roles in beam_roles (${process.env.CR_BEAM_ROLES}). One of them must allow reading this cluster, and you must hold it now: ` +
         "roles left over in a cached login are not delegated. Change beam_roles with npm run oncall -- setup.\n" +

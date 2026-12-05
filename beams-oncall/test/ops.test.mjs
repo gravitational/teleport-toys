@@ -237,6 +237,13 @@ test("CLI request reasons and executor output cannot send terminal instructions"
   assert.match(offline.stdout, /executor unavailable: .*\n--- executor \(saved record\) ---/s, "an unreachable executor still shows the request and the saved record");
 });
 
+test("status finds the executor through Teleport when this computer has no record of it", async (t) => {
+  fixture(t);
+  const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /--- executor ---\n\{\n  "phase": "COMPLETE"/);
+});
+
 test("cache paths require complete UUIDs", () => {
   for (const requestId of ["../../../.claude/settings", "../plan", "00000000-0000-4000-8000-000000000003/../../settings"]) {
     assert.throws(() => saveState({ requestId, target: "kube", beamUuid: uuid }), /invalid.*UUID/);

@@ -11,8 +11,6 @@ export interface ExecConfig {
   kubeCluster?: string;
   proxy?: string;
   timeoutMs?: number;
-  /** Directories containing beam tools, prepended to PATH. */
-  pathPrepend?: string[];
 }
 
 export interface ExecResult {
@@ -37,7 +35,6 @@ export async function execCommand(command: string, config: ExecConfig, stdin?: s
   }
   const env = config.native ? nativeEnv() : isolatedEnv();
   env.KUBECTL_KUBERC = "false"; // a kuberc file can inject the connection flags blocked above
-  if (config.pathPrepend?.length) env.PATH = [...config.pathPrepend, env.PATH ?? ""].join(":");
 
   const started = Date.now();
   return new Promise((resolve, reject) => {
