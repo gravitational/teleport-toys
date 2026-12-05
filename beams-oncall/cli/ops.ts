@@ -231,6 +231,8 @@ export async function runCR(id: string, emit: Emit = stdout, o: RunOptions = {})
     }
     if (!status.approved) {
       const note = terminalText(status.approvalNote ?? "");
+      // Only a pending request can still be approved (plan-runner/approval.ts rejectionReason).
+      if (!/ is PENDING,/.test(note)) throw new Error(`request ${id} cannot run (${note}). File a new change request.`);
       if (++waits > 90) throw new Error(`stopped waiting for approval of request ${id} after 15 minutes (${note}). After a reviewer approves it, run npm run oncall -- run ${id} again.`);
       emit(`waiting for approval: ${note}`);
       await new Promise((resolve) => setTimeout(resolve, 10_000));

@@ -194,6 +194,18 @@ test("run stops with a clear message when approval takes too long, and runs noth
   assert.equal(f.calls().some(call => call.args.includes("--invocation")), false);
 });
 
+for (const note of ["access request is DENIED, not APPROVED", "access request expired at 2026-01-01T00:00:00Z", "request differs from the immutable deployed plan"]) test(`run stops at once on a request that can never be approved: ${note}`, async (t) => {
+  const f = fixture(t);
+  Object.assign(f.data.status, { phase: "READY", approved: false, approvalNote: note, available: [] }); f.save();
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  let waits = 0;
+  const original = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => { if (ms === 10_000) { waits++; ms = 0; } return original(fn, ms, ...rest); });
+  await assert.rejects(runCR(id, () => {}), { message: `request ${id} cannot run (${note}). File a new change request.` });
+  assert.equal(waits, 0);
+  assert.equal(f.calls().some(call => call.args.includes("--invocation")), false);
+});
+
 test("a terminal run returns even when its request is no longer approved", async (t) => {
   const f = fixture(t);
   f.data.status.phase = "ROLLED_BACK"; f.data.status.approved = false; f.data.status.available = []; f.save();
