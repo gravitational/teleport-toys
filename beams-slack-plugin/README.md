@@ -24,8 +24,6 @@ Teleport's audit log under their name.
 > a collection of examples from the Teleport team. It is not an officially
 > supported Teleport product.
 
-<img src="assets/screenshots/bot-incident-response.png" alt="Teleport Beams Bot responds to 'the live website is down': it notifies the service owner, finds the server through Teleport, sees nginx is stopped, and starts it after the user replies yes" width="480">
-
 ## Features
 
 - **Work in a beam.** Ask for code, a web page, a script, or an
@@ -49,9 +47,7 @@ Teleport's audit log under their name.
 Talk to the bot by mentioning it in a channel (`@Teleport Beams Bot ...`),
 sending it a direct message, starting a channel message with
 "Teleport Beams Bot", or replying in a thread it is already working in. Ask
-"what is a beam?" for a short overview:
-
-<img src="assets/screenshots/bot-what-is-a-beam.png" alt="The bot explains what a beam is and what you can do from Slack" width="420">
+"what is a beam?" for a short overview.
 
 ## How it works
 
@@ -134,28 +130,6 @@ requires MFA, and only the user can create their own delegation), then replies
 with the session ID. The bot resumes the original request in its thread.
 Delegations last up to 7 days, after which the bot asks again.
 
-<img src="assets/screenshots/bot-authorize-thread.png" alt="The bot sends the user a direct message to set up access, then answers the original request in the thread" width="420">
-
-### Deploy with Terraform
-
-[`terraform/`](terraform/) replaces steps 2 and 3 with a single apply. It
-creates the Teleport bot, a reusable `bound_keypair` join token, the Docker
-volumes, and both containers, on a local Docker daemon or a remote host over
-SSH. It builds the plugin image on the Docker host unless you set
-`plugin_image`.
-
-```sh
-tsh login --proxy=<your-tenant>.beams.run:443
-eval "$(tctl terraform env)"
-cd terraform
-cp terraform.tfvars.example terraform.tfvars   # set your tenant and Slack tokens
-terraform init
-terraform apply
-```
-
-Terraform state contains the Slack tokens and the join secret. Store it in an
-encrypted, access-controlled backend.
-
 ## Usage
 
 ### Work in a beam
@@ -219,8 +193,6 @@ Replies are visible only to you. `exec` runs a single shell string, so quote
 commands that use `&&` or pipes, and put a command's flags after `--`
 (`/beams exec <name> -- ls -la`). Other tsh flags are refused. A new beam can
 take a moment to accept connections; commands retry for up to 3 minutes.
-
-<img src="assets/screenshots/beams-ls.png" alt="/beams ls lists your beams with region, time remaining, and published URL" width="640">
 
 ## Configuration
 
@@ -288,23 +260,19 @@ change Teleport's own files in that directory, run `make patch` to update
 `upstream.patch`. Tests use a fake `tsh`, so they need no Teleport cluster or
 Slack workspace.
 
-[`CLAUDE.md`](CLAUDE.md) (also available as `AGENTS.md`) describes the
-architecture and conventions for AI coding agents and human contributors.
-
 ```text
 plugin/                  Beams app source (Go, package slack)
 upstream.patch           hooks into Teleport's Slack plugin
 Dockerfile               Teleport + upstream.patch + plugin/ → image with tsh
 docker-compose.yml       tbot and the plugin
-terraform/               single-apply deployment
 slack-app-manifest.yaml  Slack app definition
 config.toml.example      plugin configuration
 tbot.yaml                tbot configuration
 ```
 
 To upgrade Teleport, change `TELEPORT_REF` and `TSH_VERSION` in the
-`Dockerfile` and the `tbot` image tag in `docker-compose.yml` and
-`terraform/variables.tf`, then run `make clean test`.
+`Dockerfile` and the `tbot` image tag in `docker-compose.yml`, then run
+`make clean test`.
 
 ## License
 
