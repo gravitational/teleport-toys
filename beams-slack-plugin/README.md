@@ -195,7 +195,7 @@ You need `required_role`, `[beams.users]`, or both. Restart the bot after a chan
 
 - **`no Teleport user "<email>"; sign in to Teleport once, then retry`.** No Teleport user has that Slack email address. SSO users must sign in once. If the username is something else, add the Slack user to `[beams.users]`.
 - **`Teleport user "<email>" does not have the "beam-user" role`.** Give the user the role, or change `required_role`.
-- **`your Slack profile has no email address`, or `Slack did not return the file; the app needs the files:read scope`.** The Slack app is missing a scope. Compare its scopes with [`slack-app-manifest.yaml`](slack-app-manifest.yaml) and reinstall it.
+- **`your Slack profile has no email address`, or `Slack did not return the file; the app needs the files:read scope`.** The Slack app is missing a scope. Compare its scopes with [`slack-app-manifest.yaml`](https://github.com/gravitational/teleport-toys/blob/main/beams-slack-plugin/slack-app-manifest.yaml) and reinstall it.
 - **`Your authorization has expired.`** Your session ran out. Run the new command in the message, and reply with the new session ID.
 - **A quick answer fails with `model API returned 400 Bad Request` and `requested model ... is not supported`.** `chat_claude_model` or `chat_codex_model` names a model your cluster doesn't have. Remove the setting, or set a model your cluster lists (see [Built-in inference](https://www.beams.run/docs/llm/built-in/)).
 - **The bot never logs `Receiving Socket Mode events`.** Run `docker compose logs tbot`. If the join token expired or was already used, make a new one with `tctl bots instances add teleport-beams-bot`, save it in `secrets/tbot-token`, and run `docker compose up -d` again.
@@ -241,4 +241,4 @@ Run the tests with `make test`. The first run clones Teleport into `.teleport/`.
 
 ## License
 
-AGPL-3.0, the same license as the Teleport source this project extends. See [LICENSE](LICENSE).
+AGPL-3.0, the same license as the Teleport source this project extends. See [LICENSE](https://github.com/gravitational/teleport-toys/blob/main/beams-slack-plugin/LICENSE).
