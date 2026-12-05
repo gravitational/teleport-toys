@@ -133,7 +133,7 @@ The app creates nothing in Teleport or in the cluster while it asks. It saves yo
 
 ## 4. Investigate an alert
 
-The app has three panes: **Alerts**, **Investigations** and **Change Requests**. Tab or `1` to `3` switches panes, the arrow keys or `j` and `k` select, and `[` and `]` scroll the details. The footer lists the keys for the selected item. `R` refreshes, `L` shows the app's log, and `q` quits. If the app answers a key with `Wait for refresh to finish.`, it ignored the key, so press it again when the refresh ends.
+The app has three panes: **Alerts**, **Investigations** and **Change Requests**. Tab or `1` to `3` switches panes, the arrow keys or `j` and `k` select, and `[` and `]` scroll the details. The footer lists the keys for the selected item. `R` refreshes, `L` shows the app's log, and `q` quits.
 
 If no alert is firing, [create a demo alert](#try-it-with-a-demo-alert).
 
