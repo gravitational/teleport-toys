@@ -98,7 +98,8 @@ Put tell lines first. After them, answer the rest of the request, or reply with 
 // request needs a coding agent in a beam instead, along with the earlier
 // conversation so the agent has context.
 //
-// actions are the tell actions the model asked for, to carry out either way.
+// actions are the tell actions the model asked for, sent only when it answers
+// itself: on handoff the agent in the beam sends its own.
 func (s beamsSession) chatTurn(ctx context.Context, historyPath, agent, text string, images []attachment) (reply string, handoff bool, history []chatMessage, actions []string, err error) {
 	history = readChatHistory(historyPath)
 	messages := append(append([]chatMessage{}, history...), chatMessage{Role: "user", Content: text, Images: images})
