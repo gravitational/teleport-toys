@@ -186,7 +186,7 @@ You need `required_role`, `[beams.users]`, or both. Restart the bot after a chan
 - Teleport roles and beam ownership apply as usual, because every command runs as the user who asked. The bot writes each per-command certificate to a temporary file only it can read, and deletes it after use.
 - Work in a beam is an SSH command, so Teleport's audit log records the full command, prompt included. Quick answers show up as app sessions, and the bot also writes each question and answer into the user's newest beam so the text reaches the audit log.
 - The bot logs one `Beams bot request` line per request: who asked, the Teleport user it ran as, the kind of request and the request text. Set `omit_request_text = true` to leave the text out. Session IDs are never logged.
-- After you approve a plan, Claude Code runs with its tool permissions on. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so grant `beam-user` with that in mind.
+- After you approve a plan, Claude Code runs with permission checks off, so it uses any tool without asking. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so grant `beam-user` with that in mind.
 
 ## Troubleshooting
 
