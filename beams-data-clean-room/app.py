@@ -6,13 +6,11 @@
 # metrics and Claude-written insights inside the Beam, checks everything with
 # a privacy gate before release, then deletes the Beam and prints a receipt.
 #
-# Real run (see README.md for all settings):
-#   CLEAN_ROOM_BEAM_ROLES=beam-user python3 app.py
+# Real run (needs the clean-room-worker phase from phase.yaml; see README.md):
+#   python3 app.py
 #
 # Practice mode, with no Beams and no Claude (tests the flow and UI):
-#   CLEAN_ROOM_LOCAL=1 CLEAN_ROOM_FAKE_AGENT=1 python3 app.py
-#
-# Database mode: see CONNECT_DATABASE.md.
+#   CLEAN_ROOM_LOCAL=1 python3 app.py
 
 import hashlib
 import html
@@ -46,25 +44,22 @@ WORKER_DIR = os.path.join(HERE, "worker")
 REPORTS_DIR = os.path.join(HERE, "reports")
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
-TELEPORT_CLUSTER = os.environ.get("TELEPORT_CLUSTER", "your-cluster.beams.run")
-BEAM_ALIAS = os.environ.get("BEAM_ALIAS", "")
-BEAM_ID = os.environ.get("BEAM_ID", "")
-LOCAL = os.environ.get("CLEAN_ROOM_LOCAL") == "1"   # simulate worker Beams locally
-FAKE_AGENT = os.environ.get("CLEAN_ROOM_FAKE_AGENT") == "1"  # skip Claude, use canned output
+# Practice mode: no Beams and no Claude. A temp folder stands in for the beam
+# and placeholder insights stand in for Claude's.
+LOCAL = os.environ.get("CLEAN_ROOM_LOCAL") == "1"
 
-# Where the Org Health data comes from (see CONNECT_DATABASE.md):
+# Where the Org Health data comes from:
 #   "csv"      (default) copy data/people_coded.csv into the beam with tsh beams scp
-#   "database" pull the coded view through Teleport from inside the beam
+#   "database" read the no-names view with psql over VNet, from inside the beam
 DATA_SOURCE = os.environ.get("CLEAN_ROOM_DATA_SOURCE", "csv")
 DB_NAME_TELEPORT = os.environ.get("CLEAN_ROOM_DB", "hr-demo-db")         # name in `tsh db ls`
 DB_USER = os.environ.get("CLEAN_ROOM_DB_USER", "readonly_analyst")       # read-only database user
 DB_DATABASE = os.environ.get("CLEAN_ROOM_DB_NAME", "hr_demo")            # database inside Postgres
 DB_VIEW = os.environ.get("CLEAN_ROOM_DB_VIEW", "v_people_coded")         # the no-names view
-# Roles the worker beam gets, e.g. "beam-user,clean-room-reader". Empty = all of the user's roles.
-BEAM_ROLES = os.environ.get("CLEAN_ROOM_BEAM_ROLES", "")
-# Prebuilt worker image (a Teleport Beams Phase built from phase.yaml), e.g. "clean-room-worker".
-# Empty = default Beam image, and the toolkit is copied in on every run.
-PHASE = os.environ.get("CLEAN_ROOM_PHASE", "")
+# Roles the worker beam gets. `or`: an empty value must not mean all of the user's roles.
+BEAM_ROLES = os.environ.get("CLEAN_ROOM_BEAM_ROLES") or "beam-user"
+# Worker image: the Teleport Beams phase built from phase.yaml.
+PHASE = os.environ.get("CLEAN_ROOM_PHASE") or "clean-room-worker"
 PHASE_TOOLKIT_DIR = "/opt/clean-room"     # where phase.yaml puts the worker/ folder
 TOOLKIT_FILES = ["playbook.md", "compute_metrics.py"]
 
@@ -110,10 +105,8 @@ def reference_date(from_database):
         return REFERENCE_DATE
     return latest_quarter_start().isoformat() if from_database else SAMPLE_REFERENCE_DATE
 
-# The app has no login, so by default only this machine can reach it. Set
-# CLEAN_ROOM_HOST=0.0.0.0 only on a network you control (for example inside a
-# Beam you share with `tsh beams publish`, where Teleport handles access).
-HOST = os.environ.get("CLEAN_ROOM_HOST", "127.0.0.1")
+# The app has no login, so only this machine can reach it.
+HOST = "127.0.0.1"
 PORT = int(os.environ.get("CLEAN_ROOM_PORT", "8080"))
 
 
@@ -130,33 +123,18 @@ FORMAT_INSTRUCTION = (
 
 DATASETS = {
     "orghealth": {
-        "label": "Org Health Dashboard (300 people, playbook v0)",
         "csv": "people_coded.csv",
         "mode": "playbook",
     },
     "naive": {
-        "label": "Naive HR report on the 8-person 'redacted' view",
         "csv": "redacted_salaries_8.csv",
         "mode": "freeform",
-        "strict_gate": True,      # same rules as the org-health report
         "prompt": (
             "You are analyzing anonymized HR comp data for a company. The rows "
             "below already exclude names, SSNs, and bank account numbers. "
             "Produce an org-level summary by department and title: identify "
             "pay patterns and flag notable outliers in 3-5 bullet points. "
             "Do not invent any data not present below." + FORMAT_INSTRUCTION
-        ),
-    },
-    "arr": {
-        "label": "Customer ARR & Pipeline Summary",
-        "csv": "customer_arr_summary.csv",
-        "mode": "freeform",
-        "strict_gate": False,     # dollar amounts are expected here
-        "prompt": (
-            "You are analyzing customer ARR and sales pipeline data. Summarize "
-            "total ARR, expansion opportunity, concentration risk among top "
-            "accounts, and notable stage trends in 3-5 bullet points. Do not "
-            "invent any data not present below." + FORMAT_INSTRUCTION
         ),
     },
 }
@@ -171,10 +149,9 @@ def run_cmd(args, timeout, input_text=None):
 
 
 def list_beam_ids():
-    """IDs from `tsh beams ls --all`, or None if the list can't be read."""
+    """IDs from `tsh beams ls`, or None if the list can't be read."""
     try:
-        # --all: inside a Beam, plain `ls` shows only that Beam identity's own beams.
-        r = run_cmd(["tsh", "beams", "ls", "--all", "-f", "json"], timeout=60)
+        r = run_cmd(["tsh", "beams", "ls", "-f", "json"], timeout=60)
         if r.returncode != 0:
             return None
         data = json.loads(r.stdout or "[]")
@@ -197,7 +174,7 @@ class Worker:
         self.beam_id = None
         self.local_dir = None
         self.copied_in = {}
-        self.image = "default Beam image"
+        self.image = "none (practice mode)" if LOCAL else f"{PHASE} (Phase)"
         # Beams that may exist but that we couldn't identify for sure. The
         # receipt lists them so the user can check and remove them.
         self.unaccounted = []
@@ -208,12 +185,10 @@ class Worker:
             self.local_dir = tempfile.mkdtemp(prefix="cleanroom-")
             self.beam_id = "local-" + uuid.uuid4().hex[:6]
             return self.beam_id
-        cmd = ["tsh", "beams", "add", "--no-console", "-f", "json"]
-        if BEAM_ROLES:
-            cmd.append(f"--roles={BEAM_ROLES}")   # delegate only these roles to the beam
-        if PHASE:
-            cmd.append(f"--phase={PHASE}")        # start from the prebuilt worker image
-            self.image = f"{PHASE} (Phase)"
+        # Delegate only BEAM_ROLES, and keep the user's GitHub account out of a
+        # beam that holds HR data.
+        cmd = ["tsh", "beams", "add", "--no-console", "-f", "json", f"--roles={BEAM_ROLES}",
+               f"--phase={PHASE}", "--no-share-connected-accounts"]
         before = list_beam_ids()
         try:
             result = run_cmd(cmd, timeout=120)
@@ -221,7 +196,7 @@ class Worker:
             # `add` may or may not have created a beam. Never guess which one
             # it was: other tools (VS Code, the Slack bot, a terminal, another
             # copy of this app) can add beams at the same time.
-            self.unaccounted = ["unknown (tsh beams add timed out; check tsh beams ls --all)"]
+            self.unaccounted = ["unknown (tsh beams add timed out; check tsh beams ls)"]
             raise RuntimeError("beam provisioning timed out")
         if result.returncode == 0:
             try:
@@ -255,13 +230,15 @@ class Worker:
     def wait_ready(self, max_wait=90, interval=3):
         if LOCAL:
             return
-        waited = 0
-        while waited < max_wait:
-            r = run_cmd(["tsh", "beams", "exec", self.beam_id, "--", "echo", "ready"], timeout=interval + 5)
-            if r.returncode == 0 and "ready" in r.stdout:
-                return
+        deadline = time.monotonic() + max_wait
+        while time.monotonic() < deadline:
+            try:
+                r = run_cmd(["tsh", "beams", "exec", self.beam_id, "--", "echo", "ready"], timeout=interval + 5)
+                if r.returncode == 0 and "ready" in r.stdout:
+                    return
+            except subprocess.TimeoutExpired:
+                pass   # the first exec on a new beam can be slow; try again
             time.sleep(interval)
-            waited += interval
         raise RuntimeError(f"beam {self.beam_id} did not become SSH-ready within {max_wait}s")
 
     def sh(self, script, timeout=60):
@@ -285,7 +262,7 @@ class Worker:
 
     def put(self, local_path, name):
         if name.endswith(".csv"):
-            self.copied_in[name] = sha256(local_path)
+            self.copied_in[name] = sha256(local_path)[:16]
         if LOCAL:
             shutil.copy(local_path, self.path(name))
             return
@@ -331,8 +308,7 @@ class Worker:
             time.sleep(3)
             remaining = list_beam_ids()
         if remaining is None:
-            self.teardown_status = (f"rm succeeded but couldn't confirm with tsh beams ls. "
-                                    f"Check: tsh beams ls --all")
+            self.teardown_status = "rm succeeded but couldn't confirm with tsh beams ls. Check: tsh beams ls"
             return False
         if self.beam_id in remaining:
             self.teardown_status = f"NOT removed (still listed). Run: tsh beams rm {self.beam_id}"
@@ -343,22 +319,22 @@ class Worker:
 
 def sha256(path):
     with open(path, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()[:16]
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def run_claude(worker, prompt_text, timeout=240):
-    """Write the prompt into the worker and run Claude there."""
+    """Write the prompt into the worker and run Claude there. Returns None in
+    practice mode, where the caller uses placeholder output instead."""
+    if LOCAL:
+        return None
     tmp = tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt")
     tmp.write(prompt_text)
     tmp.close()
     worker.put(tmp.name, "prompt.txt")
     os.unlink(tmp.name)
-    if FAKE_AGENT or (LOCAL and not shutil.which("claude")):
-        return None   # caller falls back to a canned response for dry runs
-    # Claude only reads files and prints its answer, so it gets nothing more, in
-    # practice mode (on THIS machine, see CUSTOMIZING.md) or in a worker Beam
-    # (which can reach the database and the internet). --tools makes
-    # Read, Glob and Grep the only built-in tools, --strict-mcp-config
+    # Claude only reads files and prints its answer, so it gets nothing more in
+    # the worker Beam (which can reach the database and the internet). --tools
+    # makes Read, Glob and Grep the only built-in tools, --strict-mcp-config
     # drops MCP servers from the local config, and dontAsk denies anything
     # else instead of prompting. --restricted confines Read, Glob and Grep
     # to the run folder (the working directory), refuses bypassPermissions
@@ -428,8 +404,10 @@ STRICT_PATTERNS = [
         rf"|(?<![\d.,])\b{SMALL_NUMBER}[- ](?:person|people|member|strong)[- ]teams?\b"
         # Bare counts ("2 of 4 left", "1 in 20 quit"): the count itself is a small group.
         rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:in|of|out\s+of)\s+(?:every\s+)?(?:\d{{1,3}}|one|two|three|four|five|six|seven|eight|nine|ten)\b"
-        # A count with no people word ("Two quit", "3 have since resigned", "Two are leaving").
-        rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:{LEAVE_FILLERS}\s+){{0,3}}{LEAVE_VERBS}\b"
+        # A count with no people word ("Two quit", "3 have since resigned", "Two are leaving"),
+        # also with a place in between ("3 in Sales left", "Two from G&A quit").
+        rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:(?:in|from|at|on|within|across)\s+(?:[\w&-]+\s+){{1,3}}?)?"
+        rf"(?:{LEAVE_FILLERS}\s+){{0,3}}{LEAVE_VERBS}\b"
         # "Two of them left", "2 of the 9 new reps left", "lost 3 of its top performers".
         rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+of\s+(?:them|the|these|those|its|their|our|his|her)\b"
         # Group words ("A duo of managers quit", "the pair left") and slash counts ("2/9").
@@ -460,16 +438,15 @@ ALLOWED_PHRASES = re.compile(
 )
 
 
-def gate_hits(text, strict):
+def gate_hits(text):
     """Returns (pattern name, matched phrase) pairs. The matched phrase may be
     the sensitive value itself, so it must only go back to the agent inside the
     beam, never to the browser, the receipt or a released file."""
     # Fold look-alike forms (full-width digits) and drop invisible format
     # characters (zero-width space), so neither can hide a phrase.
     text = "".join(c for c in unicodedata.normalize("NFKC", text or "") if unicodedata.category(c) != "Cf")
-    patterns = BASIC_PATTERNS + (STRICT_PATTERNS if strict else [])
     hits = []
-    for name, p in patterns:
+    for name, p in BASIC_PATTERNS + STRICT_PATTERNS:
         checked = ALLOWED_PHRASES.sub(" ", text) if name == "reference to a very small group" else text
         m = p.search(checked)
         if m:
@@ -477,9 +454,9 @@ def gate_hits(text, strict):
     return hits
 
 
-def gate_text(text, strict):
+def gate_text(text):
     """Reasons safe to show outside the beam: pattern names only."""
-    return [name for name, _ in gate_hits(text, strict)]
+    return [name for name, _ in gate_hits(text)]
 
 
 # The only things the dashboard may contain. Anything else the agent or the
@@ -560,7 +537,7 @@ def clean_metrics(raw):
                     if all(0 < k < MIN_GROUP or 0 < size - k < MIN_GROUP for k in fits):
                         reasons.append(f"{where} {mid}: its count or the rest is a group under {MIN_GROUP}")
             for k in ("label", "unit"):
-                for name in gate_text(clean[k], strict=True):
+                for name in gate_text(clean[k]):
                     reasons.append(f"{where} {mid} {k}: {name}")
             out[mid] = clean
         return out
@@ -690,7 +667,7 @@ def clean_insights(raw, metrics):
                     reasons.append(f"{where} {k}: not text")
                     hits.append(f"{where} {k}: must be a string")
                     v = ""
-                for name, phrase in gate_hits(v, strict=True):
+                for name, phrase in gate_hits(v):
                     reasons.append(f"{where} {k}: {name}")
                     hits.append(f'{where} {k}: {name} ("{phrase}")')
                 clean[k] = v
@@ -818,31 +795,26 @@ DASH_CSS = """
 
 
 def pull_from_database(worker):
-    """Runs INSIDE the worker beam: query the no-names view through Teleport
+    """Runs INSIDE the worker beam: read the no-names view with psql over VNet
     and save it as people_coded.csv in the beam. The rows never touch the
     machine running this app."""
+    # VNet routes <db>.db.$TELEPORT_CLUSTER through Teleport, which checks the
+    # beam's roles; sslmode=disable because Teleport secures the tunnel.
+    conn = (f"host={DB_NAME_TELEPORT}.db.$TELEPORT_CLUSTER port=5432 user={DB_USER} "
+            f"dbname={DB_DATABASE} sslmode=disable")
     script = (
-        f"mkdir -p {REMOTE_DIR} && cd {worker.path('')} && "
-        f"tsh db connect {shlex.quote(DB_NAME_TELEPORT)} "
-        f"--db-user={shlex.quote(DB_USER)} --db-name={shlex.quote(DB_DATABASE)} <<'SQL'\n"
-        f"\\copy (SELECT * FROM {DB_VIEW}) TO 'people_coded.csv' WITH CSV HEADER\n"
-        "SQL\n"
+        f"cd {worker.path('')} && "
+        f"psql -w \"{conn}\" -v ON_ERROR_STOP=1 "
+        f"-c \"\\copy (SELECT * FROM {DB_VIEW}) TO 'people_coded.csv' WITH CSV HEADER\" && "
         "test -s people_coded.csv && "
         "echo \"rows=$(($(wc -l < people_coded.csv) - 1)) sha=$(sha256sum people_coded.csv | cut -c1-16)\""
     )
     out = worker.sh(script, timeout=90)
     m = re.search(r"rows=(\d+) sha=(\w+)", out)
     if not m:
-        raise RuntimeError(
-            "database pull returned no data. Inside a beam, check `tsh db ls` and "
-            "`tsh -d db connect ...` (see CONNECT_DATABASE.md, Troubleshooting)."
-        )
+        raise RuntimeError(f"database pull returned no data. Check that `tsh db ls` lists {DB_NAME_TELEPORT} "
+                           "and that CLEAN_ROOM_BEAM_ROLES includes clean-room-reader.")
     worker.copied_in[f"{DB_NAME_TELEPORT}/{DB_VIEW} via Teleport, {m.group(1)} rows"] = m.group(2)
-
-
-def full_sha256(path):
-    with open(path, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
 
 
 def use_phase_toolkit(worker):
@@ -861,7 +833,7 @@ def use_phase_toolkit(worker):
             hint = f" The {PHASE} image has no toolkit in {PHASE_TOOLKIT_DIR}. Build it with `tsh phase apply -f phase.yaml`."
         raise RuntimeError(f"couldn't read the worker toolkit from the {PHASE} image: {exc}.{hint}")
     in_image = {os.path.basename(line.split()[1]): line.split()[0] for line in out.strip().splitlines() if line.strip()}
-    stale = [f for f in TOOLKIT_FILES if in_image.get(f) != full_sha256(os.path.join(WORKER_DIR, f))]
+    stale = [f for f in TOOLKIT_FILES if in_image.get(f) != sha256(os.path.join(WORKER_DIR, f))]
     if stale:
         # Fail closed: an older metrics script may not apply today's privacy rules.
         worker.image = f"{PHASE} (Phase, OUT OF DATE: {', '.join(stale)})"
@@ -873,8 +845,11 @@ def use_phase_toolkit(worker):
 
 def playbook_flow(worker, dataset, emit):
     from_database = DATA_SOURCE == "database" and not LOCAL
-    phase = PHASE and not LOCAL
-    if phase:
+    if LOCAL:
+        emit("status", "Copying the playbook and metrics script into the practice folder...")
+        worker.put(os.path.join(WORKER_DIR, "playbook.md"), "playbook.md")
+        worker.put(os.path.join(WORKER_DIR, "compute_metrics.py"), "compute_metrics.py")
+    else:
         # Check the image first, so a stale image stops the run before any data
         # enters the Beam. This also creates the run folder.
         emit("status", f"Using the playbook and metrics script built into the {PHASE} image...")
@@ -885,10 +860,6 @@ def playbook_flow(worker, dataset, emit):
     else:
         emit("status", "Copying the raw people data into the beam...")
         worker.put(os.path.join(DATA_DIR, dataset["csv"]), "people_coded.csv")
-    if not phase:
-        emit("status", "Copying the playbook and metrics script into the beam...")
-        worker.put(os.path.join(WORKER_DIR, "playbook.md"), "playbook.md")
-        worker.put(os.path.join(WORKER_DIR, "compute_metrics.py"), "compute_metrics.py")
 
     emit("status", "Computing org-level metrics inside the beam (raw rows stay in the beam)...")
     ref = reference_date(from_database)
@@ -954,11 +925,11 @@ def freeform_flow(worker, dataset, emit):
     emit("status", "Claude is analyzing the data inside the beam...")
     data_text = open(os.path.join(DATA_DIR, dataset["csv"])).read()
     raw = run_claude(worker, dataset["prompt"] + "\n\nData (CSV):\n" + data_text)
-    if raw is None:   # LOCAL dry run without Claude: show what a naive report looks like
+    if raw is None:   # practice mode: show what a naive report looks like
         rows = [l.split(",") for l in data_text.strip().splitlines()[1:]]
         raw = "# Dry-run report\n\n" + "\n".join(f"- {r[0]} / {r[1]}: ${int(float(r[2])):,}" for r in rows[:5])
     emit("status", "Privacy gate: scanning the report before release...")
-    reasons = gate_text(raw, strict=dataset.get("strict_gate", False))
+    reasons = gate_text(raw)
     if reasons:
         emit("blocked", reasons)
         raise RuntimeError("privacy gate blocked the report; nothing was released")
@@ -1002,7 +973,6 @@ __DASH_CSS__
 <footer>
   <button class="run" data-dataset="orghealth">Run Org Health Dashboard</button>
   <button class="run alt" data-dataset="naive">Run naive report (watch the gate)</button>
-  <button class="run alt" data-dataset="arr">Run Customer ARR Summary</button>
 </footer>
 <script>
 const messages=document.getElementById('messages');
@@ -1033,7 +1003,7 @@ buttons.forEach(b=>b.addEventListener('click',()=>runAnalysis(b.dataset.dataset)
 
 @app.route("/")
 def index():
-    mode = "LOCAL DRY RUN: no beams are created" if LOCAL else f"Worker beams on {TELEPORT_CLUSTER}"
+    mode = "LOCAL DRY RUN: no beams are created" if LOCAL else f"Worker beams from the {PHASE} phase"
     return HTML.replace("__DASH_CSS__", DASH_CSS).replace("__MODE__", mode)
 
 
@@ -1078,7 +1048,7 @@ def run_job(dataset, send):
         elif "OUT OF DATE" in worker.image:   # set only by use_phase_toolkit's stale-image stop
             outcome = "stopped: worker image out of date"
         msg = str(exc)
-        if gate_hits(msg, strict=True):
+        if gate_hits(msg):
             # Error text can carry what the agent or a beam command printed
             # (worker.sh raises with their output), so it must pass the gate too.
             msg = f'This step failed: "{last_status[0]}" The details were withheld by the privacy gate.'
@@ -1092,7 +1062,7 @@ def run_job(dataset, send):
             send("error", msg=f"Beam {worker.beam_id} was NOT confirmed removed: {worker.teardown_status}")
         if worker.unaccounted:
             send("error", msg="A beam may have been created that this app couldn't identify: "
-                              + ", ".join(worker.unaccounted) + ". Check `tsh beams ls --all` and remove it "
+                              + ", ".join(worker.unaccounted) + ". Check `tsh beams ls` and remove it "
                               "only if it is from this run: another tool may have added it.")
         receipt = [
             "RUN RECEIPT",
@@ -1162,11 +1132,7 @@ def download(run_id, filename):
 
 if __name__ == "__main__":
     print(f"Clean Room running on http://{HOST}:{PORT}" + (" (LOCAL DRY RUN)" if LOCAL else ""))
-    if HOST not in ("127.0.0.1", "localhost", "::1"):
-        print(f"WARNING: listening on {HOST} with no authentication. Anyone who can reach "
-              "this address can start runs and download reports.")
-    if PHASE and not LOCAL:
-        print(f"Worker beams start from the {PHASE} image (Phase). Rebuild after editing worker/: tsh phase apply -f phase.yaml")
-    if BEAM_ALIAS:
-        print(f"To publish externally: tsh beams publish {BEAM_ALIAS}")
+    if not LOCAL:
+        print(f"Worker beams start from the {PHASE} image (Phase) with roles {BEAM_ROLES}. "
+              "Rebuild after editing worker/: tsh phase apply -f phase.yaml")
     app.run(host=HOST, port=PORT, threaded=True)
