@@ -1,4 +1,3 @@
-#!/usr/bin/env -S npx tsx
 // Run from the operator's laptop using the current Teleport profile.
 
 import { readFileSync } from "node:fs";
@@ -34,38 +33,35 @@ try {
     usage();
     process.exit(0);
   }
-  if (cmd && !["setup", "connect", "tui", "investigate", "submit", "status", "run", "exec", "execute", "verify", "rollback", "exec-status", "teardown"].includes(cmd)) {
+  if (cmd && !["setup", "investigate", "submit", "status", "run", "exec", "verify", "rollback", "teardown"].includes(cmd)) {
     usage();
     process.exit(2);
   }
-  const document = loadConfig();
+  if (values.proxy && cmd !== "setup") throw new Error("--proxy works only with setup");
+  const saved = loadConfig();
   let settings: Settings;
   if (cmd === "setup") {
     // Selecting a new proxy starts a fresh profile; no old role defaults carry over.
-    const selected = values.proxy ?? process.env.CR_PROXY ?? process.env.TELEPORT_PROXY ?? document.active_proxy;
+    const selected = values.proxy ?? process.env.CR_PROXY ?? process.env.TELEPORT_PROXY ?? saved.proxy;
     const proxy = selected ? normalizeProxy(selected) : undefined;
-    await interactiveSetup(proxy && proxy !== document.active_proxy ? { proxy } : resolveSettings(document, process.env, values.proxy), [], "full");
+    await interactiveSetup(proxy && proxy !== saved.proxy ? { proxy } : resolveSettings(saved, process.env, values.proxy), [], "full");
     process.exit(0);
   }
-  if (cmd === "connect") {
-    await interactiveSetup(resolveSettings(document, process.env, values.proxy), [], "connect");
-    process.exit(0);
-  }
-  settings = resolveSettings(document, process.env, values.proxy);
+  settings = resolveSettings(saved);
   if (!cmd && (!process.stdin.isTTY || !process.stdout.isTTY)) {
     usage();
     process.exit(0);
   }
-  if (cmd === "tui" && (!process.stdin.isTTY || !process.stdout.isTTY)) throw new Error("The TUI needs an interactive terminal");
-  if ((!cmd || cmd === "tui") && !document.active_proxy) settings = await interactiveSetup(settings, [], "first");
+  if (!cmd && !saved.proxy) settings = await interactiveSetup(settings, [], "first");
   const required: RequiredSetting[] = [];
   if (cmd === "submit") {
     need(arg, "cr.yaml path");
     required.push("approval_role");
-    if (!values.parent && !values.cluster) required.push("kube_cluster");
+    // With --parent the investigator beam creates the executor from its own saved settings.
+    if (!values.parent) required.push("beam_roles", "beam_phase", ...(values.cluster ? [] : ["kube_cluster" as const]));
   } else if (cmd === "investigate") {
     const alert = JSON.parse(readFileSync(need(arg, "alert.json path"), "utf8"));
-    required.push("model");
+    required.push("model", "beam_roles", "beam_phase");
     if (!values.cluster && !alert?.labels?.cluster) required.push("kube_cluster");
   }
   const missing = missingSettings(settings, required);
@@ -75,8 +71,7 @@ try {
   }
   applySettings(settings);
   switch (cmd) {
-    case undefined:
-    case "tui": {
+    case undefined: {
       const { startTui } = await import("./tui");
       await startTui({ settings, alertsFile: values["alerts-file"], kubeCluster: values.cluster });
       break;
@@ -93,7 +88,7 @@ try {
     }
     case "submit": {
       if (values.parent && values.cluster) throw new Error("--parent uses the investigator's recorded cluster; omit --cluster");
-      const st = await submit(need(arg, "cr.yaml path"), "kube", undefined, values.parent, undefined, values.cluster);
+      const st = await submit(need(arg, "cr.yaml path"), undefined, values.parent, undefined, values.cluster);
       print(`review with your authorized Teleport identity:  ${quote(["tsh", "--proxy", getProxy(), "request", "review", "--approve", st.requestId])}`);
       print(`then:                    npm run oncall -- exec ${st.requestId}   (one step at a time), or npm run oncall -- run ${st.requestId}`);
       break;
@@ -108,24 +103,26 @@ try {
       print(`request ${singleLine(req.id)}\n  user:    ${singleLine(req.user)}\n  roles:   ${req.roles.map(singleLine).join(",")}\n  state:   ${singleLine(req.state)}\n  expires: ${singleLine(req.accessExpiry ?? req.expires)}\n--- change request ---\n${reason}`);
       print(singleLine(approvalWarning(req)));
       const st = loadState(id);
-      if (st) print(`--- executor ---\n${JSON.stringify(st, null, 2)}`);
+      // A live executor reports its own steps; after teardown or a failed setup only the saved record is left.
+      // Without a record on this computer, Teleport may still know the executor.
+      let live;
+      if (!st || (st.beam && !st.closedAt)) {
+        try { live = await executorStatus(id); }
+        catch (error) { if (st) print(`executor unavailable: ${singleLine((error as Error).message)}`); }
+      }
+      if (live) print(`--- executor ---\n${JSON.stringify(live, null, 2)}`);
+      else if (st) print(`--- executor (saved record) ---\n${JSON.stringify(st, null, 2)}`);
       break;
     }
     case "run":
       await runCR(need(arg, "request id"), undefined, runOpts);
       break;
     case "exec":
-    case "execute":
     case "verify":
     case "rollback": {
-      const op: Operation = cmd === "exec" ? "execute" : (cmd as Operation);
+      const op: Operation = cmd === "exec" ? "execute" : cmd;
       const r = await callOperation(need(arg, "request id"), op, undefined, runOpts);
       print(`phase: ${r.status.phase}; available: ${r.status.available.join(", ") || "none"}`);
-      break;
-    }
-    case "exec-status": {
-      const s = await executorStatus(need(arg, "request id"), undefined, runOpts);
-      print(JSON.stringify(s, null, 2));
       break;
     }
     case "teardown":
@@ -143,20 +140,17 @@ try {
 }
 
 function usage() {
-  print(`usage:
-  oncall [--alerts-file <alerts.json>] [--cluster <cluster>]   open the TUI
-  oncall tui [--alerts-file <alerts.json>] [--cluster <cluster>]
-  oncall setup [--proxy <host:port>]
-  oncall connect                                 choose a cluster and alert source
-  oncall investigate <alert.json> [--cleanup] [--cluster <cluster>]
-  oncall submit <cr.yaml> [--parent <investigator-beam> | --cluster <cluster>]
-  oncall status <request-id>
-  oncall run <request-id>                        execute plan; roll back on failure
-  oncall exec|verify|rollback <request-id> [--expect <step-name>]
-  oncall exec-status <request-id>
-  oncall teardown <request-id>
+  print(`usage: npm run oncall -- <command>
+  (no command) [--alerts-file <alerts.json>] [--cluster <cluster>]   open the TUI
+  setup [--proxy <host:port>]
+  investigate <alert.json> [--cleanup] [--cluster <cluster>]
+  submit <cr.yaml> [--parent <investigator-beam> | --cluster <cluster>]
+  status <request-id>                            request, plan and executor steps
+  run <request-id>                               execute plan; roll back on failure
+  exec|verify|rollback <request-id> [--expect <step-name>]
+  teardown <request-id>
 
-Settings: ${CONFIG_PATH}. --proxy selects the configured proxy; one proxy is supported.`);
+Settings: ${CONFIG_PATH}`);
 }
 
 function need(v: string | undefined, what: string): string {

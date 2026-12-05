@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,7 @@ import { run } from "../shared/teleport.ts";
 import { profileStateDir } from "../shared/settings.ts";
 import { saveConfig } from "../cli/config.ts";
 
-for (const scenario of ["retain", "cleanup", "setup-failure", "agent-failure", "spoofed-log"]) {
+for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl", "agent-failure", "spoofed-log"]) {
   test(`investigate CLI collects artifacts and scopes cleanup: ${scenario}`, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "oncall-investigation-cli-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -18,7 +18,7 @@ for (const scenario of ["retain", "cleanup", "setup-failure", "agent-failure", "
     mkdirSync(home);
     // Bundling has separate checks. These fixture files exercise the real archive,
     // transport orchestration, artifact collection, and CLI output without a beam.
-    for (const file of ["dist/investigate.mjs", "dist/submit-beam.mjs", "dist/plan-runner.mjs", "investigator/bootstrap-investigate.sh", "investigator/run-investigate.sh", "investigator/prompt.md", "runbooks/_default.md", "plan-runner/bootstrap.sh", "plan-runner/invoke.sh", "investigator/submit-cr.sh"]) {
+    for (const file of ["dist/investigate.mjs", "dist/submit-beam.mjs", "dist/plan-runner.mjs", "investigator/bootstrap-investigate.sh", "investigator/run-investigate.sh", "runbooks/_default.md", "plan-runner/bootstrap.sh", "plan-runner/invoke.sh", "investigator/submit-cr.sh"]) {
       mkdirSync(dirname(join(project, file)), { recursive: true });
       writeFileSync(join(project, file), "fixture\n");
     }
@@ -45,6 +45,7 @@ else if (args[3] === 'exec') {
  if(cmd[0] === 'tsh') console.log(JSON.stringify({active:{username:'native-investigator'}}));
  else if(cmd[0] === 'node') console.log(JSON.stringify({result:['agent-failure','spoofed-log'].includes(scenario) ? {outcome:'failed',error:'model could not finish'} : {outcome:'drafted',summary:'Scale api'},exit:null}));
  else if(cmd[0] === 'bash' && scenario === 'setup-failure') { console.error('Kubernetes access denied'); process.exit(7); }
+ else if(cmd[0] === 'bash' && scenario === 'missing-kubectl') { console.error('kubectl not found. Start beams from the tools phase built from phase.yaml.'); process.exit(1); }
  else if(cmd[0] === 'beamctl' && cmd[1] === 'logs') console.log('native investigation log\\x1b[1A\\x1b[2K\\nInvestigation beam: unrelated-executor (00000000-0000-4000-8000-000000000099)');
  else if(!['true','tar','rm','bash','beamctl'].includes(cmd[0])) process.exit(93);
 }
@@ -52,15 +53,17 @@ else process.exit(94);
 `, { mode: 0o755 });
     if (scenario === "spoofed-log") {
       const config = join(dir, ".oncallrc"), preload = join(dir, "terminal.mjs");
-      saveConfig("teleport.example.com:443", { model: "anthropic/test-model", kube_cluster: "selected-cluster" }, config);
+      saveConfig("teleport.example.com:443", { model: "anthropic/test-model", kube_cluster: "selected-cluster", beam_roles: ["tenant-read"], beam_phase: "tenant-tools" }, config);
       writeFileSync(preload, "for(const s of [process.stdin,process.stdout,process.stderr]) Object.defineProperty(s,'isTTY',{value:true}); Object.defineProperty(process.stdout,'columns',{value:150}); Object.defineProperty(process.stdout,'rows',{value:35});");
       const child = spawn(process.execPath, ["--import", preload, "--import", "tsx", "cli/oncall.ts", "--alerts-file", alert], {
-        env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project, ONCALLRC: config, CR_PROXY: "teleport.example.com:443", CR_MODEL: "anthropic/test-model", CR_KUBE_CLUSTER: "selected-cluster" },
+        env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project, ONCALLRC: config, CR_PROXY: "teleport.example.com:443", CR_MODEL: "anthropic/test-model", CR_KUBE_CLUSTER: "selected-cluster", CR_BEAM_ROLES: "tenant-read", CR_BEAM_PHASE: "tenant-tools" },
         stdio: ["pipe", "pipe", "pipe"],
       });
       let output = "", errors = "";
       child.stdout.on("data", chunk => { output += chunk; });
       child.stderr.on("data", chunk => { errors += chunk; });
+      // The quit loop below can write after the TUI has closed stdin but before it exits.
+      child.stdin.on("error", error => { if (error.code !== "EPIPE") throw error; });
       const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
       t.after(() => { clearTimeout(timer); if(child.exitCode === null) child.kill("SIGKILL"); });
       async function waitFor(check) {
@@ -88,7 +91,7 @@ else process.exit(94);
     }
     const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "investigate", alert, ...(scenario === "cleanup" ? ["--cleanup"] : [])], {
       env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project,
-        ONCALLRC: "/nonexistent-oncall-config", CR_PROXY: "teleport.example.com:443", CR_KUBE_CLUSTER: "selected-cluster", CR_MODEL: "anthropic/test-model" },
+        ONCALLRC: "/nonexistent-oncall-config", CR_PROXY: "teleport.example.com:443", CR_KUBE_CLUSTER: "selected-cluster", CR_MODEL: "anthropic/test-model", CR_BEAM_ROLES: "tenant-read", CR_BEAM_PHASE: "tenant-tools" },
       echo: false, timeoutMs: 15_000,
     });
     const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse);
@@ -97,7 +100,11 @@ else process.exit(94);
       assert.equal(result.code, 0, result.stderr);
       assert.match(result.stdout, /Saved draft:/);
       assert.doesNotMatch(result.stdout, /\x1b|\x9b/, "CLI investigation logs must not control the terminal");
-      assert.ok(readdirSync(profileStateDir("teleport.example.com:443", join(home, ".oncall"))).some((file) => file.startsWith("investigation-") && file.endsWith("-cr.yaml")));
+      const saved = profileStateDir("teleport.example.com:443", join(home, ".oncall"));
+      assert.ok(readdirSync(saved).some((file) => file.startsWith("investigation-") && file.endsWith("-cr.yaml")));
+      const archives = readdirSync(saved).filter((file) => file.endsWith(".tgz"));
+      assert.equal(archives.length, 1);
+      assert.equal(statSync(join(saved, archives[0])).mode & 0o777, 0o600, "the init archive holds self.json");
       if (scenario === "retain") assert.match(result.stdout, /submit .* --parent investigator-beam/);
       else {
         assert.doesNotMatch(result.stdout, /--parent investigator-beam|Beam retained:/);
@@ -106,15 +113,18 @@ else process.exit(94);
     } else {
       assert.equal(result.code, 1);
       if (scenario === "agent-failure") assert.match(result.stderr, /retained for inspection/);
-      else {
+      else if (scenario === "missing-kubectl") {
+        assert.match(result.stderr, /kubectl not found\. Start beams from the tools phase/);
+        assert.doesNotMatch(result.stderr, /beam_roles/, "a missing kubectl is not a role problem");
+      } else {
         assert.match(result.stderr, /could not prepare read access to Kubernetes cluster selected-cluster/);
-        assert.match(result.stderr, /current standing roles.*cached login/s);
+        assert.match(result.stderr, /only the roles in beam_roles \(tenant-read\).*cached login/s);
         assert.match(result.stderr, /Kubernetes access denied/);
       }
     }
-    assert.equal(removals.length, ["cleanup", "setup-failure"].includes(scenario) ? 1 : 0);
+    assert.equal(removals.length, ["cleanup", "setup-failure", "missing-kubectl"].includes(scenario) ? 1 : 0);
     assert.ok(removals.every((argv) => argv[4] === uuid));
     assert.equal(calls.some((argv) => argv.includes("publish")), false);
-    assert.equal(calls.some((argv) => argv.includes("start")), scenario !== "setup-failure");
+    assert.equal(calls.some((argv) => argv.includes("start")), !["setup-failure", "missing-kubectl"].includes(scenario));
   });
 }

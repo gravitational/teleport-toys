@@ -111,19 +111,23 @@ fs.readFileSync = function(path, ...options) {
   writeFileSync(join(dir, "tsh"), `#!${process.execPath}
 const fs = require('node:fs'), a = process.argv.slice(2), dir = ${JSON.stringify(dir)};
 fs.appendFileSync(dir+'/calls', JSON.stringify(a)+'\\n');
+const assumed = fs.existsSync(dir+'/assumed');
 if(a.includes('request') && a.includes('ls')) {
+  if(assumed) { console.error('ERROR: bot should not have active requests'); process.exit(1); }
+  console.log(JSON.stringify([${JSON.stringify(request)}]));
+} else if(a.includes('status')) {
   const count = fs.existsSync(dir+'/lookups') ? Number(fs.readFileSync(dir+'/lookups','utf8'))+1 : 1;
   fs.writeFileSync(dir+'/lookups',String(count));
   if(count === 4) { console.error('temporary transport failure'); process.exit(7); }
-  console.log(JSON.stringify([${JSON.stringify(request)}]));
-} else if(a.includes('status')) console.log(JSON.stringify({active:{active_requests:[${JSON.stringify(requestId)}]}}));
+  console.log(JSON.stringify({active:assumed ? {active_requests:[${JSON.stringify(requestId)}],valid_until:new Date(Date.now()+3600000).toISOString()} : {}}));
+} else if(a.includes('login')) fs.writeFileSync(dir+'/assumed','');
 else if(a.includes('kube')) console.log('command completed');
 else process.exit(99);
 `, { mode: 0o755 });
   const invoke = async (op, invocation = randomUUID()) => {
     const result = await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
       "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", requestId, "--proxy", "teleport.example.com:443",
-      "--kube-cluster", "selected", "--approval-role", "write", "--path-prepend", dir,
+      "--kube-cluster", "selected", "--approval-role", "write", "--audit-log", join(dir, "plan-runner.log"),
       ...(op === "init" || op === "status" ? [] : ["--invocation", invocation]),
     ], { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false });
     return JSON.parse(result.stdout);
@@ -133,6 +137,7 @@ else process.exit(99);
   const failed = await invoke("exec", invocation);
   assert.equal(failed.isError, true);
   assert.match(failed.output, /Approval check failed before scale.verify/);
+  assert.match(readFileSync(join(dir, "plan-runner.log"), "utf8"), /"msg":"approval check failed","cr":"[^"]+","invocation":"[^"]+","op":"execute","step":"scale","kind":"verify","error":"[^"]*temporary transport failure/);
   assert.equal(failed.status.phase, "FAILED");
   assert.equal(failed.status.inflight, null);
   assert.deepEqual(failed.status.available, ["verify", "rollback"]);
@@ -234,7 +239,6 @@ test("CLI help works without Teleport configuration; live commands explain missi
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /usage:/);
   assert.match(help.stdout, /open the TUI/);
-  assert.doesNotMatch(help.stdout, /kind-up/);
   const noCommand = spawnSync(process.execPath, args, { env: localEnv(), encoding: "utf8" });
   assert.equal(noCommand.status, 0, noCommand.stderr);
   assert.match(noCommand.stdout, /usage:/);
@@ -244,15 +248,14 @@ test("CLI help works without Teleport configuration; live commands explain missi
 });
 
 test("native login agent stays available and reviewer credentials are isolated", async () => {
-  const { ambientEnv } = await import("../cli/beamops.ts");
-  const { isolatedEnv } = await import("../shared/native.ts");
+  const { isolatedEnv, nativeEnv } = await import("../shared/native.ts");
   const keys = ["TELEPORT_LOGIN_AGENT_DIR", "TELEPORT_IDENTITY_FILE", "TELEPORT_KEY_AGENT_DIR"];
   const saved = keys.map((k) => process.env[k]);
   try {
     process.env.TELEPORT_LOGIN_AGENT_DIR = "/native/login-agent";
     process.env.TELEPORT_IDENTITY_FILE = "/legacy/identity";
     process.env.TELEPORT_KEY_AGENT_DIR = "/legacy/key-agent";
-    for (const env of [ambientEnv()]) {
+    for (const env of [nativeEnv()]) {
       assert.equal(env.TELEPORT_LOGIN_AGENT_DIR, "/native/login-agent");
       assert.equal(env.TELEPORT_IDENTITY_FILE, undefined);
       assert.equal(env.TELEPORT_KEY_AGENT_DIR, undefined);
@@ -263,11 +266,11 @@ test("native login agent stays available and reviewer credentials are isolated",
   }
 });
 
-test("Phase selection is passed to beam creation", async (t) => {
+test("beam creation passes the roles and phase and never shares connected accounts", async (t) => {
   const { writeFileSync } = await import("node:fs");
   const dir = mkdtempSync(join(tmpdir(), "oncall-phase-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.includes('add')) { if(!a.includes('--roles') || a[a.indexOf('--roles')+1]!=='custom-read,custom-beams') process.exit(3); if(!a.includes('--phase') || a[a.indexOf('--phase')+1]!=='oncall-tools') process.exit(2); console.log(JSON.stringify({id:'test-beam',uuid:'test-uuid'})); }\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.includes('add')) { if(!a.includes('--no-share-connected-accounts')) process.exit(4); if(!a.includes('--roles') || a[a.indexOf('--roles')+1]!=='custom-read,custom-beams') process.exit(3); if(!a.includes('--phase') || a[a.indexOf('--phase')+1]!=='oncall-tools') process.exit(2); console.log(JSON.stringify({id:'test-beam',uuid:'test-uuid'})); }\n`, { mode: 0o755 });
   const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'import { createBeam } from "./cli/beamops.ts"; console.log((await createBeam()).id);'], {
     env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, CR_PROXY: "teleport.example.com:443", CR_BEAM_PHASE: "oncall-tools", CR_BEAM_ROLES: "custom-read,custom-beams" }, encoding: "utf8",
   });
@@ -275,14 +278,16 @@ test("Phase selection is passed to beam creation", async (t) => {
   assert.match(result.stdout, /test-beam/);
 });
 
-test("unset beam roles use native delegation defaults without injecting project roles", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "oncall-delegation-defaults-"));
+for (const unset of ["CR_BEAM_ROLES", "CR_BEAM_PHASE"]) test(`beam creation refuses to start without ${unset}`, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oncall-beam-settings-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.includes('--roles')) process.exit(99); if(a.includes('add')) console.log(JSON.stringify({id:'test-beam',uuid:'test-uuid'}));\n`, { mode: 0o755 });
-  const env = { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, CR_PROXY: "teleport.example.com:443" };
-  delete env.CR_BEAM_ROLES;
+  // Without --roles Teleport would delegate every eligible role, so no beam may start.
+  writeFileSync(join(dir, "tsh"), `#!${process.execPath}\nprocess.exit(99);\n`, { mode: 0o755 });
+  const env = { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, CR_PROXY: "teleport.example.com:443", CR_BEAM_ROLES: "custom-read", CR_BEAM_PHASE: "oncall-tools" };
+  delete env[unset];
   const result = await run([process.execPath, "--import", "tsx", "--input-type=module", "-e", 'import {createBeam} from "./cli/beamops.ts"; await createBeam();'], { env, echo: false });
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Choose beam roles and the tools phase/);
 });
 
 test("approval lookup failures before a command leave the operation retryable", async (t) => {
@@ -299,12 +304,14 @@ test("approval lookup failures before a command leave the operation retryable", 
   writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const read=fs.readFileSync; fs.readFileSync=function(p,...o){if(p==='/etc/teleport-beam/owners')return 'operator@example.com\\n';if(p==='/etc/teleport-beam/sshd_config')return 'AuthorizedPrincipalsCommand /usr/local/bin/beams-authorized-principals %u %i\\n';return read.call(this,p,...o)};syncBuiltinESMExports();`);
   writeFileSync(join(dir, "tsh"), `#!${process.execPath}
 const fs=require('node:fs'),a=process.argv.slice(2),dir=${JSON.stringify(dir)};
-if(a.includes('request')&&a.includes('ls')){let n=fs.existsSync(dir+'/count')?+fs.readFileSync(dir+'/count','utf8')+1:1;fs.writeFileSync(dir+'/count',String(n));if(fs.existsSync(dir+'/fail')&&n===+fs.readFileSync(dir+'/fail','utf8')){console.error('temporary failure');process.exit(7)}console.log(JSON.stringify([${JSON.stringify(request)}]));}
-else if(a.includes('status'))console.log(JSON.stringify({active:{active_requests:[${JSON.stringify(id)}]}}));
+const assumed=fs.existsSync(dir+'/assumed');
+if(a.includes('request')&&a.includes('ls')){if(assumed){console.error('ERROR: bot should not have active requests');process.exit(1)}console.log(JSON.stringify([${JSON.stringify(request)}]));}
+else if(a.includes('status')){let n=fs.existsSync(dir+'/count')?+fs.readFileSync(dir+'/count','utf8')+1:1;fs.writeFileSync(dir+'/count',String(n));if(fs.existsSync(dir+'/fail')&&n===+fs.readFileSync(dir+'/fail','utf8')){console.error('temporary failure');process.exit(7)}console.log(JSON.stringify({active:assumed?{active_requests:[${JSON.stringify(id)}],valid_until:new Date(Date.now()+3600000).toISOString()}:{}}));}
+else if(a.includes('login'))fs.writeFileSync(dir+'/assumed','');
 else if(a.includes('kube')){fs.appendFileSync(dir+'/commands',JSON.stringify(a)+'\\n');console.log('ok')}else process.exit(99);
 `, { mode: 0o755 });
   const invoke = async op => JSON.parse((await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
-    "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", id, "--proxy", "teleport.example.com:443", "--kube-cluster", "selected", "--approval-role", "write", "--path-prepend", dir,
+    "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", id, "--proxy", "teleport.example.com:443", "--kube-cluster", "selected", "--approval-role", "write",
     ...(op === "init" || op === "status" ? [] : ["--invocation", randomUUID()])],
     { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false })).stdout);
   const failNextCommand = () => writeFileSync(join(dir, "fail"), String((existsSync(join(dir, "count")) ? Number(readFileSync(join(dir, "count"), "utf8")) : 0) + 3));

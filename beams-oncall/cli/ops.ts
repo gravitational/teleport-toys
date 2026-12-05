@@ -11,7 +11,6 @@ import { verifyNativeOwners } from "../plan-runner/native-access";
 import {
   getProxy,
   REPO,
-  ambientEnv,
   beamExec,
   beamExecOk,
   beamInit,
@@ -27,8 +26,6 @@ import {
 } from "./beamops";
 
 export type { Operation } from "../shared/cr";
-
-export const ALLOW: Record<string, string[]> = { kube: ["kubectl"] };
 
 export type Emit = (line: string) => void;
 const stdout: Emit = (l) => console.log(terminalText(l));
@@ -60,12 +57,11 @@ export const TERMINAL = ["ROLLED_BACK", "ROLLBACK_FAILED", "ROLLBACK_PARTIAL", "
 
 // ---- submit = register executor, then file the request --------------------------------
 
-export async function submit(file: string, target: CRRun["target"], emit: Emit = stdout, parentBeam?: string, humanOwner?: string, kubeCluster = process.env.CR_KUBE_CLUSTER): Promise<CRRun> {
-  if (target !== "kube") throw new Error("Native change requests currently support the Kubernetes target only");
+export async function submit(file: string, emit: Emit = stdout, parentBeam?: string, humanOwner?: string, kubeCluster = process.env.CR_KUBE_CLUSTER): Promise<CRRun> {
   const approvalRole = process.env.CR_APPROVAL_ROLE;
   if (!approvalRole) throw new Error("Choose the write-access request role with npm run oncall -- setup or CR_APPROVAL_ROLE");
   const cr = parseCR(readFileSync(file, "utf8"));
-  validateCommands(cr, ALLOW[target]);
+  validateCommands(cr, ["kubectl"]);
   validateChangeSemantics(cr);
   const caller = await currentUser();
   const owner = humanOwner ?? caller;
@@ -91,7 +87,7 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
   if (!process.env.ONCALL_PACKAGED) await bundle("bundle:plan-runner");
   stepLog("create executor beam with delegated read access");
   const beam = await createBeam();
-  const executor: CRRun = { requestId: "", target, beam: beam.id, beamUuid: beam.uuid };
+  const executor: CRRun = { requestId: "", target: "kube", beam: beam.id, beamUuid: beam.uuid };
   stepLog(`executor beam ${beam.id} created`);
   try {
     const username = (await requireRequestRoleNotStanding(beam.id, approvalRole)).active?.username;
@@ -117,7 +113,7 @@ export async function submit(file: string, target: CRRun["target"], emit: Emit =
       { local: crFile, remote: "plan-runner/cr.yaml" },
     ], `executor-${runId}`);
     stepLog("file the Access Request as the executor and initialize plan-runner");
-    const boot = await beamExecOk(beam.id, ["bash", "/home/beams/plan-runner/bootstrap.sh", getProxy(), kubeCluster, approvalRole, ...(process.env.CR_REQUEST_DURATION ? [process.env.CR_REQUEST_DURATION] : [])]);
+    const boot = await beamExecOk(beam.id, ["bash", "/home/beams/plan-runner/bootstrap.sh", getProxy(), kubeCluster, approvalRole]);
     for (const line of boot.split("\n")) {
       if (line.trim()) emit(line);
     }
@@ -221,7 +217,9 @@ export async function callOperation(id: string, op: Operation, emit: Emit = stdo
 
 /** Execute until complete, or unwind completed steps after failure. */
 export async function runCR(id: string, emit: Emit = stdout, o: RunOptions = {}): Promise<string> {
-  for (let i = 0; i < 100; i++) {
+  // Waiting for a reviewer and running operations have separate limits.
+  let operations = 0, waits = 0;
+  while (true) {
     const status = await executorStatus(id, emit, o);
     emit(`phase=${status.phase} approved=${status.approved} available=[${status.available.join(", ")}]`);
     if (status.phase === "UNCERTAIN") throw new Error("execution outcome uncertain; inspect Kubernetes and audit records and file a new request");
@@ -232,15 +230,19 @@ export async function runCR(id: string, emit: Emit = stdout, o: RunOptions = {})
       return status.phase;
     }
     if (!status.approved) {
-      emit(`waiting for approval: ${terminalText(status.approvalNote ?? "")}`);
+      const note = terminalText(status.approvalNote ?? "");
+      // Only a pending request can still be approved (plan-runner/approval.ts rejectionReason).
+      if (!/ is PENDING,/.test(note)) throw new Error(`request ${id} cannot run (${note}). File a new change request.`);
+      if (++waits > 90) throw new Error(`stopped waiting for approval of request ${id} after 15 minutes (${note}). After a reviewer approves it, run npm run oncall -- run ${id} again.`);
+      emit(`waiting for approval: ${note}`);
       await new Promise((resolve) => setTimeout(resolve, 10_000));
       continue;
     }
+    if (++operations > 100) throw new Error("operation limit reached; check executor status before continuing");
     const next = status.available.includes("execute") ? "execute" : status.available.includes("rollback") ? "rollback" : undefined;
     if (!next) throw new Error("no operation available; check executor status before continuing");
     await callOperation(id, next, emit, o);
   }
-  throw new Error("operation limit reached; check executor status before continuing");
 }
 
 // ---- teardown --------------------------------------------------------------------------
@@ -278,7 +280,13 @@ export async function teardown(id: string, emit: Emit = stdout): Promise<void> {
       await archive("/home/beams/plan-runner/state/state.json", journalPath);
       emit(`execution journal saved: ${journalPath}`);
     } catch (error) { failures.push(`execution journal not saved (${(error as Error).message})`); }
-    if (failures.length) throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
+    if (failures.length) {
+      // plan-runner writes this marker before its journal and runs nothing without one. Only exit 0
+      // proves it is missing: tsh exits 1 on its own failures too.
+      const neverInitialized = (await beamExec(beamUuid, ["test", "!", "-e", "/home/beams/plan-runner/state/initialized"], { echo: false })).code === 0;
+      if (!neverInitialized) throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
+      emit(`setup had failed, removing the executor anyway: ${failures.join("; ")}`);
+    }
     stepLog(`remove beam ${st.beam}`);
     await removeBeam(st.beamUuid ?? st.beam);
   } else emit(`executor beam already gone (no log to save)`);
@@ -307,6 +315,23 @@ async function ownedBinding(beam: { id: string; uuid: string; owner?: string }, 
   if (!binding || binding.owner !== owner || binding.uuid !== beam.uuid || binding.beam !== beam.id || beam.owner !== (binding.caller ?? owner) || deployed.nativeOwnership !== true) throw new Error("executor ownership does not match the deployed plan");
   verifyNativeOwners(binding, deployed.owners);
   return { cr, requestId: deployed.request };
+}
+
+/** The executor's own view of its request. Teleport refuses lookups from an executor that has
+ * assumed its request, so then read the grant from its certificate: plan-runner checked the
+ * request against this deployed plan before assuming it. */
+async function executorRequest(beamUuid: string, requestId: string, cr: CR): Promise<AccessRequest | undefined> {
+  const listed = await beamExec(beamUuid, ["tsh", "--proxy", getProxy(), "request", "ls", "--format", "json", "--my-requests"], { echo: false });
+  if (listed.code === 0) return normalizeRequests(JSON.parse(listed.stdout)).find((item) => item.id === requestId);
+  const [status, config] = await Promise.all([
+    beamExecOk(beamUuid, ["tsh", "--proxy", getProxy(), "status", "--format=json"], { echo: false }),
+    beamExecOk(beamUuid, ["cat", "/home/beams/plan-runner/config.sh"], { echo: false }),
+  ]);
+  const active = (JSON.parse(status) as TshStatus).active;
+  if (!active?.active_requests?.includes(requestId)) throw new Error(`executor request lookup failed (exit ${listed.code}): ${listed.stderr.trim()}`);
+  // plan-runner assumed it only after checking that it requests exactly this role (bootstrap.sh writes ROLE).
+  const role = /^ROLE=(.+)$/m.exec(config)?.[1];
+  return { id: requestId, user: cr.executor!.username, roles: role ? [role] : [], state: "APPROVED", reason: serializeCR(cr), created: "", expires: active.valid_until ?? "", accessExpiry: active.valid_until };
 }
 
 function cachedRuns(): CRRun[] {
@@ -342,11 +367,7 @@ export async function listCRs(): Promise<ListedRequest[]> {
     try {
       const { cr, requestId } = await ownedBinding(beam, owner);
       inspected.set(beam.uuid, requestId);
-      let req = all.find((item) => item.id === requestId);
-      if (!req) {
-        const raw = await beamExecOk(beam.uuid, ["tsh", "--proxy", getProxy(), "request", "ls", "--format", "json", "--my-requests"], { echo: false });
-        req = normalizeRequests(JSON.parse(raw)).find((item) => item.id === requestId);
-      }
+      const req = all.find((item) => item.id === requestId) ?? await executorRequest(beam.uuid, requestId, cr);
       if (!req || req.user !== cr.executor!.username || JSON.stringify(parseCR(req.reason)) !== JSON.stringify(cr)) return;
       const local = loadState(requestId);
       saveState({ requestId, target: "kube", username: cr.executor!.username, beam: beam.id, beamUuid: beam.uuid, phase: local?.phase ?? "READY", closedAt: local?.closedAt, plan: serializeCR(cr) });
@@ -461,8 +482,8 @@ function executionSummary(id: string, st: CRRun, log: string): string {
     lines.push(`- ${c.ts}  ${c.op} · step ${c.step}.${c.kind} · exit ${c.code} · ${((c.ms ?? 0) / 1000).toFixed(1)}s · requested by ${c.caller}`);
     lines.push(`  \`${(c.argv ?? []).join(" ")}\``);
   }
-  const denied = events.filter((e) => /RBAC denied/.test(e.msg ?? ""));
-  if (denied.length) lines.push("", `## Denied by Teleport RBAC: ${denied.length}`, ...denied.map((d) => `- step ${d.step}`));
+  const refused = events.filter((e) => e.msg === "approval check failed" || e.msg === "denied");
+  if (refused.length) lines.push("", `## Refused before running: ${refused.length}`, ...refused.map((e) => `- ${e.ts}  ${e.error ?? e.reason}`));
   lines.push("", "## Where to look in Teleport", "", `- audit log: kube.request by ${st.username ?? "?"} on the cluster; native SSH sessions on beam ${st.beamUuid ?? st.beam ?? "?"}; request ${id}`);
   return lines.join("\n") + "\n";
 }

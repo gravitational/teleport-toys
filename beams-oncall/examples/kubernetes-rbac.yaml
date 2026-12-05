@@ -1,13 +1,21 @@
-# Optional bindings reference. Replace every YOUR_* placeholder.
-# Existing workload RBAC can be used instead.
-# Investigation uses Kubernetes' built-in read-only view role.
+# Kubernetes bindings for the groups in teleport/roles.yaml.
+# Apply with: kubectl apply -f examples/kubernetes-rbac.yaml
+# - oncall-readers: the built-in view role everywhere, plus read access to the
+#   Alertmanager API that the app polls (view does not cover services/proxy).
+#   Change the namespace and service below if your Alertmanager runs elsewhere.
+# - oncall-writers: change workloads in the oncall-example namespace only.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: oncall-example
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: YOUR_READ_GROUP
+  name: oncall-readers
 subjects:
   - kind: Group
-    name: YOUR_READ_GROUP
+    name: oncall-readers
     apiGroup: rbac.authorization.k8s.io
 roleRef:
   kind: ClusterRole
@@ -17,8 +25,33 @@ roleRef:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: YOUR_WRITE_GROUP
-  namespace: YOUR_NAMESPACE
+  name: oncall-alertmanager
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["alertmanager-operated:9093"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-alertmanager
+  namespace: monitoring
+subjects:
+  - kind: Group
+    name: oncall-readers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: oncall-alertmanager
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oncall-writers
+  namespace: oncall-example
 rules:
   - apiGroups: ["", "apps", "batch", "autoscaling", "networking.k8s.io", "policy"]
     resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "deployments", "deployments/scale", "replicasets", "replicasets/scale", "statefulsets", "statefulsets/scale", "daemonsets", "jobs", "cronjobs", "horizontalpodautoscalers", "ingresses", "networkpolicies", "poddisruptionbudgets", "events"]
@@ -27,13 +60,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: YOUR_WRITE_GROUP
-  namespace: YOUR_NAMESPACE
+  name: oncall-writers
+  namespace: oncall-example
 subjects:
   - kind: Group
-    name: YOUR_WRITE_GROUP
+    name: oncall-writers
     apiGroup: rbac.authorization.k8s.io
 roleRef:
   kind: Role
-  name: YOUR_WRITE_GROUP
+  name: oncall-writers
   apiGroup: rbac.authorization.k8s.io

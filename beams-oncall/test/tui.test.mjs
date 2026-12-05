@@ -118,7 +118,7 @@ for (const scenario of ["pending", "approved", "reviewer", "missing-model", "can
   const dir = fixture(t);
   const config = join(dir, ".oncallrc");
   const initialProfile = scenario === "reconnect-alerts" ? { model: "anthropic/tenant-model", kube_cluster: "old-cluster", alertmanager_service: "old/alerts:9093" } : ["configured-investigation", "slow-investigation"].includes(scenario) ? { model: "anthropic/tenant-model" } : {};
-  saveConfig(proxy, initialProfile, config);
+  saveConfig(proxy, { beam_roles: ["tenant-read"], beam_phase: "tenant-tools", ...initialProfile }, config);
   writeFileSync(join(dir, "alerts.json"), JSON.stringify([alert]));
   const preload = join(dir, "terminal.mjs");
   writeFileSync(preload, `for (const stream of [process.stdin, process.stdout, process.stderr]) Object.defineProperty(stream, 'isTTY', {value: true});
@@ -137,6 +137,7 @@ Object.defineProperty(process.stdout, 'columns', {value: 150}); Object.definePro
 import {appendFileSync,writeFileSync,existsSync} from 'node:fs';
 const a = process.argv.slice(2);
 appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + '\\n');
+if (a.includes('request') && a.includes('ls') && existsSync(${JSON.stringify(join(dir, "slow-refresh"))})) await new Promise((resolve) => setTimeout(resolve, 1000));
 if (a.includes('request') && a.includes('ls')) console.log(JSON.stringify([{metadata:{name:'00000000-0000-4000-8000-000000000003'},spec:{user:'native-executor',roles:['chosen-write'],state:${JSON.stringify(approved ? "APPROVED" : "PENDING")},request_reason:${JSON.stringify(plan)}}}]));
 else if (a[2] === 'beams' && a[3] === 'ls') {
   if (${JSON.stringify(scenario)} === 'reviewer') { console.error('access denied'); process.exit(1); }
@@ -162,6 +163,8 @@ else process.exit(93);
   let output = "", errors = "";
   child.stdout.on("data", (data) => { output += data; });
   child.stderr.on("data", (data) => { errors += data; });
+  // The quit loop below can write after the TUI has closed stdin but before it exits.
+  child.stdin.on("error", (error) => { if (error.code !== "EPIPE") throw error; });
   const timer = setTimeout(() => child.kill("SIGKILL"), 15_000);
   t.after(() => { clearTimeout(timer); if (child.exitCode === null) child.kill("SIGKILL"); });
   async function waitFor(predicate) {
@@ -181,7 +184,7 @@ else process.exit(93);
     await waitFor(() => errors.includes("Kubernetes cluster [old-cluster]"));
     child.stdin.write("1\n");
     await waitFor(() => output.includes("Alert connection updated."));
-    const profile = loadConfig(config).proxies[proxy];
+    const profile = loadConfig(config);
     assert.equal(profile.kube_cluster, "registered");
     assert.equal(profile.alertmanager_service, "ops/alertmanager:9093");
     await waitFor(() => recorded().filter(args => args.includes('--exec-arg=--raw')).length >= 2);
@@ -201,7 +204,7 @@ else process.exit(93);
     await waitFor(() => output.slice(before).includes("Investigation: running"));
     if (["missing-model", "cancel-setup"].includes(scenario)) {
       await waitFor(() => errors.includes("Investigation model (provider/model-id)"));
-      assert.doesNotMatch(errors, /(?:^|\n)Teleport proxy.*:|Write role to request|Standing beam roles|Default registered|Tools Phase/);
+      assert.doesNotMatch(errors, /(?:^|\n)Teleport proxy.*:|Write role to request|Beam roles|Default registered|Tools phase/);
       child.stdin.write(scenario === "cancel-setup" ? "\x03" : "anthropic/tenant-model\n");
     }
     if (scenario === "slow-investigation") {
@@ -211,12 +214,12 @@ else process.exit(93);
     if (scenario === "cancel-setup") {
       await waitFor(() => output.includes("Setup cancelled"));
       assert.equal(existsSync(join(stateDir, 'tui-investigations.json')), false, "cancelled setup must not record an investigation");
-      assert.equal(loadConfig(config).proxies[proxy].model, undefined);
+      assert.equal(loadConfig(config).model, undefined);
       assert.equal(recorded().some((args) => args.includes('add')), false);
     } else {
       // Stop before creating infrastructure: this stub has no logged-in owner.
       await waitFor(() => output.includes("No active Teleport user"));
-      assert.equal(loadConfig(config).proxies[proxy].model, "anthropic/tenant-model");
+      assert.equal(loadConfig(config).model, "anthropic/tenant-model");
       assert.ok(recorded().some((args) => args.includes("status")), "the investigation resumes after the one missing answer");
       if (["configured-investigation", "slow-investigation"].includes(scenario)) assert.doesNotMatch(errors, /setup|Complete the settings|Investigation model/);
     }
@@ -224,16 +227,33 @@ else process.exit(93);
     child.stdin.write("3");
     await waitFor(() => output.includes("Approving grants native-executor chosen-write directly"));
     assert.match(stripTerminalSequences(output), /cannot verify that/);
-    const retryApprove = setInterval(() => child.stdin.write("a"), 100);
-    try { await waitFor(() => output.includes("reason")); } finally { clearInterval(retryApprove); }
+    child.stdin.write("a");
+    await waitFor(() => output.includes("reason"));
     child.stdin.write("Reviewed plan\r");
     await waitFor(() => recorded().some((args) => args.includes("review") && args.includes("--approve")));
+    const review = recorded().find((args) => args.includes("review"));
+    assert.equal(review[review.indexOf("--reason") + 1], "Reviewed plan");
   } else {
     child.stdin.write("3");
     await waitFor(() => output.includes(approved ? "Approval: active" : "Awaiting approval"));
+    if (approved) {
+      // During a refresh, a prompt opens at once and its answer waits for the refresh.
+      writeFileSync(join(dir, "slow-refresh"), "");
+      const mark = output.length;
+      child.stdin.write("R");
+      await waitFor(() => output.slice(mark).includes("refreshing"));
+      child.stdin.write("n");
+      await waitFor(() => output.slice(mark).includes("Type yes to confirm"));
+      assert.doesNotMatch(output.slice(mark), /refreshed/, "the prompt opened before the slow refresh finished");
+      child.stdin.write("no\r");
+      await waitFor(() => output.slice(mark).includes("Cancelled."));
+      assert.equal(operations().length, 0, "an answer other than yes runs nothing");
+      rmSync(join(dir, "slow-refresh"));
+    }
     child.stdin.write("n");
     if (approved) {
-      await waitFor(() => output.includes("Type yes to confirm"));
+      await waitFor(() => output.split("Cancelled.").at(-1).includes("Type yes to confirm"));
+      assert.doesNotMatch(output, /Wait for refresh to finish/);
       assert.equal(operations().length, 0, "selection must not execute before confirmation");
       child.stdin.write("yes\r");
       await waitFor(() => operations().length === 1);

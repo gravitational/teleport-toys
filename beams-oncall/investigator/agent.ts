@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
-import { Type, type Model, type Api, type ThinkingLevel } from "@earendil-works/pi-ai";
+import { Type, type Model, type Api } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { CRSchema, parseCR, serializeCR, validateChangeSemantics, validateCommands, verifyNotes } from "../shared/cr";
 import { type InvestigationResult } from "../shared/investigation";
@@ -22,9 +22,7 @@ const { values: args } = parseArgs({
     runbooks: { type: "string", default: "./runbooks" },
     "kube-cluster": { type: "string" },
     out: { type: "string", default: "cr.yaml" },
-    prompt: { type: "string", default: "./prompt.md" },
     model: { type: "string", default: process.env.CR_MODEL },
-    thinking: { type: "string", default: process.env.CR_THINKING ?? "off" },
     "max-turns": { type: "string", default: "25" },
     self: { type: "string" },
   },
@@ -37,9 +35,7 @@ async function main(): Promise<InvestigationResult> {
   const maxTurns = Number(args["max-turns"]);
   if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) throw new Error("--max-turns must be a positive integer");
   const alert = JSON.parse(readFileSync(args.alert, "utf8"));
-  const self: { kubeCluster?: string; proxy?: string; model?: string; thinking?: string } = args.self ? JSON.parse(readFileSync(args.self, "utf8")) : {};
-  const thinking = self.thinking ?? args.thinking!;
-  if (!["off", "minimal", "low", "medium", "high", "xhigh"].includes(thinking)) throw new Error(`unknown thinking level: ${thinking}`);
+  const self: { kubeCluster?: string; proxy?: string; model?: string } = args.self ? JSON.parse(readFileSync(args.self, "utf8")) : {};
   const proxy = getProxy(self.proxy);
   const cluster = args["kube-cluster"];
   if (self.kubeCluster && self.kubeCluster !== cluster) throw new Error("Kubernetes cluster does not match the deployed investigation");
@@ -215,9 +211,9 @@ async function main(): Promise<InvestigationResult> {
   let turns = 0;
   const agent = new Agent({
     initialState: {
-      systemPrompt: loadPrompt(args.prompt!).replaceAll("{{runbooks}}", runbooks),
+      systemPrompt: loadPrompt().replaceAll("{{runbooks}}", runbooks),
       model,
-      thinkingLevel: thinking as ThinkingLevel,
+      thinkingLevel: "off",
       tools: [kubectlTool, auditTool, draftTool, concludeTool],
       messages: [],
     },
@@ -258,16 +254,10 @@ try {
   process.exitCode = 1;
 }
 
-/** The Markdown prompt file, minus its explanatory header (everything above the first `---`). */
-function loadPrompt(path: string): string {
-  let text: string;
-  if (existsSync(path)) text = readFileSync(path, "utf8");
-  else {
-    process.stderr.write(`prompt file ${path} not found; using the copy bundled at build time\n`);
-    text = bundledPrompt;
-  }
-  const i = text.indexOf("\n---\n");
-  return (i >= 0 ? text.slice(i + 5) : text).trim();
+/** The bundled Markdown prompt, minus its explanatory header (everything above the first `---`). */
+function loadPrompt(): string {
+  const i = bundledPrompt.indexOf("\n---\n");
+  return (i >= 0 ? bundledPrompt.slice(i + 5) : bundledPrompt).trim();
 }
 
 /** General runbooks (`_*.md`, always) followed by the alert's runbook (or `_default.md`). */

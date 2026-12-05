@@ -1,14 +1,13 @@
-// Development fixture only. No tenant roles or groups are assumed.
-const namespace = process.env.CR_EXAMPLE_NAMESPACE || "oncall-example";
-const workload = process.env.CR_EXAMPLE_DEPLOYMENT || "web";
+// Demo resources for scripts/example-up.sh. They create no roles or bindings;
+// examples/kubernetes-rbac.yaml grants access to the oncall-example namespace.
+const namespace = "oncall-example";
+const workload = "web";
 const monitoringNamespace = process.env.CR_MONITORING_NAMESPACE || "monitoring";
+// kube-prometheus-stack loads only rules labelled with its Helm release name.
 const monitoringRelease = process.env.CR_MONITORING_RELEASE || "monitoring";
-const writeGroup = process.env.CR_KUBE_WRITE_GROUP;
 const name = `oncall-example-${workload}`;
-for (const value of [namespace, workload, monitoringNamespace, name, `${name}-availability`]) {
-  if (value.length > 63 || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value)) {
-    throw new Error(`Invalid example resource name: ${value}`);
-  }
+if (monitoringNamespace.length > 63 || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(monitoringNamespace)) {
+  throw new Error(`Invalid monitoring namespace: ${monitoringNamespace}`);
 }
 const labels = { "app.kubernetes.io/part-of": "oncall-change-example" };
 const selector = { "app.kubernetes.io/name": name };
@@ -47,17 +46,6 @@ const items = [
     }] }] },
   },
 ];
-if (writeGroup) items.push(
-  {
-    apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: { name, namespace, labels },
-    rules: [{ apiGroups: ["apps"], resources: ["deployments", "deployments/scale"], resourceNames: [workload], verbs: ["get", "watch", "patch", "update"] }],
-  },
-  {
-    apiVersion: "rbac.authorization.k8s.io/v1", kind: "RoleBinding", metadata: { name, namespace, labels },
-    roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "Role", name },
-    subjects: [{ apiGroup: "rbac.authorization.k8s.io", kind: "Group", name: writeGroup }],
-  },
-);
 // The namespace is deliberately excluded: deleting this manifest must not remove
 // unrelated workloads when the example uses an existing namespace.
 process.stdout.write(JSON.stringify({ apiVersion: "v1", kind: "List", items }, null, 2) + "\n");

@@ -169,7 +169,7 @@ console.log(JSON.stringify(${JSON.stringify(auditRows)}));
   const env = {
     ...process.env, PATH: `${dir}:${process.env.PATH}`, ANTHROPIC_API_KEY: "test-placeholder",
     ANTHROPIC_BASE_URL: "http://gateway.invalid", NODE_OPTIONS: `--import ${JSON.stringify(preload)}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer",
-    TELEPORT_IDENTITY_FILE: "/stale/identity", CR_THINKING: "off",
+    TELEPORT_IDENTITY_FILE: "/stale/identity",
   };
   // Exercise the actual service entry point unless testing the agent's turn budget.
   const command = extraArgs.length ? process.execPath : "bash";
