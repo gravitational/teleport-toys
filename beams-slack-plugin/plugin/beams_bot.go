@@ -212,12 +212,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 	threadPath := filepath.Join(threadsDir, threadKey)
 	thread := readThreadState(threadPath)
-	// A plan waiting for approval is answered by the next message: yes carries
-	// it out, no drops it, and anything else revises it.
-	awaitingApproval := takeApproval(threadPath)
-	if awaitingApproval && noReply.MatchString(text) {
-		return AskResult{Reply: "OK, I won't go ahead with that."}, nil
-	}
 	if names, ok := removeTargets(text, beams, thread.beam); ok {
 		s.logRequest(ctx, "delete", text, "beams", names)
 		reply, err := s.removeBeams(ctx, beams, names, thread, threadPath, notes)
@@ -231,6 +225,13 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 			}
 		}
 		return AskResult{Reply: truncateSlackOutput(strings.Join(append(notes, formatBeamsList(beams, time.Now(), "You don't have any beams yet. Ask me to create one.")), "\n\n"))}, nil
+	}
+	// A plan waiting for approval is answered by the next message that isn't a
+	// delete or list request: yes carries it out, no drops it, and anything
+	// else revises it.
+	awaitingApproval := takeApproval(threadPath)
+	if awaitingApproval && noReply.MatchString(text) {
+		return AskResult{Reply: "OK, I won't go ahead with that."}, nil
 	}
 
 	agent := thread.agent

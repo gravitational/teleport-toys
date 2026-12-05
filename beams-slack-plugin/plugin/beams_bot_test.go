@@ -594,6 +594,11 @@ esac
 	require.NoError(t, err)
 	require.Regexp(t, `'--permission-mode' 'plan' '--resume' '[0-9a-f-]{36}' 'The user replied to your plan: yes, but check example.org too`, string(calls))
 
+	// A side question doesn't drop the plan.
+	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "how many beams do I have?")
+	require.NoError(t, err)
+	require.Contains(t, out, "You have *1 beam*")
+
 	// Yes carries it out in the same conversation.
 	out, err = runner.Ask(ctx, "T1", "UALICE", thread, "yes please")
 	require.NoError(t, err)
