@@ -405,9 +405,10 @@ STRICT_PATTERNS = [
         # Bare counts ("2 of 4 left", "1 in 20 quit"): the count itself is a small group.
         rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:in|of|out\s+of)\s+(?:every\s+)?(?:\d{{1,3}}|one|two|three|four|five|six|seven|eight|nine|ten)\b"
         # A count with no people word ("Two quit", "3 have since resigned", "Two are leaving"),
-        # also with a place in between ("3 in Sales left", "Two from G&A quit").
-        rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:(?:in|from|at|on|within|across)\s+(?:[\w&-]+\s+){{1,3}}?)?"
-        rf"(?:{LEAVE_FILLERS}\s+){{0,3}}{LEAVE_VERBS}\b"
+        # also with a place or group in between ("3 in Sales left", "Two from G&A quit"),
+        # but not "1 on 1s with recently promoted managers".
+        rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+(?:(?:in|from|at|on(?!\s+(?:1|one)s?\b)|of|with|within|across)\s+"
+        rf"(?:[\w&-]+\s+){{1,4}}?)?(?:{LEAVE_FILLERS}\s+){{0,3}}{LEAVE_VERBS}\b"
         # "Two of them left", "2 of the 9 new reps left", "lost 3 of its top performers".
         rf"|(?<![\d.,])\b{SMALL_NUMBER}\s+of\s+(?:them|the|these|those|its|their|our|his|her)\b"
         # Group words ("A duo of managers quit", "the pair left") and slash counts ("2/9").

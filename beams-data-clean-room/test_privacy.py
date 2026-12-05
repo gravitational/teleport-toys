@@ -54,13 +54,21 @@ class SampleAndGateTest(unittest.TestCase):
         raw["orgs"]["Sales"]["C1"]["n"] = 3
         self.assertTrue(app.clean_metrics(raw)[1])
 
+    def test_gate_blocks_subtraction(self):
+        # Company n minus the visible orgs' n would leave 3 people.
+        raw = copy.deepcopy(self.raw)
+        raw["company"]["C1"]["n"] = sum(raw["orgs"][o]["C1"]["n"] for o in app.ORGS) + 3
+        self.assertTrue(any("reveals" in r for r in app.clean_metrics(raw)[1]))
+
     def test_text_gate(self):
         for text in ["Two engineers left.", "3 in Sales left this year.", "Two from G&A quit.",
+                     "3 with low ratings left.", "1-2 direct reports quit.", "３ engineers left.",
                      "Pay for emp_56121ed67d is low.", "Salary $215,000.", "A team of 3 managers.",
                      "2/9 new reps quit.", "Write to jo@example.com."]:
             self.assertTrue(app.gate_text(text), text)
         for text in ["Regretted attrition is 57.1% (red).",
                      "Managers with 1 or 2 direct reports are 40% of managers.",
+                     "Hold 1 on 1s with recently promoted managers.",
                      "First-year attrition in Sales is high; review onboarding."]:
             self.assertEqual(app.gate_text(text), [], text)
 
