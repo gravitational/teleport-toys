@@ -13,7 +13,7 @@ All data in this repository is fictional. The measures, thresholds and privacy r
 - `worker/compute_metrics.py` computes 14 measures per org inside the beam. It hides any number that describes fewer than 5 people, including one you could work out by subtracting two released numbers.
 - The app deletes the raw data from the beam. Claude then writes up to 3 insights per org from the measures and `worker/playbook.md`, with read-only tools.
 - A privacy gate in the app checks every string before release. It blocks employee and manager codes, dollar amounts, phrases about small groups ("two engineers", "3 in Sales left this year"), and SSN, bank and email patterns. Claude gets the reason and up to 3 tries.
-- The app deletes the beam, confirms with `tsh beams ls --all` that it's gone, and prints a receipt.
+- The app deletes the beam, confirms with `tsh beams ls` that it's gone, and prints a receipt.
 
 ## Prerequisites
 
