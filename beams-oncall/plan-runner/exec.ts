@@ -36,6 +36,7 @@ export async function execCommand(command: string, config: ExecConfig, stdin?: s
     throw new CommandNotStartedError((error as Error).message, { cause: error });
   }
   const env = config.native ? nativeEnv() : isolatedEnv();
+  env.KUBECTL_KUBERC = "false"; // a kuberc file can inject the connection flags blocked above
   if (config.pathPrepend?.length) env.PATH = [...config.pathPrepend, env.PATH ?? ""].join(":");
 
   const started = Date.now();

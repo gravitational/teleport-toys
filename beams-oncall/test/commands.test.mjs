@@ -30,7 +30,7 @@ test("classification consumes global flag values and refuses unknown flag arity"
 });
 
 test("submission rejects native connection overrides in runs, verifies and rollbacks", () => {
-  for (const flag of ["-s URL", "-Rs URL", "-As URL", "-fs URL", "-ps URL", "--as_group=system:masters", "--client_certificate=/tmp/cert", "--proxy_url=URL"]) {
+  for (const flag of ["-s URL", "-Rs URL", "-As URL", "-fs URL", "-ps URL", "--as_group=system:masters", "--client_certificate=/tmp/cert", "--proxy_url=URL", "--kuberc=/home/beams/x", "--as-user-extra=a=b"]) {
     for (const kind of ["run", "verify", "rollback"]) {
       const cr = plan("kubectl get pods");
       cr.steps[0][kind] = `kubectl get pods ${flag}`;
@@ -38,6 +38,10 @@ test("submission rejects native connection overrides in runs, verifies and rollb
     }
     assert.throws(() => readOnlyKubectl(`get pods ${flag}`), /overrides|combined/, flag);
   }
+});
+
+test("plan commands run with kubectl's kuberc file turned off", async () => {
+  assert.equal((await execCommand("printenv KUBECTL_KUBERC", { allowedExecutables: ["printenv"] })).stdout, "false\n");
 });
 
 test("a flag cannot consume the apparent kubectl option separator", () => {

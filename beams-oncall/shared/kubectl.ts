@@ -2,6 +2,7 @@
 const CONNECTION_FLAGS = new Set([
   "kubeconfig", "server", "token", "client-key", "client-certificate", "certificate-authority",
   "insecure-skip-tls-verify", "proxy-url", "context", "cluster", "user", "as", "as-group", "as-uid", "tls-server-name",
+  "as-user-extra", "kuberc",
 ]);
 // -f and -p take values on some commands, but are booleans on logs. Require
 // their values separately rather than mistaking -fs/-ps for attached values.
