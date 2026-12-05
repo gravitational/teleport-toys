@@ -30,10 +30,6 @@ Teleport's audit log under their name.
   investigation. Claude Code (or Codex, if you say "use codex") works in one of
   your beams, proposes a plan, waits for your **yes**, then does the work and
   replies with the result or a link.
-- **Incident response.** "The live website is down" notifies the service
-  owner, locates the server behind the site through Teleport, diagnoses the
-  problem, and offers a fix. Reply **yes** and the bot applies and verifies it.
-  Optional; see [Incident response](#incident-response).
 - **Notify people.** "Tell Priya the site is down" posts to Priya in the thread,
   or sends her a direct message, immediately.
 - **Quick answers.** Questions that don't need a computer ("what's the curl
@@ -156,27 +152,6 @@ Questions that don't need a computer go to your tenant's `anthropic` app (or
 request needs a computer after all, the model hands it to a beam along with the
 conversation so far. Set `disable_chat = true` to send every request to a beam.
 
-### Incident response
-
-Incident response is an end-to-end example of an agent handling an outage
-through Teleport. It is off by default; enable it with
-`incident_response = true`. When someone reports "the live website is down",
-the bot:
-
-1. Sends `service_owner` (or a person named in the message, as in "...tell
-   Sam") a direct message about the issue, and posts an incident number for
-   the thread. (The number is a reference within Slack; the flow does not
-   create tickets in another system.)
-2. From one of the reporter's beams, and as the reporter, runs `tsh apps ls`,
-   finds the app labeled `hosted-on: <host>`, connects to that host with
-   `tsh ssh` as `incident_ssh_login`, and checks `systemctl is-active nginx`.
-3. If nginx is stopped, offers to start it. After a **yes**, it starts nginx,
-   checks the site with `curl`, and tells the service owner the issue is
-   resolved and why.
-
-The flow is intentionally narrow. Use it as a starting point for your own
-runbooks.
-
 ### Slash commands
 
 ```text
@@ -218,9 +193,6 @@ All settings are under `[beams]` in `config.toml`. See
 | `chat_claude_model`, `chat_codex_model` | `claude-sonnet-4-5`, `gpt-5` | Models for quick answers |
 | `disable_chat` | `false` | Sends every request to a beam |
 | `omit_request_text` | `false` | Leaves request text out of the request log |
-| `incident_response` | `false` | Enables the incident response flow |
-| `incident_ssh_login` | `root` | Login used on the affected server |
-| `service_owner` | | Slack name the incident response flow notifies |
 
 Socket Mode reads the `xapp-` token from `review.app_token`. Access request
 review itself stays disabled.

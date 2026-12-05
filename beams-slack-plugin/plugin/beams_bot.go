@@ -50,6 +50,11 @@ var (
 	beamsListQuestion = regexp.MustCompile(`(?i)\b(list|show|what|which|how many|do i have)\b`)
 	beamsPlural       = regexp.MustCompile(`(?i)\bbeams\b`)
 	beamsActionWord   = regexp.MustCompile(`(?i)\b(create|make|build|new|add|publish|unpublish|deploy|run|install|write|delete|remove|rm|start|stop|fix|update|change|set up|setup)\b`)
+
+	// yesReply and noReply are whole-message answers to a plan, so "yes,
+	// but use port 9090" is a change rather than a yes.
+	yesReply = regexp.MustCompile(`(?i)^\W*(yes|yep|yeah|sure|ok|okay|go ahead|do it|approved?|lgtm|sounds good|start it)(\W+(please|thanks|thank you|go ahead|do it))*\W*$`)
+	noReply  = regexp.MustCompile(`(?i)^\W*(no|nope|cancel|stop|never ?mind|don't|do not|leave it)(\W+(thanks|thank you))*\W*$`)
 )
 
 // botRequest extracts the request from a Slack message addressed to the
@@ -131,28 +136,18 @@ func isBeamsIntroQuestion(text string) bool {
 	return beamsIntroQuestion.MatchString(strings.TrimSpace(text))
 }
 
-// beamsIntro summarizes https://goteleport.com/docs/beams/ in terms of what
-// this Slack integration can do. The incident line appears only when incident
-// response is on.
-func beamsIntro(incidentResponse bool) string {
-	var b strings.Builder
-	b.WriteString(`I can get things done for you using Teleport, I work via short-lived computers in the cloud called Beams where AI agents can work safely and securely. Each beam belongs to you, everything done in it is recorded under your name, and it cleans itself up after a day.
+// beamsIntro summarizes https://www.beams.run/docs/ in terms of what this
+// Slack integration can do.
+const beamsIntro = `I can get things done for you using Teleport, I work via short-lived computers in the cloud called Beams where AI agents can work safely and securely. Each beam belongs to you, everything done in it is recorded under your name, and it cleans itself up after a day.
 
 Here's what you can do, right here in Slack:
-`)
-	if incidentResponse {
-		b.WriteString(`• *Report a problem.* "@Teleport Beams Bot live website is down": I'll contact the service owner, diagnose the server behind the site through Teleport, and offer the fix.
-`)
-	}
-	b.WriteString(`• *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
+• *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
 • *Loop people in.* "tell Priya the website is down" and I'll message her right away.
 • *Keep going in the same thread* to make changes, like "make the title bigger."
 • *Manage your beams*: "how many beams do I have?", "create a new beam", or "delete this beam".
 
 Comfortable with commands? ` + "`/beams help`" + ` lists everything, including running Claude Code or Codex yourself.
-Learn more: https://goteleport.com/docs/beams/`)
-	return b.String()
-}
+Learn more: https://goteleport.com/docs/beams/`
 
 // isInstantRequest reports whether the bot answers a request immediately,
 // without Teleport or a Claude run.
@@ -169,7 +164,7 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		return AskResult{}, trace.BadParameter("invalid Slack thread")
 	}
 	if isBeamsIntroQuestion(text) {
-		return AskResult{Reply: beamsIntro(r.Config.IncidentResponse)}, nil
+		return AskResult{Reply: beamsIntro}, nil
 	}
 	s, err := r.newSession(ctx, teamID, userID)
 	if err != nil {
@@ -217,9 +212,6 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 	threadPath := filepath.Join(threadsDir, threadKey)
 	thread := readThreadState(threadPath)
-	if reply, ok, err := s.runIncident(ctx, threadPath, text, beams, thread.beam); ok || err != nil {
-		return AskResult{Reply: truncateSlackOutput(strings.Join(append(notes, reply), "\n\n"))}, trace.Wrap(err)
-	}
 	// A plan waiting for approval is answered by the next message: yes carries
 	// it out, no drops it, and anything else revises it.
 	awaitingApproval := takeApproval(threadPath)

@@ -315,16 +315,14 @@ func TestBotBeamsIntro(t *testing.T) {
 	runner := BeamsCommandRunner{Config: BeamsConfig{TSHPath: "/nonexistent/tsh", ProfilesDir: t.TempDir()}}
 	out, err := runner.Ask(t.Context(), "T1", "UNOBODY", "C1-1700000000.000700", "what can I do with beams?")
 	require.NoError(t, err)
-	require.Equal(t, beamsIntro(false), out)
-	require.NotContains(t, out, "live website")
-	require.Contains(t, beamsIntro(true), "live website is down")
+	require.Equal(t, beamsIntro, out)
 	require.Contains(t, out, "/beams help")
 	require.Contains(t, out, "https://goteleport.com/docs/beams/")
 
 	bot := &fakeBeamsBot{}
 	app := &BeamsApp{bot: bot, runner: runner, seen: newRecentSet(10), threads: newThreadQueue()}
 	app.handleMessage(t.Context(), BeamsMessageEvent{TeamID: "T1", User: "UNOBODY", Channel: "C1", TS: "1700000000.000800"}, "what are beams")
-	require.Equal(t, []string{beamsIntro(false)}, bot.replies, "no \"On it\" message for instant answers")
+	require.Equal(t, []string{beamsIntro}, bot.replies, "no \"On it\" message for instant answers")
 }
 
 func TestRequestedAgent(t *testing.T) {

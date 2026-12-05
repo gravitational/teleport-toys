@@ -55,18 +55,9 @@ type BeamsConfig struct {
 	OmitRequestText bool `toml:"omit_request_text"`
 	// ClaudeSkipApproval lets Claude Code act on bot requests without the
 	// user approving a plan first. /beams claude never asks.
-	ClaudeSkipApproval bool `toml:"claude_skip_approval"`
-	// IncidentResponse turns on incident response for "live website is down":
-	// notifying the service owner, an incident number for the thread,
-	// and checking and starting nginx on the server behind the website.
-	IncidentResponse bool `toml:"incident_response"`
-	// IncidentSSHLogin is the login for that server; defaults to root.
-	IncidentSSHLogin string `toml:"incident_ssh_login"`
-	// ServiceOwner is the Slack name of the live website's owner, who
-	// gets direct messages about the issue and its fix.
-	ServiceOwner  string `toml:"service_owner"`
-	BotName       string `toml:"bot_name"`
-	DelegationTTL string `toml:"delegation_ttl"`
+	ClaudeSkipApproval bool   `toml:"claude_skip_approval"`
+	BotName            string `toml:"bot_name"`
+	DelegationTTL      string `toml:"delegation_ttl"`
 	// RequiredRole authorizes Slack users whose email matches a Teleport user
 	// holding this role. Users lists explicit Slack ID overrides.
 	RequiredRole string            `toml:"required_role"`

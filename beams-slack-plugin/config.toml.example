@@ -31,11 +31,6 @@ command_timeout = "2m"
 claude_timeout = "15m"
 codex_timeout = "15m"
 
-# The "live website is down" incident flow (see README). Off by default.
-# incident_response = true
-# incident_ssh_login = "root"
-# service_owner = "Sam Ortega"
-
 # Optional Slack user ID -> Teleport username overrides.
 # [beams.users]
 # "U0123456789" = "alice@example.com"
