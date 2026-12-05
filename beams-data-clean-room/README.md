@@ -54,7 +54,7 @@ pip install flask
 tsh phase apply -f phase.yaml
 ```
 
-The command streams build logs and returns when the image is ready.
+The command streams build logs and returns when the image is ready. A phase build gets every role you can delegate. The builds in this guide use no Teleport access, and `tsh phase add --roles` narrows a phase's build roles.
 
 Rebuild the image the same way after any change in `worker/`. At the start of each run, the app compares the image's files with the ones in the repository. If they differ, it stops before any data goes into the beam.
 
