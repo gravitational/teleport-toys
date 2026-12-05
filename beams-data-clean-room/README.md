@@ -2,7 +2,7 @@
 
 Analyze sensitive HR data in a disposable beam and release only privacy-checked, org-level results.
 
-A small web app on your computer sends people data into a fresh worker beam for each run. A fixed script computes org-health measures there, and Claude writes insights from those measures. A privacy gate checks everything before it leaves the beam, then the app deletes the beam and prints a receipt of what went in and what came out.
+A small web app on your computer sends HR data into a fresh worker beam for each run. A fixed script computes org-health measures there, and Claude writes insights from those measures. The app copies the measures and Claude's reply back to your computer, and a privacy gate in the app checks every string before it is shown or saved. Then the app deletes the beam and prints a receipt of what went in and what came out.
 
 All data in this repository is fictional. The measures, thresholds and privacy rules are a starting point, not HR or legal advice. Before you use real employee data, review the project with your HR, legal, privacy and security teams, and check the laws and policies that apply to you, such as data protection and works council rules.
 
