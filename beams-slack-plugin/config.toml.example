@@ -1,5 +1,5 @@
 # Copy to config.toml and replace example.beams.run with your
-# Beams tenant. Paths match docker-compose.yml.
+# cluster's address. Paths match docker-compose.yml.
 
 [teleport]
 addr = "example.beams.run:443"

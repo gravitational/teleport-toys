@@ -1,8 +1,8 @@
-# Slack: Run agents in beams from Slack
+# Slack: Run agents in your beams
 
 Ask for work in Slack. A bot does it in one of your beams, as you, and asks before it changes anything.
 
-Teleport Beams Bot runs Claude Code or Codex in your beams from a Slack thread. Mention it with a task, read its plan, and reply **yes**. It does the work and replies with the result or a link to a page it published. It also answers quick questions without a beam, and lists, creates and deletes your beams.
+Teleport Beams Bot runs Claude Code or Codex in your beams from a Slack thread. Mention it with a task, read its plan, and reply "yes". It does the work and replies with the result or a link to a page it published. It also answers quick questions without a beam, and lists, creates and deletes your beams.
 
 > @Teleport Beams Bot build a status page for our API and publish it
 
@@ -33,7 +33,8 @@ To reach the bot, mention it, send it a direct message, start a channel message 
 - A Beams cluster, and permission to create bots and join tokens.
 - A Slack workspace where you can install apps.
 - Docker with Compose, on a machine that stays on. The bot runs all the time, and beams expire after 11 hours, so it can't run in a beam.
-- For each person who will use the bot: a Teleport user whose username is their Slack email address and who has the `beam-user` role, and `tsh` with MFA on their computer. Someone who signs in with SSO has to sign in to Teleport once before the bot can find them. If your usernames aren't email addresses, map Slack users to Teleport users in `[beams.users]` (see [Settings](#settings)).
+- For each person who will use the bot: a Teleport user whose username is their Slack email address and who has the `beam-user` role, and `tsh` with MFA on their computer.
+- Someone who signs in with SSO has to sign in to Teleport once before the bot can find them. If your usernames aren't email addresses, map Slack users to Teleport users in `[beams.users]` (see [Settings](#settings)).
 
 **Install the client tools and sign in**
 
@@ -133,7 +134,9 @@ The bot works in your newest beam. If you have none, it creates one first, and a
 Reply *yes* to go ahead, or tell me what to change.
 ```
 
-Reply **yes** to go ahead, **no** to cancel, or anything else to change the plan. When the work is done, the bot replies with a link to the published page. Open it. Teleport serves it like any other app, so only people whose roles allow it can open it.
+Reply "yes" to go ahead, "no" to cancel, or anything else to change the plan.
+
+When the work is done, the bot replies with a link to the published page. Open it. Teleport serves it like any other app, so only people whose roles allow it can open it.
 
 Check that the beam belongs to you:
 
@@ -183,10 +186,10 @@ You need `required_role`, `[beams.users]`, or both. Restart the bot after a chan
 
 ## Security and audit
 
-- Teleport roles and beam ownership apply as usual, because every command runs as the user who asked. The bot writes each per-command certificate to a temporary file only it can read, and deletes it after use.
+- Teleport roles and beam ownership apply, because every command runs as the user who asked. The bot writes each per-command certificate to a temporary file only it can read, and deletes it after use.
 - Work in a beam is an SSH command, so Teleport's audit log records the full command, prompt included. Quick answers show up as app sessions, and the bot also writes each question and answer into the user's newest beam so the text reaches the audit log.
 - The bot logs one `Beams bot request` line per request: who asked, the Teleport user it ran as, the kind of request and the request text. Set `omit_request_text = true` to leave the text out. Session IDs are never logged.
-- After you approve a plan, Claude Code runs with permission checks off, so it uses any tool without asking. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so grant `beam-user` with that in mind.
+- After you approve a plan, Claude Code runs with permission checks off, so it uses any tool without asking. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so give `beam-user` only to people you would trust with a shell in a beam.
 
 ## Troubleshooting
 
