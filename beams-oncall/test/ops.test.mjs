@@ -60,7 +60,7 @@ else if(a[2] === 'beams' && a[3] === 'exec') {
     Function('require','process',decoded[2])(read,process);
   }
   else if(remote[0] === 'bash') console.log(JSON.stringify({output:data.output,isError:false,status:data.status}));
-  else if(remote[0] === 'test') process.exit(data.journalMissing ? 1 : 0);
+  else if(remote[0] === 'test') { if(data.tshError) { console.error('ERROR: ssh: handshake failed: EOF'); process.exit(1); } const check = require(${JSON.stringify(join(process.cwd(), "node_modules/shell-quote"))}).parse(remote.join(' ')).join(' '); process.exit(check === 'test ! -e /home/beams/plan-runner/state/initialized' && data.journalMissing ? 0 : 1); }
   else process.exit(93);
 } else if(a[2] === 'beams' && a[3] === 'scp') {
   const journal = a[4].includes('state.json');
@@ -174,6 +174,12 @@ for (const record of ["laptop", "none"]) test(`teardown removes an executor whos
   assert.equal(loadState(id).phase, "TORN_DOWN");
   assert.deepEqual(f.calls().filter(call => call.args[3] === "rm").map(call => call.args[4]), [uuid]);
   assert.match(lines.join("\n"), /setup had failed, removing the executor anyway: .*log\/summary not saved.*journal not saved/s);
+});
+
+test("teardown keeps the executor when tsh fails while checking whether setup ran", async (t) => {
+  const f = fixture(t, { archiveFailure: "both", tshError: true });
+  await assert.rejects(teardown(id, () => {}), /Executor retained; retry teardown/);
+  assert.equal(f.calls().some(call => call.args[3] === "rm"), false);
 });
 
 test("run stops with a clear message when approval takes too long, and runs nothing", async (t) => {
