@@ -227,25 +227,33 @@ else process.exit(93);
     child.stdin.write("3");
     await waitFor(() => output.includes("Approving grants native-executor chosen-write directly"));
     assert.match(stripTerminalSequences(output), /cannot verify that/);
-    const retryApprove = setInterval(() => child.stdin.write("a"), 100);
-    try { await waitFor(() => output.includes("reason")); } finally { clearInterval(retryApprove); }
+    child.stdin.write("a");
+    await waitFor(() => output.includes("reason"));
     child.stdin.write("Reviewed plan\r");
     await waitFor(() => recorded().some((args) => args.includes("review") && args.includes("--approve")));
+    const review = recorded().find((args) => args.includes("review"));
+    assert.equal(review[review.indexOf("--reason") + 1], "Reviewed plan");
   } else {
     child.stdin.write("3");
     await waitFor(() => output.includes(approved ? "Approval: active" : "Awaiting approval"));
     if (approved) {
-      // A key pressed during a refresh waits for it instead of being dropped.
+      // During a refresh, a prompt opens at once and its answer waits for the refresh.
       writeFileSync(join(dir, "slow-refresh"), "");
       const mark = output.length;
       child.stdin.write("R");
       await waitFor(() => output.slice(mark).includes("refreshing"));
+      child.stdin.write("n");
+      await waitFor(() => output.slice(mark).includes("Type yes to confirm"));
+      assert.doesNotMatch(output.slice(mark), /refreshed/, "the prompt opened before the slow refresh finished");
+      child.stdin.write("no\r");
+      await waitFor(() => output.slice(mark).includes("Cancelled."));
+      assert.equal(operations().length, 0, "an answer other than yes runs nothing");
+      rmSync(join(dir, "slow-refresh"));
     }
     child.stdin.write("n");
     if (approved) {
-      await waitFor(() => output.includes("Type yes to confirm"));
+      await waitFor(() => output.split("Cancelled.").at(-1).includes("Type yes to confirm"));
       assert.doesNotMatch(output, /Wait for refresh to finish/);
-      rmSync(join(dir, "slow-refresh"));
       assert.equal(operations().length, 0, "selection must not execute before confirmation");
       child.stdin.write("yes\r");
       await waitFor(() => operations().length === 1);

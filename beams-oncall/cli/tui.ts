@@ -27,7 +27,8 @@ const InvestigationSchema = z.object({
 type Investigation = z.infer<typeof InvestigationSchema>;
 type RequestRow = { request: ListedRequest; summary: string };
 type Prompt = { label: string; value: string; accept: (value: string) => Promise<void> };
-type Action = { key: string; label: string; run: () => Promise<void> };
+/** prompt: the action only opens a prompt; its answer does the work. */
+type Action = { key: string; label: string; run: () => Promise<void>; prompt?: true };
 
 export interface TuiOptions {
   settings: Settings;
@@ -264,7 +265,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
   }
 
   function confirm(label: string, action: () => Promise<void>) {
-    ask(`${label} Type yes to confirm`, async (answer) => { if (answer === "yes") await action(); });
+    ask(`${label} Type yes to confirm`, async (answer) => { if (answer === "yes") await action(); else log("Cancelled."); });
   }
 
   function actions(): Action[] {
@@ -272,7 +273,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
     if (pane === 0) {
       const alert = alerts[selections[0]];
       if (alert) out.push({ key: "i", label: "investigate", run: () => beginInvestigation(alert) });
-      out.push({ key: "o", label: "open alerts file", run: async () => {
+      out.push({ key: "o", label: "open alerts file", prompt: true, run: async () => {
         ask("Alert JSON path", async (path) => {
           const file = resolve(path);
           const loaded = await fetchAlerts({ file, proxy: settings.proxy! });
@@ -291,28 +292,28 @@ export async function startTui(options: TuiOptions): Promise<void> {
     const entry = pane === 1 ? currentInvestigation() : undefined;
     if (entry?.status === "drafted" && entry.path && !entry.requestId) {
       out.push({ key: "e", label: "edit draft", run: () => editDraft(entry) });
-      out.push({ key: "s", label: "submit draft", run: async () => confirm("Submit the displayed draft for approval?", () => submitDraft(entry)) });
+      out.push({ key: "s", label: "submit draft", prompt: true, run: async () => confirm("Submit the displayed draft for approval?", () => submitDraft(entry)) });
     }
     const id = currentRequest();
     const status = id ? live.get(id) : undefined;
     if (id) {
       for (const op of executionActions(status)) out.push({
         key: { execute: "n", verify: "v", rollback: "b" }[op], label: op,
-        run: async () => confirm(`${op} on ${id.slice(0, 8)}?`, () => operate(id, op)),
+        prompt: true, run: async () => confirm(`${op} on ${id.slice(0, 8)}?`, () => operate(id, op)),
       });
       if (pane === 2 && requests[selections[2]]?.request.state === "PENDING" && requests[selections[2]]?.request.visibility === "reviewable") {
         for (const decision of ["approve", "deny"] as const) out.push({
           key: decision === "approve" ? "a" : "d", label: decision,
-          run: async () => ask(`${decision} ${id.slice(0, 8)} as your current Teleport user · reason`, async (reason) => {
+          prompt: true, run: async () => ask(`${decision} ${id.slice(0, 8)} as your current Teleport user · reason`, async (reason) => {
             if (!reason) throw new Error("Enter a review reason");
             log(await reviewCR(id, decision, reason));
           }),
         });
       }
-      if (requests.find((row) => row.request.id === id)?.request.visibility !== "reviewable") out.push({ key: "x", label: "remove executor", run: async () => confirm("Remove this executor? Workload changes will remain.", () => teardown(id, log)) });
+      if (requests.find((row) => row.request.id === id)?.request.visibility !== "reviewable") out.push({ key: "x", label: "remove executor", prompt: true, run: async () => confirm("Remove this executor? Workload changes will remain.", () => teardown(id, log)) });
     }
     if (entry?.uuid && entry.status !== "removed") out.push({
-      key: "X", label: "remove investigator", run: async () => confirm("Remove this investigator? Submit its draft first if needed.", async () => {
+      key: "X", label: "remove investigator", prompt: true, run: async () => confirm("Remove this investigator? Submit its draft first if needed.", async () => {
         await removeBeam(entry.uuid!);
         entry.status = "removed";
         saveHistory();
@@ -428,7 +429,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
     });
     else {
       const action = actions().find((action) => /^[A-Z]$/.test(action.key) ? data === action.key || key === `shift+${action.key.toLowerCase()}` : key === action.key);
-      if (action) void guarded(action.label, action.run);
+      // Open prompts at once, even during a refresh, so keys typed while waiting can't land in them.
+      if (action) void (action.prompt && !busy ? action.run() : guarded(action.label, action.run));
     }
     tui.requestRender();
     return { consume: true };
