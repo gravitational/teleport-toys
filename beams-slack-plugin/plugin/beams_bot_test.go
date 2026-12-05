@@ -306,7 +306,6 @@ func TestBotAnswersListFromTSH(t *testing.T) {
 func TestBotBeamsIntro(t *testing.T) {
 	for _, text := range []string{"what can i do with beams", "What can I do with Teleport Beams?", "what could we do with beams", "what are beams", "what is a beam?", "what are beams for"} {
 		require.True(t, isBeamsIntroQuestion(text), text)
-		require.True(t, isInstantRequest(text), text)
 	}
 	for _, text := range []string{"how many beams do i have", "what beams do i have", "what can i do with beams to build a website"} {
 		require.False(t, isBeamsIntroQuestion(text), text)

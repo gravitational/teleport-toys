@@ -149,12 +149,6 @@ Here's what you can do, right here in Slack:
 Comfortable with commands? ` + "`/beams help`" + ` lists everything, including running Claude Code or Codex yourself.
 Learn more: https://www.beams.run/docs/`
 
-// isInstantRequest reports whether the bot answers a request immediately,
-// without Teleport or a Claude run.
-func isInstantRequest(text string) bool {
-	return isBeamsIntroQuestion(text)
-}
-
 // Handle handles a natural-language request. It picks one of the user's beams
 // (or creates one), hands the request to Claude Code there, and carries out
 // the actions Claude asks for. Requests in the same Slack thread continue the
@@ -613,9 +607,6 @@ func (s beamsSession) takePendingRequest() *PendingRequest {
 // create beams as them. The instructions always go to a direct message; a
 // request made in a channel only gets a pointer to it there.
 func (s beamsSession) requestAuthorization(channel, threadTS, request string) (AskResult, error) {
-	if s.runner.Config.BotName == "" {
-		return AskResult{}, trace.BadParameter("delegation is not configured; set beams.bot_name")
-	}
 	data, err := json.Marshal(PendingRequest{Channel: channel, ThreadTS: threadTS, Text: request})
 	if err != nil {
 		return AskResult{}, trace.Wrap(err)

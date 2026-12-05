@@ -230,9 +230,6 @@ func (r BeamsCommandRunner) newSession(ctx context.Context, teamID, userID strin
 }
 
 func (s beamsSession) connect(ctx context.Context, args []string) (string, error) {
-	if s.runner.Config.BotName == "" {
-		return "", trace.BadParameter("delegation is not configured; set beams.bot_name")
-	}
 	if len(args) == 0 {
 		return s.runner.authorizationMessage("", "Run `/beams connect <session-id>` with the ID it prints.", s.username), nil
 	}
