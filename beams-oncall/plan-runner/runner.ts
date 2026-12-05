@@ -22,7 +22,7 @@ const { positionals: [command], values: args } = parseArgs({
     proxy: { type: "string" },
     allow: { type: "string", default: "kubectl" },
     "approval-role": { type: "string" },
-    "path-prepend": { type: "string", default: "/home/beams/bin" },
+    "path-prepend": { type: "string" },
     "audit-log": { type: "string" },
     invocation: { type: "string" },
     expect: { type: "string" },

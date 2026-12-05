@@ -3,7 +3,6 @@
 set -euo pipefail
 umask 077
 DIR="$(cd "$(dirname "$0")" && pwd)"
-export PATH="/home/beams/bin:$PATH"
 finish() {
   code=$?
   printf '%s\n' "$code" > "$DIR/exit-code.tmp"
