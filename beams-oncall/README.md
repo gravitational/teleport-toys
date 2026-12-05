@@ -18,7 +18,7 @@ Teleport roles and Kubernetes RBAC decide what each beam can do. The executor ad
 - A cluster with Beams enabled and agentic access requests turned on. Your user holds `beam-user`.
 - Permission to create roles and phases and to edit users, for example with the `editor` role.
 - A Kubernetes cluster enrolled in Teleport. [Enroll a Kubernetes cluster](https://www.beams.run/docs/guides/kubernetes/) shows how. Step 1 needs `kubectl` with admin access to it.
-- Alertmanager in that cluster, for live alerts. Without it, you can load alerts from a JSON file.
+- Alertmanager in that cluster, for live alerts. The examples expect the kube-prometheus-stack Helm chart, installed as release `monitoring` in namespace `monitoring`. [Try it with a demo alert](#try-it-with-a-demo-alert) shows the command. Without Alertmanager, you can load alerts from a JSON file.
 - A second person to review requests. The reviewer role refuses anyone who holds `oncall-reader` or `oncall-writer`, so you can't approve your own change requests, unless another of your roles can review `oncall-writer` requests.
 - Node.js 22 or later, npm, git, `kubectl` and `jq` on the computer that runs the app.
 
@@ -107,7 +107,7 @@ Build the phase:
 tsh phase apply -f phase.yaml --no-console
 ```
 
-The command streams build logs and ends with `Applied 1 Phases.` when the image is ready.
+The command prints `Stage 1/1: rebuild Phase "oncall-tools"`, then `Applied 1 Phases.` when the image is ready.
 
 ## 3. Set up the app
 
@@ -133,7 +133,7 @@ The app creates nothing in Teleport or in the cluster while it asks. It saves yo
 
 ## 4. Investigate an alert
 
-The app has three panes: **Alerts**, **Investigations** and **Change Requests**. Tab or `1` to `3` switches panes, the arrow keys or `j` and `k` select, and `[` and `]` scroll the details. The footer lists the keys for the selected item. `R` refreshes, `L` shows the app's log, and `q` quits.
+The app has three panes: **Alerts**, **Investigations** and **Change Requests**. Tab or `1` to `3` switches panes, the arrow keys or `j` and `k` select, and `[` and `]` scroll the details. The footer lists the keys for the selected item. `R` refreshes, `L` shows the app's log, and `q` quits. If the app answers a key with `Wait for refresh to finish.`, it ignored the key, so press it again when the refresh ends.
 
 If no alert is firing, [create a demo alert](#try-it-with-a-demo-alert).
 
@@ -218,7 +218,100 @@ helm repo add prometheus-community https://prometheus-community.github.io/helm-c
 helm install monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --create-namespace
 ```
 
-The script runs `kubectl` through your current Teleport login, so the fault shows up in the audit log. Sign in to the right cluster first. Your login needs Kubernetes rights to create a deployment and a service in `oncall-example` and a `PrometheusRule` in `monitoring`. `oncall-reader` and `oncall-writer` aren't enough. <!-- CHECK: demo grant --> The script uses its own kubeconfig and leaves `~/.kube/config` alone.
+The script runs `kubectl` through your current Teleport login, so the fault shows up in the audit log. It uses its own kubeconfig and leaves `~/.kube/config` alone. `oncall-reader` and `oncall-writer` can't create the demo, so the person who runs it needs a temporary extra role, `oncall-demo`, on top of `oncall-reader`. Remove the role and its RBAC after the demo, as [Clean up](#clean-up) shows.
+
+1. Save this Teleport role as `oncall-demo.yaml`. It allows any change in `oncall-example`, reading the Alertmanager service, and managing alert rules in `monitoring`:
+
+   ```yaml
+   kind: role
+   version: v8
+   metadata:
+     name: oncall-demo
+   spec:
+     allow:
+       kubernetes_labels:
+         beams-access: example-k8s
+       kubernetes_groups:
+         - oncall-demo
+       kubernetes_resources:
+         - kind: "*"
+           api_group: "*"
+           namespace: oncall-example
+           name: "*"
+           verbs: ["*"]
+         - kind: services
+           api_group: ""
+           namespace: monitoring
+           name: alertmanager-operated
+           verbs: [get]
+         - kind: prometheusrules
+           api_group: monitoring.coreos.com
+           namespace: monitoring
+           name: "*"
+           verbs: [get, list, create, patch, delete]
+   ```
+
+2. Save the matching Kubernetes RBAC as `oncall-demo-rbac.yaml`. It binds group `oncall-demo` to the built-in `edit` role in `oncall-example`, and to a role in `monitoring` for the same service and alert rules:
+
+   ```yaml
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: RoleBinding
+   metadata:
+     name: oncall-demo
+     namespace: oncall-example
+   subjects:
+     - kind: Group
+       name: oncall-demo
+       apiGroup: rbac.authorization.k8s.io
+   roleRef:
+     kind: ClusterRole
+     name: edit
+     apiGroup: rbac.authorization.k8s.io
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: Role
+   metadata:
+     name: oncall-demo
+     namespace: monitoring
+   rules:
+     - apiGroups: [""]
+       resources: ["services"]
+       resourceNames: ["alertmanager-operated"]
+       verbs: ["get"]
+     - apiGroups: ["monitoring.coreos.com"]
+       resources: ["prometheusrules"]
+       verbs: ["get", "list", "create", "patch", "delete"]
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: RoleBinding
+   metadata:
+     name: oncall-demo
+     namespace: monitoring
+   subjects:
+     - kind: Group
+       name: oncall-demo
+       apiGroup: rbac.authorization.k8s.io
+   roleRef:
+     kind: Role
+     name: oncall-demo
+     apiGroup: rbac.authorization.k8s.io
+   ```
+
+3. Create both, then add `oncall-demo` to the person who runs the demo. For yourself:
+
+   **Local terminal**
+
+   ```sh
+   tctl create -f oncall-demo.yaml
+   kubectl apply -f oncall-demo-rbac.yaml
+   user=$(tsh status --format=json | jq -r .active.username)
+   roles=$(tctl get "users/$user" --format=json | jq -r '.[0].spec.roles | join(",")')
+   tctl users update "$user" --set-roles="$roles,oncall-demo"
+   ```
+
+4. Sign in again with `tsh login`, so your session includes `oncall-demo`.
+
+Run the script:
 
 **Local terminal**
 
@@ -243,6 +336,7 @@ Continue from step 4. The expected fix scales `web` back to two replicas, and th
 ## Troubleshooting
 
 - **`Investigation could not prepare read access to Kubernetes cluster example-k8s`.** The investigator beam has only the beam roles from setup, and none of them can read the cluster. Check that the beam roles are `beam-user,oncall-reader`, that you signed in again after you got `oncall-reader`, and that the cluster has the label the roles expect. If the next line says `kubectl not found`, set the tools phase to `oncall-tools` in setup.
+- **`Your user's Teleport role does not allow Kubernetes access`, right after you got a role.** Setup's Alertmanager search or `tsh proxy kube` on your computer still uses your old login. Sign in again with `tsh login`. Beams get your current roles, so they don't need this.
 - **`Could not discover Alertmanager services`, or `No accessible Alertmanager API found`.** Your login can't list services or read Alertmanager through the Kubernetes service proxy. Check the Alertmanager service in `examples/kubernetes-rbac.yaml`, enter the service as `namespace/service:port` in setup, or load alerts from a file.
 - **`The requested write role oncall-writer is already a standing role on beam ...`.** Remove `oncall-writer` from the beam roles in setup and from your user's roles.
 - **`Missing settings: ...`.** A script command needs a setting you haven't saved. Run `npm run oncall -- setup`, or set the matching `CR_*` variable.
@@ -266,7 +360,24 @@ Continue from step 4. The expected fix scales `web` back to two replicas, and th
 
 ## Clean up
 
-To remove the demo alert, run the `kubectl delete` command the script printed, then `rm -rf ~/.oncall/example-example-k8s`. The namespace stays, because the bindings from step 1 use it too.
+Take each role off its users before you delete the role. To take a role off a user, set `user=` and `role=`, then run the other two lines:
+
+**Local terminal**
+
+```sh
+user=reviewer@example.com role=oncall-reviewer
+roles=$(tctl get "users/$user" --format=json | jq -r --arg role "$role" '[.[0].spec.roles[] | select(. != $role)] | join(",")')
+tctl users update "$user" --set-roles="$roles"
+```
+
+To remove the demo alert, run the `kubectl delete` command the script printed, then `rm -rf ~/.oncall/example-example-k8s`. The namespace stays, because the bindings from step 1 use it too. Take `oncall-demo` off the person who ran the demo, then delete its RBAC and role:
+
+**Local terminal**
+
+```sh
+kubectl delete -f oncall-demo-rbac.yaml
+tctl rm roles/oncall-demo
+```
 
 To remove everything else this guide created, delete the phase and the bindings. Deleting the bindings also deletes namespace `oncall-example` and everything in it:
 
@@ -277,17 +388,7 @@ tsh phase rm oncall-tools
 kubectl delete -f examples/kubernetes-rbac.yaml
 ```
 
-Remove the roles from every user who holds them before you delete the roles. For each user, set `user=` and `role=`, then run the last two lines:
-
-**Local terminal**
-
-```sh
-user=reviewer@example.com role=oncall-reviewer
-roles=$(tctl get "users/$user" --format=json | jq -r --arg role "$role" '[.[0].spec.roles[] | select(. != $role)] | join(",")')
-tctl users update "$user" --set-roles="$roles"
-```
-
-Then delete the roles:
+Take `oncall-reader` off every on-call person and `oncall-reviewer` off the reviewer, then delete the roles:
 
 **Local terminal**
 
