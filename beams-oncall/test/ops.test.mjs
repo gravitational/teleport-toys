@@ -164,6 +164,28 @@ for (const failure of ["log", "journal", "both", undefined]) test(`teardown arch
   }
 });
 
+test("teardown removes an executor whose setup failed before it wrote a journal or log", async (t) => {
+  const f = fixture(t, { archiveFailure: "both" });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan), phase: "BOOTSTRAP_FAILED" });
+  const lines = [];
+  await teardown(id, (line) => lines.push(line));
+  assert.equal(loadState(id).phase, "TORN_DOWN");
+  assert.deepEqual(f.calls().filter(call => call.args[3] === "rm").map(call => call.args[4]), [uuid]);
+  assert.match(lines.join("\n"), /setup had failed, removing the executor anyway: .*log\/summary not saved.*journal not saved/s);
+});
+
+test("run stops with a clear message when approval takes too long, and runs nothing", async (t) => {
+  const f = fixture(t);
+  Object.assign(f.data.status, { phase: "READY", approved: false, approvalNote: "access request is PENDING, not APPROVED", available: [] }); f.save();
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  const original = globalThis.setTimeout;
+  let waits = 0;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => { if (ms === 10_000) { waits++; ms = 0; } return original(fn, ms, ...rest); });
+  await assert.rejects(runCR(id, () => {}), new RegExp(`^Error: stopped waiting for approval of request ${id} after 15 minutes \\(access request is PENDING, not APPROVED\\)\\. After a reviewer approves it, run npm run oncall -- run ${id} again\\.$`));
+  assert.equal(waits, 90);
+  assert.equal(f.calls().some(call => call.args.includes("--invocation")), false);
+});
+
 test("a terminal run returns even when its request is no longer approved", async (t) => {
   const f = fixture(t);
   f.data.status.phase = "ROLLED_BACK"; f.data.status.approved = false; f.data.status.available = []; f.save();

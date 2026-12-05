@@ -220,7 +220,9 @@ export async function callOperation(id: string, op: Operation, emit: Emit = stdo
 
 /** Execute until complete, or unwind completed steps after failure. */
 export async function runCR(id: string, emit: Emit = stdout, o: RunOptions = {}): Promise<string> {
-  for (let i = 0; i < 100; i++) {
+  // Waiting for a reviewer and running operations have separate limits.
+  let operations = 0, waits = 0;
+  while (true) {
     const status = await executorStatus(id, emit, o);
     emit(`phase=${status.phase} approved=${status.approved} available=[${status.available.join(", ")}]`);
     if (status.phase === "UNCERTAIN") throw new Error("execution outcome uncertain; inspect Kubernetes and audit records and file a new request");
@@ -231,15 +233,17 @@ export async function runCR(id: string, emit: Emit = stdout, o: RunOptions = {})
       return status.phase;
     }
     if (!status.approved) {
-      emit(`waiting for approval: ${terminalText(status.approvalNote ?? "")}`);
+      const note = terminalText(status.approvalNote ?? "");
+      if (++waits > 90) throw new Error(`stopped waiting for approval of request ${id} after 15 minutes (${note}). After a reviewer approves it, run npm run oncall -- run ${id} again.`);
+      emit(`waiting for approval: ${note}`);
       await new Promise((resolve) => setTimeout(resolve, 10_000));
       continue;
     }
+    if (++operations > 100) throw new Error("operation limit reached; check executor status before continuing");
     const next = status.available.includes("execute") ? "execute" : status.available.includes("rollback") ? "rollback" : undefined;
     if (!next) throw new Error("no operation available; check executor status before continuing");
     await callOperation(id, next, emit, o);
   }
-  throw new Error("operation limit reached; check executor status before continuing");
 }
 
 // ---- teardown --------------------------------------------------------------------------
@@ -277,7 +281,11 @@ export async function teardown(id: string, emit: Emit = stdout): Promise<void> {
       await archive("/home/beams/plan-runner/state/state.json", journalPath);
       emit(`execution journal saved: ${journalPath}`);
     } catch (error) { failures.push(`execution journal not saved (${(error as Error).message})`); }
-    if (failures.length) throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
+    if (failures.length) {
+      // A failed setup never wrote a journal, and maybe no log, so archiving can't succeed.
+      if (st.phase !== "BOOTSTRAP_FAILED") throw new Error(`Executor retained; retry teardown after archiving succeeds: ${failures.join("; ")}`);
+      emit(`setup had failed, removing the executor anyway: ${failures.join("; ")}`);
+    }
     stepLog(`remove beam ${st.beam}`);
     await removeBeam(st.beamUuid ?? st.beam);
   } else emit(`executor beam already gone (no log to save)`);
