@@ -28,7 +28,10 @@ import (
 
 	"github.com/gravitational/trace"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
+	"github.com/gravitational/teleport/api/fixtures"
+	delegationv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/delegation/v1"
 	"github.com/gravitational/teleport/api/types"
 	"github.com/gravitational/teleport/api/types/userloginstate"
 )
@@ -367,4 +370,31 @@ func TestBeamsConfigChecksDurations(t *testing.T) {
 	c = newConfig()
 	c.Beams.IdentityTTL = "2h"
 	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "beams.identity_ttl must be 1h or less")
+}
+
+// otherUserDelegation issues certificates for someone other than the Slack
+// user, as if they pasted a colleague's delegation session ID.
+type otherUserDelegation struct {
+	delegationv1.DelegationSessionServiceClient
+}
+
+func (otherUserDelegation) GenerateCerts(context.Context, *delegationv1.GenerateCertsRequest, ...grpc.CallOption) (*delegationv1.GenerateCertsResponse, error) {
+	return &delegationv1.GenerateCertsResponse{Tls: []byte(fixtures.TLSCACertPEM)}, nil
+}
+
+func TestBotRefusesSomeoneElsesSession(t *testing.T) {
+	runner := BeamsCommandRunner{
+		Config: BeamsConfig{
+			TSHPath:     "/nonexistent/tsh",
+			ProfilesDir: t.TempDir(),
+			BotName:     "teleport-beams-bot",
+			IdentityTTL: "15m",
+			Users:       map[string]string{"UALICE": "alice@example.com"},
+		},
+		DelegationClient: otherUserDelegation{},
+	}
+	_, err := runner.Handle(t.Context(), "T1", "UALICE", "D1-1700000000.016000", testSessionID)
+	require.True(t, trace.IsAccessDenied(err), "%v", err)
+	require.ErrorContains(t, err, `expected "alice@example.com"`)
+	require.False(t, runner.Connected("T1", "UALICE"))
 }
