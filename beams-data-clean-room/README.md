@@ -1,176 +1,370 @@
-# Clean Room
+# Data clean room
 
-A People Data Clean Room built on Teleport Beams. Sensitive HR data goes into a disposable Beam. A fixed metrics script analyzes it there and Claude writes insights from the metrics. Only privacy-checked, org-level results come back out. The Beam is deleted at the end of every run, and a receipt records what went in, what came out, and when the Beam was destroyed.
+Analyze sensitive HR data in a disposable beam and release only privacy-checked, org-level results.
 
-All data in this repo is fictional. This is an example, not HR or legal advice; see [Disclaimer](#disclaimer).
+A small web app on your computer sends HR data into a fresh worker beam for each run. A fixed script computes org-health measures there, and Claude writes insights from those measures. The app copies the measures and Claude's reply back to your computer, and a privacy gate in the app checks every string before it is shown or saved. Then the app deletes the beam and prints a receipt of what went in and what came out.
+
+All data in this repository is fictional. The measures, thresholds and privacy rules are a starting point, not HR or legal advice. Before you use real HR data, review the project with your HR, legal, privacy and security teams, and check the laws and policies that apply to you, such as data protection, employment and works council rules.
 
 ## How it works
 
-One click in the web app (`app.py`):
+- Each run starts a new worker beam from the `clean-room-worker` phase, an image that holds the metrics script and the playbook Claude follows, and no data. The beam gets only the `beam-user` role, or the roles you choose, and none of your connected accounts.
+- The app copies the data into the beam: the sample CSV, or a view with no names that the beam reads from PostgreSQL through Teleport.
+- `worker/compute_metrics.py` computes 14 measures per org inside the beam. It hides any number that describes fewer than 5 people, including one you could work out by subtracting two released numbers.
+- In an Org Health run, the app deletes the raw data from the beam. Claude then writes up to 3 insights per org from the measures and `worker/playbook.md`, with read-only tools.
+- A privacy gate in the app checks every string before release. It blocks employee and manager codes, dollar amounts, phrases about small groups ("two engineers", "3 in Sales left this year"), and SSN, bank and email patterns. In an Org Health run, Claude gets the reason and up to 3 tries.
+- The app deletes the beam, confirms with `tsh beams ls` that it's gone, and prints a receipt.
 
-1. **Creates a fresh worker Beam** from the `clean-room-worker` image, with only the Teleport roles you choose. The image is a Teleport [Phase](https://goteleport.com/docs/beams/#building-reusable-images-with-phases) with the metrics script and playbook built in, and no data.
-2. **Brings the data in:** copies a sample CSV into the Beam, or pulls a no-names view from your database through Teleport ([CONNECT_DATABASE.md](CONNECT_DATABASE.md)). Data arrives fresh in every run and never goes into the image.
-3. **Computes 14 org-health measures inside the Beam** (`worker/compute_metrics.py`). Any number that describes fewer than 5 people is suppressed: a small population, a small count within it (such as 1 leaver), or a small remainder. Every population size is treated as if it could be worked out from the released numbers, so a measure is also hidden when the difference between two nested groups is 1 to 4 people (for example, leavers minus voluntary leavers for R1, or top performers hired in the last 2 years for R4). A company figure is also hidden when subtracting the visible orgs from it would reveal a suppressed one. The gate repeats the company, P1 and C2/R4 checks, but the other nested-group checks run only here, so the app refuses to run an out-of-date image. Raw rows never leave.
-4. **Runs Claude inside the Beam** to write up to 3 insights per org, following `worker/playbook.md`. The app deletes the raw data file from the Beam first, so Claude gets only the playbook and the computed metrics. If the delete fails, the run stops before Claude starts.
-5. **Checks everything before release.** The app rebuilds the metrics and insights from known orgs, measures and fields only, then the privacy gate checks every string it will show or save. It blocks employee and manager codes, dollar amounts, numbers based on fewer than 5 people, small-group phrases ("the only one," "two engineers," "Two of them left," "2/9"), and SSN, bank and email patterns. It does **not** detect names: keeping names out is the job of the no-names view. Blocked output goes back to Claude inside the Beam with the triggering phrase quoted, up to 3 tries; the browser only sees which rule fired, never the blocked text. An error message that matches a privacy rule is replaced in the browser with a generic message naming the failed step.
-6. **Shows a red/yellow/green dashboard** per org, with suppressed numbers marked "Suppressed (<5)." The released `metrics.json` and the dashboard show each org's headcount but no population sizes (`n`), because differences between the measures' `n` values can reveal small groups.
-7. **Deletes the Beam**, even if something failed or the browser was closed, checks with `tsh beams ls --all` that it is gone, and prints a **run receipt**: Beam ID, the image it used, whether teardown was confirmed, what went in (with a fingerprint), what came out, and the outcome. If teardown can't be confirmed, the receipt says so and gives the command to remove the Beam. A failed or unreadable `tsh beams add` never deletes anything. Any new Beams it may have created are listed on the receipt as possible leftovers to check by hand.
+## Prerequisites
 
-![Architecture](assets/architecture.png)
+- A cluster with Beams enabled, and the `beam-user` role, so you can create beams and phases and delegate `beam-user` to a beam.
+- macOS or Linux, Python 3 with the `venv` module, and git.
+- For steps 6 to 8 only: permission to create roles and edit your own user, for example with the `editor` role, and `jq`.
 
-**The dashboard:** each org gets a red/yellow/green scorecard and up to 3 insights.
+**Install the client tools and sign in**
 
-![Engineering dashboard](assets/dashboard-engineering.png)
+Beams is a [Teleport](https://goteleport.com) project and uses [official Teleport client tools](https://goteleport.com/download/client-tools/), version 18.11.10 or later. Cluster: `example.beams.run`. Edit this example to use your cluster name. Add `--auth=passwordless` for a passkey, or `--user=you@example.com` for a password and MFA.
 
-**The privacy gate:** with names removed from an 8-person dataset, Claude still wrote a salary that belongs to one person. The gate blocked it, and nothing was released.
+**Local terminal**
 
-![Privacy gate blocking a report](assets/privacy-gate-blocked.png)
+```sh
+tsh version
+tsh login --proxy='example.beams.run'
+```
 
-**The receipt:** every run ends with a record of the image used, what went in, what came out, and when the Beam was destroyed.
+## 1. Get the code
 
-![Run receipt](assets/run-receipt.png)
+**Local terminal**
 
-**Scoped roles:** each worker Beam gets only the roles you choose. Here, just `beam-user`, plus the system roles Teleport adds, with a delegation chain back to the person who started it.
-
-![tsh status inside a worker Beam](assets/beam-scoped-roles.png)
-
-## The three buttons
-
-| Button | Purpose |
-|---|---|
-| **Run Org Health Dashboard** | The full flow on about 300 fictional employees across 5 orgs. |
-| **Run naive report (watch the gate)** | Why removing names isn't enough. An 8-person dataset with names removed, and a basic prompt. The report ties salaries to job titles, and with 8 people, each title is one person. The gate blocks it, and nothing is released. |
-| **Run Customer ARR Summary** | The same pattern on different sensitive data (customer revenue). Dollar amounts are allowed for this dataset. |
-
-## Requirements
-
-- Python 3 and Flask
-- For real runs: `tsh` **18.11.10 or newer**, and a Teleport cluster with Beams and Phases enabled. Claude runs inside each Beam using Beams' built-in inference, so no API key is needed. The Beam's Claude Code must support `--restricted` (check with `claude --help` inside a Beam; 2.1.325 does). An older one makes every run stop with "Claude failed inside the beam (exit 1)".
-
-  Check with `tsh version`. If your cluster automatically switches you to an older version (the output says "Re-executed from version"), put `TELEPORT_TOOLS_VERSION=18.11.10` in front of each `tsh` and app command below. If you see `unknown long flag '--roles'` or `'--phase'`, your `tsh` is too old.
-
-## Running it
-
-### 1. Set up
-
-```bash
+```sh
+git clone https://github.com/gravitational/teleport-toys.git
+cd teleport-toys/beams-data-clean-room
 python3 -m venv .venv
 source .venv/bin/activate
 pip install flask
 ```
 
-**Practice mode** (no Beams, no Claude; checks the flow and the UI):
+## 2. Build the worker image
 
-```bash
-CLEAN_ROOM_LOCAL=1 CLEAN_ROOM_FAKE_AGENT=1 python3 app.py
-```
+A phase is a beam image that Beams builds from a YAML file. Every beam you start from it gets the same files. `phase.yaml` copies the `worker` folder into `/opt/clean-room` in the image, and nothing else from this repository. No data goes into the image.
 
-### 2. Build the worker image (once)
+**Local terminal**
 
-```bash
-tsh login --proxy=<your-cluster>:443 --user=<you>
+```sh
 tsh phase apply -f phase.yaml
-tsh phase ls
 ```
 
-Wait for `clean-room-worker` to show **ready**. Rebuild it the same way whenever you change anything in `worker/`. If you forget, the app stops the run at the start, computes and releases nothing, and tells you to rebuild with `tsh phase apply -f phase.yaml`.
+The command streams build logs and returns when the image is ready. A phase build gets every role you can delegate. The builds in this guide use no Teleport access, and `tsh phase add --roles` narrows a phase's build roles.
 
-![tsh phase ls showing the clean-room-worker image ready](assets/phase-ready.png)
+Rebuild the image the same way after any change in `worker/`. At the start of each Org Health run, the app compares the image's files with the ones in the repository. If they differ, it stops before any data goes into the beam.
 
-### 3. Run it
+## 3. Start the app
 
-```bash
-CLEAN_ROOM_PHASE=clean-room-worker CLEAN_ROOM_BEAM_ROLES=beam-user TELEPORT_CLUSTER=<your-cluster> python3 app.py
+**Local terminal**
+
+```sh
+python3 app.py
 ```
 
-Replace `<your-cluster>` and `<you>` with your own values, without the angle brackets (for example, `--proxy=example.beams.run:443`).
-
-Then open http://localhost:8080. Each run creates a Beam from the image and deletes it at the end. To watch Beams appear and disappear, run `tsh beams ls` in a second terminal; the Phase column shows which image each Beam used.
-
-![tsh beams ls showing a worker Beam created from the clean-room-worker image](assets/beam-from-phase.png)
-
-**Without the image:** leave out `CLEAN_ROOM_PHASE`, and the app copies the toolkit into each Beam instead. This works, but the image is the recommended setup: its contents are defined in `phase.yaml` and can be reviewed, and runs have fewer steps.
-
-**The app has no login,** so it listens on `127.0.0.1` only by default. Anyone who can reach it can start runs and download reports.
-
-**Running the app inside a Beam instead of your laptop:** start it there the same way, then run `tsh beams publish <beam-id>` to share it through Teleport. If the published link can't reach the app, start it with `CLEAN_ROOM_HOST=0.0.0.0`; Teleport controls who can open the published link.
-
-### Settings
-
-| Environment variable | Default | Purpose |
-|---|---|---|
-| `CLEAN_ROOM_PHASE` | *(empty)* | The worker image, `clean-room-worker`. **Recommended.** Empty means the toolkit is copied in each run. |
-| `CLEAN_ROOM_BEAM_ROLES` | *(empty)* | Roles each worker Beam gets. **Empty means all of your roles**, so set this. `beam-user` is enough for CSV mode. |
-| `TELEPORT_CLUSTER` | | Cluster that hosts the worker Beams (shown in the UI) |
-| `CLEAN_ROOM_DATA_SOURCE` | `csv` | `csv` or `database`. See [CONNECT_DATABASE.md](CONNECT_DATABASE.md). |
-| `CLEAN_ROOM_DB`, `CLEAN_ROOM_DB_USER`, `CLEAN_ROOM_DB_NAME`, `CLEAN_ROOM_DB_VIEW` | see guide | Database settings for `database` mode |
-| `CLEAN_ROOM_REFERENCE_DATE` | latest quarter start (database), `2026-10-01` (sample CSV) | Date the "last 12 months" measures count back from, `YYYY-MM-DD`. Must be the first day of a quarter (`01-01`, `04-01`, `07-01` or `10-01`). Anything dated after it is ignored. See [CUSTOMIZING.md](CUSTOMIZING.md). |
-| `CLEAN_ROOM_HOST`, `CLEAN_ROOM_PORT` | `127.0.0.1`, `8080` | Where the web UI listens. Only use `0.0.0.0` on a network you control. |
-| `CLEAN_ROOM_LOCAL=1` | off | Simulate worker Beams locally. If `claude` is on your PATH and `CLEAN_ROOM_FAKE_AGENT` is off, Claude runs on this machine with only Read, Glob and Grep, no MCP servers, and `--restricted`, which confines those tools to the run folder and ignores your Claude Code settings. It can't write files, run commands or read outside the run folder. A Claude Code version too old for `--restricted` makes the run fail. |
-| `CLEAN_ROOM_FAKE_AGENT=1` | off | Skip Claude and use placeholder insights |
-
-## Customizing it
-
-- **Change the measures, thresholds, org names, rating scale or privacy rules:** see [CUSTOMIZING.md](CUSTOMIZING.md) for what to edit where, and what must stay in sync. Rebuild the worker image afterwards.
-- **Work on changes over several sessions:** `CUSTOMIZING.md` also covers a saved workspace using Phase snapshots, with sample data only.
-- **Use your own data:** [CONNECT_DATABASE.md](CONNECT_DATABASE.md) covers enrolling a database, building a no-names view, and creating a read-only role.
-
-## Security notes
-
-- **Each Beam gets only the roles in `CLEAN_ROOM_BEAM_ROLES`.** Leave it empty and a Beam inherits all of the user's standing roles.
-- **The worker image never holds data.** It's built only from the files `phase.yaml` lists. Data arrives in each run and is destroyed with its Beam. Beams started from the image can't save changes back to it.
-- **Never use Phase snapshots with real data.** A snapshot saves everything under `/home` and reuses it in future Beams. Use snapshots only for a customizing workspace with sample data.
-- **Beams can currently reach the public internet.** Teleport plans to restrict outbound networking by default in a future release. Until then, the privacy gate controls what the app releases, but can't stop an agent from sending data out on its own.
-- **Beams expire after 11 hours.** Clean Room deletes each worker Beam as soon as its run finishes.
-- **The no-names view is your main line of defense.** The Beam can only leak what it can read.
-
-## Known limitations
-
-- **Claude's output format:** the app asks Claude for JSON and reads the first `{...}` block. Unexpected output fails the run rather than releasing anything.
-- **Comparing runs:** the reference date must be a quarter start, so two runs can't be a day apart. Runs on adjacent quarters can still be compared. If only a few people joined, left or were promoted in an org during a quarter, the difference between the two dashboards may say something about them. Release one dashboard per quarter, and limit who can run the app.
-- **Re-running a quarter:** in database mode, running the same quarter again after the data changes (back-dated leavers, re-ratings) can also single people out, because only dates are rolled back to the reference date. Release one dashboard per quarter, and limit who can run the app.
-- **The gate has limits:** its patterns catch mistakes, not an agent that deliberately evades them (look-alike letters, shortened codes). The no-names view and the Beam are the real controls.
-- **Timeouts:** each Claude attempt has a 4-minute limit.
-- **The worker image stays in the region where it was built.** Beams created from it run in that region.
-- **Database mode** follows the Beams documentation but hasn't yet been tested end to end. See [CONNECT_DATABASE.md](CONNECT_DATABASE.md).
-
-## Repository layout
-
-```
-app.py                              Flask web app and orchestrator (Beam lifecycle, gate, dashboard)
-phase.yaml                          builds the clean-room-worker image (toolkit only, no data)
-worker/compute_metrics.py           runs inside the worker Beam; raw data in, aggregates out
-worker/playbook.md                  org-health playbook: measures, thresholds, read-out format
-data/people_coded.csv               303 active + 56 recent leavers (fictional, no names or SSNs)
-data/redacted_salaries_8.csv        8-person dataset for the privacy gate demo
-data/customer_arr_summary.csv       customer ARR dataset
-database/people_seed.sql            sample tables, no-names view and read-only grant
-database/clean-room-reader.yaml     Teleport role for database mode
-CONNECT_DATABASE.md                 guide to reading from your own database
-CUSTOMIZING.md                      what to change where, and a saved workspace for customizing
-assets/                             architecture diagram and screenshots
+```text
+Clean Room running on http://127.0.0.1:8080
+Worker beams start from the clean-room-worker image (Phase) with roles beam-user. Rebuild after editing worker/: tsh phase apply -f phase.yaml
 ```
 
-## What the sample data should show
+Open http://localhost:8080. The app has no login, so it listens only on `127.0.0.1`.
 
-The fictional data has problems planted in it, so you can check a run is working. At the sample's reference date (2026-10-01):
+To watch worker beams appear and disappear, run `tsh beams ls` in a second terminal.
 
-| Org | Red flags | Also visible | Suppressed (a group, count or remainder under 5 people) |
-|---|---|---|---|
-| Engineering | Regretted attrition (R2), top performers paid low (C2) | | R1, R4, C4 |
-| Product | Narrow spans (M1), very small teams (M2), manager churn (M3) | | R1, R2, R4, P2, P3, C3 |
-| Sales | First-year attrition (R3), pay compression (C3) | | R1, R2, R4, M3, C2 |
-| Marketing | Rating inflation (P1), promotion rate (P2) | | R1, R2, R4, M3, P3, C3 |
-| G&A | None: the healthy comparison org | | R1, R2, R4, M3, P3, C3 |
+## 4. Run the Org Health Dashboard
 
-In the Company column, R2, P2, C2 and C4 are hidden, because with the org figures they would reveal a suppressed number.
+Click **Run Org Health Dashboard**. The app runs on about 300 fictional employees in 5 orgs, and the page shows each step as it happens in the beam. A run takes about 2 minutes.
 
-## Further reading
+If the gate blocks Claude's first draft, the page shows the rule that fired, for example `Product insight 2 what: reference to a very small group`, and Claude tries again. The page never shows the blocked text.
 
-- [`worker/playbook.md`](worker/playbook.md): the 14 measures and their thresholds
-- [Teleport Beams docs](https://goteleport.com/docs/beams/), including [Phases](https://goteleport.com/docs/beams/#building-reusable-images-with-phases)
-- [Beams Database Demo](https://goteleport.com/docs/beams/databases/)
+Each org then gets a red, yellow and green scorecard and up to 3 insights. Red measures show as **Act**, and hidden numbers show as **Suppressed (<5)**. The sample data has problems planted in it. At its reference date, 2026-10-01, you should see these:
 
-## Disclaimer
+| Org | Red flags | Suppressed |
+| --- | --- | --- |
+| Engineering | Regretted attrition (R2), top performers paid low (C2) | R1, R4, C4 |
+| Product | Narrow spans (M1), very small teams (M2), manager churn (M3) | R1, R2, R4, P2, P3, C3 |
+| Sales | First-year attrition (R3), pay compression (C3) | R1, R2, R4, M3, C2 |
+| Marketing | Rating skew (P1), promotion rate (P2) | R1, R2, R4, M3, P3, C3 |
+| G&A | None. This is the healthy org to compare with. | R1, R2, R4, M3, P3, C3 |
 
-Clean Room shows one way to analyze sensitive people data with Teleport Beams. The measures, thresholds and privacy rules are starting points, not recommendations for any specific organization. Before using it with real employee data, review it with your HR, legal, privacy and security teams, and check that it meets the laws and policies that apply to you (for example, data protection, employment and works council requirements).
+The company column hides R2, P2, C2 and C4, because together with the org figures they would reveal a suppressed number.
+
+The run ends with a receipt. It names the beam and the image, says whether the beam's removal was confirmed, and lists the fingerprint of the data copied in, the files released and the outcome. Step 8 shows a full one. The released files are linked on the page and saved in `reports/`.
+
+## 5. Watch the privacy gate block a report
+
+Click **Run naive report (watch the gate)**. This run copies an 8-person salary table with the names removed into a new beam, and asks Claude for a plain summary by department and title. With 8 people, each title is one person, so any salary in the report belongs to someone.
+
+The gate blocks the report. Which rules fire depends on Claude's reply, for example:
+
+```text
+Privacy gate blocked this output: currency amount; reference to a very small group
+```
+
+The receipt shows that nothing was released and the beam is gone. It includes these lines:
+
+```text
+  image:       clean-room-worker (Phase)
+  teardown:    removed (confirmed: no longer in tsh beams ls)
+  copied in:   data.csv (sha256 f7596b7f7a5288fb)
+  released:    nothing
+  outcome:     blocked by privacy gate, nothing released
+```
+
+Run `tsh beams ls`. No worker beam is left from either run.
+
+## 6. Create the database roles
+
+Steps 6 to 8 are optional. They move the Org Health data from the sample CSV to a PostgreSQL database that runs in its own beam, as in the [PostgreSQL guide](https://www.beams.run/docs/guides/postgres/). The worker beam reads a view with no names through Teleport, and the rows never reach your computer.
+
+You need two roles:
+
+- `clean-room-db-host` lets the database beam sign its database certificate and create its own join token. It has the same rules as the PostgreSQL guide's `postgres-demo-host` role, under its own name, so this guide never replaces or deletes that role.
+- `clean-room-reader` is the only role the worker beam gets in database mode. It allows the sample database only as `readonly_analyst`, a PostgreSQL user that can read the view but not the `people` table. It also allows the cluster's LLM endpoints, so Claude can run in the beam:
+
+```yaml
+version: v8
+kind: role
+metadata:
+  name: clean-room-reader
+spec:
+  allow:
+    db_labels:
+      env: dummy-hr
+    db_users:
+      - readonly_analyst
+    db_names:
+      - hr_demo
+    app_labels:
+      teleport.internal/beams/app-type: llm
+```
+
+1. Create both roles. `tctl create -f` replaces a role that already has the same name:
+
+   **Local terminal**
+
+   ```sh
+   tctl create -f database/clean-room-db-host.yaml
+   tctl create -f database/clean-room-reader.yaml
+   ```
+
+2. You can delegate only roles that you hold. Add both roles to your user while keeping your existing roles. `unique` keeps a second run from listing a role twice:
+
+   **Local terminal**
+
+   ```sh
+   me=$(tsh status --format=json | jq -r .active.username)
+   roles=$(tctl get "users/$me" --format=json | jq -r '.[0].spec.roles + ["clean-room-db-host", "clean-room-reader"] | unique | join(",")')
+   tctl users update "$me" --set-roles="$roles"
+   ```
+
+3. Log in again, so that your session includes the new roles.
+
+**Warning:** `clean-room-db-host` can create and replace join tokens of any type. Give it only to the database beam, never to a worker beam.
+
+## 7. Start the database beam
+
+`database/phase.yaml` is the PostgreSQL guide's phase with the sample HR data in place of its demo table. A phase stage either copies files or runs commands, so the seed file gets its own stage. It builds two phases: `clean-room-postgres-seed` holds `database/people_seed.sql`, and `clean-room-postgres` loads it into a database named `hr_demo`:
+
+- The `people` table holds the raw data, including names, emails and SSNs.
+- The `v_people_coded` view leaves those columns out and shows people and managers as short codes.
+- `readonly_analyst` can read the view but not the `people` table.
+
+Build the phases, which takes about 2 minutes, then start a beam from `clean-room-postgres`, delegating only `clean-room-db-host`:
+
+**Local terminal**
+
+```sh
+tsh phase apply -f database/phase.yaml
+tsh beams add --phase=clean-room-postgres --roles=clean-room-db-host --no-share-connected-accounts --no-console
+```
+
+Within a minute, `tsh db ls` lists `hr-demo-db` with the label `env=dummy-hr`.
+
+Check what a worker beam can read. Start a beam with the role the app gives worker beams in step 8, and open its shell:
+
+**Local terminal**
+
+```sh
+tsh beams add --roles=clean-room-reader --no-share-connected-accounts
+```
+
+**Inside the beam**
+
+```sh
+db="host=hr-demo-db.db.$TELEPORT_CLUSTER port=5432 user=readonly_analyst dbname=hr_demo sslmode=disable"
+psql -w "$db" -c 'SELECT current_user, current_database(), count(*) FROM v_people_coded;'
+psql -w "$db" -c 'SELECT full_name FROM people LIMIT 1;'
+```
+
+The view works, and the table with names doesn't:
+
+```text
+   current_user   | current_database | count
+------------------+------------------+-------
+ readonly_analyst | hr_demo          |   359
+(1 row)
+
+ERROR:  permission denied for table people
+```
+
+Type `exit`, then remove this beam with `tsh beams rm <beam>`, using the name in the **ID** column of `tsh beams ls`.
+
+## 8. Run against the database
+
+Stop the app with Ctrl+C, and start it again in database mode:
+
+**Local terminal**
+
+```sh
+CLEAN_ROOM_DATA_SOURCE=database \
+CLEAN_ROOM_BEAM_ROLES=clean-room-reader \
+CLEAN_ROOM_REFERENCE_DATE=2026-10-01 \
+python3 app.py
+```
+
+```text
+Clean Room running on http://127.0.0.1:8080
+Database mode: Org Health reads v_people_coded from hr-demo-db through Teleport.
+Worker beams start from the clean-room-worker image (Phase) with roles clean-room-reader. Rebuild after editing worker/: tsh phase apply -f phase.yaml
+```
+
+`CLEAN_ROOM_REFERENCE_DATE` keeps the sample's date, so the dashboard matches step 4. Without it, database mode uses the latest quarter start.
+
+Click **Run Org Health Dashboard**. The page says `Pulling the no-names view from hr-demo-db through Teleport, inside the beam...`, and the dashboard matches step 4. The receipt now names the database instead of the CSV file:
+
+```text
+RUN RECEIPT
+  beam:        early-trace
+  image:       clean-room-worker (Phase, toolkit matches repo)
+  started:     2026-12-05 01:50:00 UTC
+  teardown:    removed (confirmed: no longer in tsh beams ls)
+  destroyed:   2026-12-05 01:51:43 UTC
+  copied in:   hr-demo-db/v_people_coded via Teleport, 359 rows (sha256 e08998314bd575f4)
+  released:    dashboard.html, insights.json, metrics.json
+  outcome:     released
+  query audit: see the Teleport audit log for this beam's session
+```
+
+The naive report still uses its sample CSV.
+
+To use your own HR data:
+
+1. [Enroll your database in Teleport](https://goteleport.com/docs/enroll-resources/database-access/enrollment/).
+2. Create a view with the columns in `worker/playbook.md`, section 3. Leave out names, emails, government IDs and bank details.
+3. Make the codes from a secret salt that the agent and the read-only user can't read. The sample codes come from a public salt, `md5('lark-' || emp_id)`, so anyone can rebuild them.
+4. Grant `SELECT` on the view, and only the view, to a read-only user.
+5. Change the labels, user and database name in `clean-room-reader`, and set the `CLEAN_ROOM_DB` settings below.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `CLEAN_ROOM_PHASE` | `clean-room-worker` | Phase that worker beams start from. |
+| `CLEAN_ROOM_BEAM_ROLES` | `beam-user` | Comma-separated roles each worker beam gets. Empty also means `beam-user`. |
+| `CLEAN_ROOM_DATA_SOURCE` | `csv` | `csv` copies the sample file in. `database` reads the view through Teleport. |
+| `CLEAN_ROOM_DB` | `hr-demo-db` | Database name in `tsh db ls`. |
+| `CLEAN_ROOM_DB_USER`, `CLEAN_ROOM_DB_NAME`, `CLEAN_ROOM_DB_VIEW` | `readonly_analyst`, `hr_demo`, `v_people_coded` | PostgreSQL user, database and view. |
+| `CLEAN_ROOM_REFERENCE_DATE` | `2026-10-01` for the sample CSV, the latest quarter start for a database | Date the "last 12 months" measures count back from. It must be the first day of a quarter. |
+| `CLEAN_ROOM_PORT` | `8080` | Port the app listens on. |
+| `CLEAN_ROOM_LOCAL` | off | `1` runs practice mode, without beams or Claude. |
+
+## Customize the measures
+
+| To change | Edit | Keep in sync with |
+| --- | --- | --- |
+| Measures, definitions, thresholds | `worker/playbook.md` | `worker/compute_metrics.py`, which computes the numbers and the red, yellow and green cutoffs |
+| Org names | `ORGS` in `worker/compute_metrics.py` | `ORGS` in `app.py`, and your data's `org` values |
+| Measures the app releases | `METRIC_IDS` in `app.py` | `THRESHOLDS` in `worker/compute_metrics.py`. The app drops anything it doesn't list. |
+| Rating scale (top performer) | `TOP` in `worker/compute_metrics.py` | The scale in `worker/playbook.md`, section 3 |
+| Minimum group size | `MIN_GROUP` in `worker/compute_metrics.py` | `MIN_GROUP` in `app.py` |
+| Privacy gate rules | The pattern lists in `app.py` | `worker/playbook.md`, section 5 |
+| Subtraction checks | `protect_company()` and `HEADCOUNT_N` in `worker/compute_metrics.py` | `subtraction_check()`, `ADDITIVE_N`, `HEADCOUNT_N` and `PLAIN_RATES` in `app.py`. A new measure goes in these lists, and its `groups=` argument lists every group its value reveals. |
+
+Try a change without beams in practice mode. It runs every step on your computer, with placeholder insights instead of Claude:
+
+**Local terminal**
+
+```sh
+CLEAN_ROOM_LOCAL=1 python3 app.py
+```
+
+The page header says `Practice mode: no beams, placeholder insights instead of Claude`.
+
+Then rebuild the worker image with `tsh phase apply -f phase.yaml`. Run the tests with `python3 test_privacy.py` in this folder, with Flask installed.
+
+## Troubleshooting
+
+- **`unknown long flag '--roles'` or `'--phase'`.** Your `tsh` is older than 18.11.10. Install the current client tools.
+- **`The clean-room-worker image is out of date`.** The image's files differ from `worker/`. Rebuild it with `tsh phase apply -f phase.yaml`.
+- **`couldn't read the worker toolkit` with `Permission denied`.** The image keeps each file's permissions. Run `chmod -R a+rX worker`, then rebuild the image.
+- **`tsh phase apply` says `You do not have permission to delegate the following roles`.** A phase keeps the roles you held when you first built it. If one of them has since been taken off your user, delete the phase with `tsh phase rm` (a database phase before its seed phase) and build it again.
+- **`Claude failed inside the beam (exit 1)`.** The beam's Claude Code may be too old for `--restricted`. Check with `claude --help` in a new beam.
+- **`Port 8080 is in use by another program`.** Start the app on another port, for example `CLEAN_ROOM_PORT=8090 python3 app.py`, and open that port.
+- **The receipt says `teardown: NOT removed`.** Run the `tsh beams rm` command it prints.
+- **`hr-demo-db` doesn't appear in `tsh db ls`.** Read the setup log in the database beam with `tsh beams exec <database-beam> -- beamctl logs database-setup`.
+- **`database pull failed inside the beam`.** psql failed in the worker beam. The app hides psql's message, because it can quote values from your view. To see it, run the psql check from step 7 in a beam with the same roles.
+- **`couldn't reach hr-demo-db from the beam within 90 s`.** The worker beam has no role that allows the database. Check that `CLEAN_ROOM_BEAM_ROLES` includes `clean-room-reader`, and that `tsh db ls` lists `hr-demo-db`.
+
+## Limitations
+
+- **An agent can get past the gate on purpose.** Look-alike letters or shortened codes can slip through. The gate also doesn't detect names, so keep them out of the data with the view.
+- **Beams can reach the public internet.** The gate controls what the app releases, but it can't stop an agent in the beam from sending data out. See [Egress](https://www.beams.run/docs/runtime/egress/).
+- **Two dashboards can single people out.** If only a few people joined, left or were promoted in an org during a quarter, the difference between two quarters' dashboards may describe them. In database mode, running a quarter again after back-dated changes can do the same. Release one dashboard per quarter, and limit who can run the app.
+- **The sample database resets.** Its beam ends after at most 11 hours, and a new one starts again from the sample data.
+
+## Clean up
+
+1. Delete the worker image, and the released files on your computer:
+
+   **Local terminal**
+
+   ```sh
+   tsh phase rm clean-room-worker
+   rm -rf reports
+   ```
+
+2. If you did steps 6 to 8, delete the database beam and its two phases, `clean-room-postgres` first:
+
+   **Local terminal**
+
+   ```sh
+   tsh beams ls
+   tsh beams rm <database-beam>
+   tsh phase rm clean-room-postgres
+   tsh phase rm clean-room-postgres-seed
+   ```
+
+   `hr-demo-db` can stay in `tsh db ls` for about 20 minutes after its beam is gone.
+
+3. Remove the roles from your user, then delete them:
+
+   **Local terminal**
+
+   ```sh
+   me=$(tsh status --format=json | jq -r .active.username)
+   roles=$(tctl get "users/$me" --format=json | jq -r '[.[0].spec.roles[] | select(. != "clean-room-db-host" and . != "clean-room-reader")] | join(",")')
+   tctl users update "$me" --set-roles="$roles"
+   tctl rm roles/clean-room-db-host
+   tctl rm roles/clean-room-reader
+   ```
+
+The database beam's join token expires 12 hours after the beam starts. To delete it sooner:
+
+**Local terminal**
+
+```sh
+tctl get tokens --format=json | jq -r '.[].metadata.name | select(startswith("clean-room-postgres-"))'
+tctl rm token/TOKEN_NAME
+```
+
+## What's next?
+
+- See how the database beam signs its certificate and joins your cluster: [PostgreSQL](https://www.beams.run/docs/guides/postgres/).
+- Connect a beam to a database you already run: [Databases](https://www.beams.run/docs/connectivity/databases/).
+- Choose which roles a beam gets: [Delegation](https://www.beams.run/docs/identity/delegation/).
+- Build your own images: [Phases](https://www.beams.run/docs/phases/getting-started/).

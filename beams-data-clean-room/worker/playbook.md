@@ -10,7 +10,7 @@ All thresholds are starting points, not published benchmarks. Adjust them to fit
 
 ## 1. Scope
 
-- **Orgs:** the sample data is a fictional company of about 300 employees across 5 orgs: Engineering, Product, Sales, Marketing, G&A. To use your own org names, update `ORGS` in `compute_metrics.py`.
+- **Orgs:** the sample data is a fictional company of about 300 employees across 5 orgs: Engineering, Product, Sales, Marketing, G&A. To use your own org names, update `ORGS` in `compute_metrics.py` and `app.py`.
 - **Window:** trailing 12 months unless noted.
 - **Unit of reporting:** one read-out per org, for that org's leader. The company-wide figure appears next to each org's number as the comparison point.
 - **Ratings:** a 4-point scale, where 4 is a top performer. If yours differs, update `TOP` in `compute_metrics.py`.
@@ -125,7 +125,7 @@ The privacy gate runs after the agent finishes and blocks any read-out that cont
 2. A company figure that, minus the visible org figures, would reveal a suppressed org's number. `compute_metrics.py` treats all the hidden orgs for a measure, plus anyone whose org isn't one of the 5, as one group and hides the company figure if that group is under the minimum too. Because org headcounts are always shown, people outside the 5 orgs are also checked on their own. P1 compares each org with the company, so a hidden org's P1 could be worked out from the others: if the company P1 is hidden, or any org with people in it has P1 hidden, P1 is hidden for every org. An org with nobody active doesn't count. The gate repeats the company-minus-orgs subtraction, the check on people outside the 5 orgs, and the all-or-none rule for P1.
 3. A currency amount. Comp appears only as band positions and percentages.
 4. An `emp_code` or `manager_code`.
-5. A phrase that points to a very small group, such as "the only," "a single," "a lone," "3 people," "two engineers," "one employee," "a team of three" or "1 of 3 managers." Counts like "1 in 4" or "2 of 4" are blocked too, because with a small group they say exactly how many people; use percentages. So are a small number followed by a verb for leaving or joining ("Two quit," "Both left," "Two have since left"), "Two of them left," slash counts like "2/9," "1 in every 5" and group words like "a duo." The gate first normalizes the text (NFKC, invisible characters removed). Three things are allowed: a level name with one number ("level 3," "IC3"; level ranges and "band N" are not on the allowed list), "managers with 1 or 2 direct reports" (the range must follow "with," "having," "have" or "has," and is never allowed when a word for leaving or joining follows it, as in "Sales has 1 or 2 reports leaving"), and "1-2 person teams."
+5. A phrase that points to a very small group, such as "the only," "a single," "a lone," "3 people," "two engineers," "one employee," "a team of three" or "1 of 3 managers." Counts like "1 in 4" or "2 of 4" are blocked too, because with a small group they say exactly how many people; use percentages. So are a small number followed by a verb for leaving or joining ("Two quit," "Both left," "Two have since left," "3 in Sales left this year"), "Two of them left," slash counts like "2/9," "1 in every 5" and group words like "a duo." The gate first normalizes the text (NFKC, invisible characters removed). Three things are allowed: a level name with one number ("level 3," "IC3"; level ranges and "band N" are not on the allowed list), "managers with 1 or 2 direct reports" (the range must follow "with," "having," "have" or "has," and is never allowed when a word for leaving or joining follows it, as in "Sales has 1 or 2 reports leaving"), and "1-2 person teams."
 6. An email address, SSN-like or bank-account-like pattern.
 7. An insight about a measure that is suppressed for that org, or a measure ID, org or field the app doesn't know. Only the `metric`, `what`, `why` and `next_step` fields of each insight are kept, and every one of them is checked. Insights stay at the org level: the agent must not name or describe teams, job families, levels or locations.
 
@@ -139,19 +139,3 @@ These aren't checked automatically, so the agent must follow them:
 - Never let a small group be worked out by subtraction in the text. The org and company figures are protected automatically, but the agent must not add its own breakdowns (for example a team's total and every subteam except one, which exposes the last subteam).
 
 To change the minimum group size, update `MIN_GROUP` in both `compute_metrics.py` and `app.py`.
-
----
-
-## 6. What the sample data should show
-
-The fictional sample data has problems planted in it, so you can check a run is working. One org stays healthy as the comparison.
-
-At the reference date 2026-10-01:
-
-| Org | Should be red | Also visible | Suppressed |
-|---|---|---|---|
-| Engineering | R2 regretted attrition, C2 top performers paid low | | R1, R4, C4 |
-| Product | M1 span, M2 very small teams, M3 manager churn | | R1, R2, R4, P2, P3, C3 |
-| Sales | R3 first-year attrition, C3 pay compression | | R1, R2, R4, M3, C2 |
-| Marketing | P1 rating skew, P2 promotion rate | | R1, R2, R4, M3, P3, C3 |
-| G&A | None (healthy comparison) | | R1, R2, R4, M3, P3, C3 |

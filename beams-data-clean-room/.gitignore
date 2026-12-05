@@ -1,9 +1,2 @@
-# Python setup and caches
 .venv/
-__pycache__/
-
-# Output from test runs
 reports/
-
-# Mac system files
-.DS_Store

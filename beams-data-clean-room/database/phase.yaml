@@ -1,0 +1,135 @@
+# Database for Clean Room's database mode, built the same way as the
+# beams.run PostgreSQL guide: Postgres runs in a beam started from this phase,
+# and the beam joins Teleport as the hr-demo-db database by itself.
+#
+# SAMPLE DATA ONLY. The image holds people_seed.sql, fictional people with
+# names, emails and SSNs. Never put real data in a phase.
+#
+# Build both stages (the seed copy, then Postgres) from the repo folder:
+#   tsh phase apply -f database/phase.yaml
+version: v1
+metadata:
+  name: clean-room-postgres-seed
+files:
+  - comment: Fictional people table, the no-names view and its read-only grant
+    from: ./people_seed.sql
+    to: /opt/clean-room-postgres/people_seed.sql
+---
+version: v1
+metadata:
+  name: clean-room-postgres
+  from: clean-room-postgres-seed
+commands:
+  - comment: Install the PostgreSQL server
+    shell: apt-get update && apt-get install -y --no-install-recommends postgresql
+  - comment: Install the Teleport agent version your cluster recommends
+    shell: |
+      set -eu
+      find=$(curl -fsS "https://$TELEPORT_PROXY/v1/webapi/find")
+      version=$(printf '%s' "$find" | jq -er .auto_update.agent_version)
+      version=${version#v}
+      flavor=teleport
+      [ "$(printf '%s' "$find" | jq -r .edition)" = ent ] && flavor=teleport-ent
+      tarball="$flavor-v$version-linux-$(dpkg --print-architecture)-bin.tar.gz"
+      cd "$(mktemp -d)"
+      curl -fsSLO "https://cdn.teleport.dev/$tarball"
+      curl -fsSL "https://cdn.teleport.dev/$tarball.sha256" | sha256sum --check -
+      tar -xzf "$tarball" "$flavor/teleport"
+      # Install only the agent; keep the beam's own tsh, tctl and tbot.
+      install -D -m 755 "$flavor/teleport" /opt/teleport/bin/teleport
+      /opt/teleport/bin/teleport version
+  - comment: Create hr_demo and readonly_analyst, then load the sample data
+    shell: |
+      set -eu
+      ln -sfn "$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)" /opt/postgres
+      rm -rf /var/lib/clean-room-postgres
+      install -d -o beams -g beams /var/lib/clean-room-postgres
+      cd /var/lib/clean-room-postgres
+      runuser -u beams -- /opt/postgres/initdb -D data -U postgres --auth-local=trust
+      runuser -u beams -- /opt/postgres/pg_ctl -D data -o "-c listen_addresses='' -k /tmp" -w start
+      psql() { runuser -u beams -- /opt/postgres/psql -h /tmp -U postgres -v ON_ERROR_STOP=1 "$@"; }
+      psql -c 'CREATE DATABASE hr_demo'
+      psql -c 'CREATE ROLE readonly_analyst LOGIN'
+      psql -c 'GRANT CONNECT ON DATABASE hr_demo TO readonly_analyst'
+      psql -d hr_demo < /opt/clean-room-postgres/people_seed.sql
+      runuser -u beams -- /opt/postgres/pg_ctl -D data -w stop
+      # Local sockets trust the beam user; TCP clients need a certificate.
+      printf '%s\n' 'local all all trust' 'hostssl all all 127.0.0.1/32 cert' 'hostssl all all ::1/128 cert' > data/pg_hba.conf
+services:
+  - name: database-setup
+    context: runtime
+    shell: |
+      set -eu
+      . /etc/environment
+      # Wait for the beam's tbot to deliver this beam's identity.
+      timeout 120 sh -c 'until [ -s ~/.tsh/current-profile ]; do sleep 1; done'
+      state=$HOME/.clean-room-postgres
+      install -d -m 700 "$state"
+      cd "$state"
+      token="clean-room-postgres-$BEAM_ID"
+      # Sign the certificate and create the single-use join token on first
+      # start only. A restart reuses the identity the agent already holds.
+      if [ ! -f teleport.yaml ]; then
+        tctl auth sign --format=db --host=localhost --ttl=12h --out=server
+        (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > secret)
+        cat > token.yaml <<EOF
+      kind: token
+      version: v2
+      metadata:
+        name: $token
+        expires: "$(date -u -d '+12 hours' +%Y-%m-%dT%H:%M:%SZ)"
+      spec:
+        roles: [Db]
+        join_method: bound_keypair
+        bound_keypair:
+          onboarding:
+            registration_secret: "$(cat secret)"
+            must_register_before: "$(date -u -d '+10 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+          recovery:
+            limit: 1
+            mode: standard
+      EOF
+        tctl create -f token.yaml
+        rm token.yaml
+      fi
+      cat > teleport.yaml.tmp <<EOF
+      version: v3
+      teleport:
+        nodename: hr-demo-db
+        data_dir: $state/teleport
+        proxy_server: $TELEPORT_PROXY
+        join_params:
+          method: bound_keypair
+          token_name: $token
+          bound_keypair:
+            registration_secret_path: $state/secret
+      auth_service: { enabled: false }
+      proxy_service: { enabled: false }
+      ssh_service: { enabled: false }
+      db_service:
+        enabled: true
+        databases:
+          - name: hr-demo-db
+            protocol: postgres
+            uri: localhost:5432
+            static_labels:
+              env: dummy-hr
+      EOF
+      mv teleport.yaml.tmp teleport.yaml
+  - name: postgres
+    context: runtime
+    shell: |
+      set -eu
+      timeout 180 sh -c 'until [ -f ~/.clean-room-postgres/teleport.yaml ]; do sleep 1; done'
+      exec /opt/postgres/postgres -D /var/lib/clean-room-postgres/data \
+        -c listen_addresses=localhost -c unix_socket_directories=/tmp \
+        -c ssl=on \
+        -c ssl_cert_file="$HOME/.clean-room-postgres/server.crt" \
+        -c ssl_key_file="$HOME/.clean-room-postgres/server.key" \
+        -c ssl_ca_file="$HOME/.clean-room-postgres/server.cas"
+  - name: teleport-db
+    context: runtime
+    shell: |
+      set -eu
+      timeout 180 sh -c 'until [ -f ~/.clean-room-postgres/teleport.yaml ]; do sleep 1; done'
+      exec /opt/teleport/bin/teleport start --config="$HOME/.clean-room-postgres/teleport.yaml"
