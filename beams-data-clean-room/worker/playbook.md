@@ -139,19 +139,3 @@ These aren't checked automatically, so the agent must follow them:
 - Never let a small group be worked out by subtraction in the text. The org and company figures are protected automatically, but the agent must not add its own breakdowns (for example a team's total and every subteam except one, which exposes the last subteam).
 
 To change the minimum group size, update `MIN_GROUP` in both `compute_metrics.py` and `app.py`.
-
----
-
-## 6. What the sample data should show
-
-The fictional sample data has problems planted in it, so you can check a run is working. One org stays healthy as the comparison.
-
-At the reference date 2026-10-01:
-
-| Org | Should be red | Also visible | Suppressed |
-|---|---|---|---|
-| Engineering | R2 regretted attrition, C2 top performers paid low | | R1, R4, C4 |
-| Product | M1 span, M2 very small teams, M3 manager churn | | R1, R2, R4, P2, P3, C3 |
-| Sales | R3 first-year attrition, C3 pay compression | | R1, R2, R4, M3, C2 |
-| Marketing | P1 rating skew, P2 promotion rate | | R1, R2, R4, M3, P3, C3 |
-| G&A | None (healthy comparison) | | R1, R2, R4, M3, P3, C3 |
