@@ -65,7 +65,7 @@ else if(a[2] === 'beams' && a[3] === 'exec') {
 } else if(a[2] === 'beams' && a[3] === 'scp') {
   const journal = a[4].includes('state.json');
   if(data.archiveFailure === 'both' || data.archiveFailure === (journal ? 'journal' : 'log')) process.exit(91);
-  fs.writeFileSync(a[5], journal ? JSON.stringify({version:1}) : JSON.stringify({msg:'command executed',argv:['kubectl','scale','deploy/web','--replicas=2'],phase:'COMPLETE',code:0})+'\\n');
+  fs.writeFileSync(a[5], journal ? JSON.stringify({version:1}) : data.log ?? JSON.stringify({msg:'command executed',argv:['kubectl','scale','deploy/web','--replicas=2'],phase:'COMPLETE',code:0})+'\\n');
 } else if(a[2] !== 'beams' || a[3] !== 'rm') process.exit(92);
 `, { mode: 0o755 });
   const calls = () => existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse) : [];
@@ -163,6 +163,13 @@ for (const failure of ["log", "journal", "both", undefined]) test(`teardown arch
     await teardown(id, () => {});
     assert.equal(loadState(id).phase, "TORN_DOWN", "retry can safely archive and remove the same executor");
   }
+});
+
+test("teardown's summary lists approval checks that refused to run", async (t) => {
+  fixture(t, { log: JSON.stringify({ ts: "2026-12-04T22:00:00Z", msg: "approval check failed", op: "execute", step: "restore", kind: "run", error: "access request is PENDING, not APPROVED" }) + "\n" });
+  await teardown(id, () => {});
+  const summary = readFileSync(join(stateDir(), `${id}.summary.md`), "utf8");
+  assert.match(summary, /## Refused before running: 1\n- 2026-12-04T22:00:00Z  access request is PENDING, not APPROVED/);
 });
 
 // The TUI submits from inside the investigator, so the laptop may have no record of the failed setup.

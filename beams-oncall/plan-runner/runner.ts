@@ -103,6 +103,7 @@ async function invoke(): Promise<RunnerReply> {
       try { await gate.require(); }
       catch (error) {
         if (index > 0) state.failOperation(op);
+        audit("approval check failed", { op, step: cmd.step.name, kind: cmd.kind, error: (error as Error).message, phase: state.phase });
         output.push(`Approval check failed before ${cmd.step.name}.${cmd.kind}: ${(error as Error).message}`);
         isError = true;
         break;

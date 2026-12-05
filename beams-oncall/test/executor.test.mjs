@@ -127,7 +127,7 @@ else process.exit(99);
   const invoke = async (op, invocation = randomUUID()) => {
     const result = await run([process.execPath, "--import", preload, "--import", "tsx", "plan-runner/runner.ts", op,
       "--cr-file", file, "--state-dir", join(dir, "state"), "--native", "--cr", requestId, "--proxy", "teleport.example.com:443",
-      "--kube-cluster", "selected", "--approval-role", "write",
+      "--kube-cluster", "selected", "--approval-role", "write", "--audit-log", join(dir, "plan-runner.log"),
       ...(op === "init" || op === "status" ? [] : ["--invocation", invocation]),
     ], { env: { ...localEnv(), PATH: `${dir}:${process.env.PATH}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false });
     return JSON.parse(result.stdout);
@@ -137,6 +137,7 @@ else process.exit(99);
   const failed = await invoke("exec", invocation);
   assert.equal(failed.isError, true);
   assert.match(failed.output, /Approval check failed before scale.verify/);
+  assert.match(readFileSync(join(dir, "plan-runner.log"), "utf8"), /"msg":"approval check failed","cr":"[^"]+","invocation":"[^"]+","op":"execute","step":"scale","kind":"verify","error":"[^"]*temporary transport failure/);
   assert.equal(failed.status.phase, "FAILED");
   assert.equal(failed.status.inflight, null);
   assert.deepEqual(failed.status.available, ["verify", "rollback"]);
