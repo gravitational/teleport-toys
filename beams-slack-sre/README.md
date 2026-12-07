@@ -87,14 +87,13 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
    tctl bots update teleport-beams-bot --add-roles=access-plugin-with-review
    ```
 
-2. In `beams-slack-plugin/config.toml`, turn on reviews in the existing `[review]` section, add the SRE settings, and send `oncall-writer` requests to the approvals channel:
+2. The updated `beams-slack-plugin/config.toml.example` holds the `[review]` and SRE settings, commented out. Copy them into your `config.toml`, uncomment them, and send `oncall-writer` requests to the approvals channel:
 
    ```toml
    [review]
    app_token = "/var/lib/teleport/plugins/slack/slack-app-token"
    # Approve and Deny buttons on access request messages.
    enabled = true
-   # Match the reviewer's Slack email to a Teleport username, as the bot does for everyone else.
    allow_email_username_match = true
 
    # CHECK: the section and key names for the SRE settings.
@@ -116,7 +115,7 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
    "oncall-writer" = ["sre-approvals"]
    ```
 
-   Use your cluster's name in Teleport for `kube_cluster`, and a model your cluster serves for `model`. Never put `oncall-writer` in either list of roles.
+   A review counts for the Teleport user whose username is the reviewer's Slack email (`allow_email_username_match = true`). Use your cluster's name in Teleport for `kube_cluster`, and a model your cluster serves for `model`. Never put `oncall-writer` in either list of roles.
 
 3. Rebuild the bot with the new code, and recreate both containers, so the bot reads the new settings and `tbot` gets the new role:
 
@@ -132,7 +131,7 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
 
 ## 4. Send alerts to Slack
 
-Alertmanager posts to Slack with a bot token of its own.
+Alertmanager posts to Slack with a Slack app of its own. The bot's token can read channel history and email addresses, so it stays out of the cluster.
 
 1. At <https://api.slack.com/apps>, click **Create New App**, choose **From scratch**, name it `Alertmanager`, and pick your workspace. Under **OAuth & Permissions**, add the bot token scope `chat:write`. Click **Install to Workspace**, and copy the **Bot User OAuth Token** (`xoxb-...`).
 2. Invite the app to the alerts channel:
@@ -166,7 +165,9 @@ Alertmanager posts to Slack with a bot token of its own.
 
 Alerts then appear in `#sre-alerts`. If no alert is firing, create the on-call guide's [demo alert](../beams-oncall/README.md#try-it-with-a-demo-alert).
 
-CHECK: what an alert message looks like in Slack, and that the bot reads the fingerprint from it (Alertmanager puts the `text` template in a message attachment).
+The bot looks for the word `fingerprint` and the 16 hex characters after it, in any case, anywhere in the thread's first message. The template's `Fingerprint:` line gives it that.
+
+CHECK: what an alert message looks like in Slack.
 
 ## 5. Investigate the alert
 
@@ -214,9 +215,13 @@ CHECK: whether the message links to the request's page or prints `tsh request re
 
 CHECK: what `executor.owner` names in the reason when the bot submits: the engineer, or the thread's beam.
 
-The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles, so the click counts only for someone who holds `oncall-reviewer` and not `oncall-reader`. The bot replies under the request with the review, and the message shows the new status. Teleport's audit log records the review under the reviewer's name, submitted by the bot.
+The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles. The bot replies under the request with the review, and the message shows the new status. Teleport's audit log records the review under the reviewer's name, submitted by the bot.
 
 The approval gives `oncall-writer` to the executor for at most 30 minutes.
+
+### Who can approve
+
+Approvers are people who hold `oncall-reviewer` and neither `oncall-reader` nor `oncall-writer`, such as team leads or a second rotation. Teleport blocks people from reviewing their own requests, but the executor beam files this one, so that block doesn't stop the engineer who submitted it. `oncall-reviewer` refuses anyone who could have submitted. To change who can approve, see [Who can approve a change](../beams-oncall/README.md#who-can-approve-a-change) in the on-call guide.
 
 **Warning:** A review from Slack is tied to the reviewer's Slack account. It skips Teleport sign-in and MFA, so anyone who takes over a reviewer's Slack account can approve requests. A reviewer can still review with their own Teleport login: `tsh request review --approve REQUEST_ID`, or the request's page.
 
@@ -240,9 +245,11 @@ If the request is denied, skip to `done`.
 @Teleport Beams Bot done
 ```
 
-The bot removes the executor, the investigator and the thread's beam, and posts the executor's step summary in the thread. Removing the beams doesn't undo changes in the cluster.
+The bot removes the executor, the investigator and the thread's beam. It posts what `oncall teardown` prints, the executor's step summary, cut off at 2,800 bytes. That summary is the incident record. The executor's full log and journal go away with its beam. Removing the beams doesn't undo changes in the cluster.
 
-CHECK: what the summary shows.
+CHECK: the exact output of `done`.
+
+CHECK: what Teleport's audit log keeps for these sessions.
 
 ## Clean up
 
@@ -258,7 +265,7 @@ CHECK: what the summary shows.
    ```
 
 3. Delete the `Alertmanager` app at <https://api.slack.com/apps>.
-4. In `beams-slack-plugin/config.toml`, delete the SRE settings, the `oncall-writer` line in `[role_to_recipients]`, and `enabled` and `allow_email_username_match` in `[review]`. Set the bot's roles back, then restart the bot from the `beams-slack-plugin` folder:
+4. In `beams-slack-plugin/config.toml`, comment out the `[review]` and SRE settings again, and delete the `oncall-writer` line in `[role_to_recipients]`. Set the bot's roles back, then restart the bot from the `beams-slack-plugin` folder:
 
    **Teleport administrator terminal**
 
@@ -301,7 +308,8 @@ To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follo
 - **The draft can't be edited in Slack.** If a step is wrong, don't submit it. Type `done`, improve the runbook, and investigate again. CHECK: that `done` works before `submit`.
 - **One request per thread at a time.** An investigation can take 20 minutes. If you send more in that thread meanwhile, the bot keeps only the newest message and runs it next, as the [Slack guide](../beams-slack-plugin/README.md#limitations) describes.
 - **A cluster or role with `disconnect_expired_cert: true` cuts off long commands,** such as an investigation that runs past the bot's per-command certificate, `identity_ttl` (15 minutes by default).
-- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. CHECK: what happens to the executor's log and journal when the thread's beam expires or `done` removes it.
+- **The summary in the thread is the only incident record.** The executor's full log and journal go away with its beam, and a summary longer than 2,800 bytes is cut off.
+- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. CHECK: what `done` posts after the thread's beam has expired.
 - **The on-call app's limitations apply.** Approval gives `oncall-writer` to whoever asked, and a beam's owners can open a shell in it. See [Limitations in the on-call guide](../beams-oncall/README.md#limitations).
 
 CHECK: whether only the engineer who typed `investigate` can type `submit`, `run` and `done` in that thread.
