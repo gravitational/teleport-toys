@@ -135,6 +135,20 @@ test("a reviewer sharing the submitter's laptop cache still lists requests witho
   assert.equal((await listCRs()).find(request => request.id === id)?.visibility, "reviewable");
 });
 
+test("an executor started from a beam binds to every owner Beams listed, and none of them may review it", async (t) => {
+  const owners = ["bot-beam-investigator", "bot-beam-thread", "operator@example.com"];
+  const chained = { ...plan, executor: { ...plan.executor, owner: "bot-beam-thread", caller: "bot-beam-investigator", parent: "investigator", owners } };
+  const f = fixture(t, { user: "bot-beam-thread", requests: [resource(id, chained)], beams: [{ id: "executor", uuid, owner: "bot-beam-investigator" }],
+    deployed: { request: id, plan: serializeCR(chained), owners: owners.join("\n") + "\n", nativeOwnership: true } });
+  assert.equal((await listCRs())[0].visibility, "owned");
+  await callOperation(id, "execute", () => {});
+  f.data.deployed.owners = "bot-beam-thread\nbot-beam-investigator\n"; f.save();
+  await assert.rejects(callOperation(id, "execute", () => {}), /owners \[bot-beam-investigator, bot-beam-thread\] do not match the reviewed binding \[bot-beam-investigator, bot-beam-thread, operator@example.com\]/);
+  f.data.user = "operator@example.com"; f.data.deployed.owners = owners.join("\n") + "\n"; f.save();
+  await assert.rejects(reviewCR(id, "approve", "Reviewed every step"), /separate submitter/, "an owner up the chain can open a shell in the executor");
+  assert.notEqual((await listCRs()).find((request) => request.id === id)?.visibility, "reviewable");
+});
+
 test("nested executors bind to the human SSH owner even after the parent investigator is removed", async (t) => {
   const nested = { ...plan, executor: { ...plan.executor, caller: "native-investigator", parent: "investigator" } };
   const f = fixture(t, { requests: [resource(id, nested)], beams: [{ id: "executor", uuid, owner: "native-investigator" }],

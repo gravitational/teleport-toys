@@ -2,12 +2,12 @@ import { readFileSync, writeFileSync, existsSync, chmodSync, renameSync, rmSync,
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { parseCR, serializeCR, validateChangeSemantics, validateCommands, type CR, type Operation } from "../shared/cr";
+import { parseCR, serializeCR, validateChangeSemantics, validateCommands, type CR, type ExecutorRef, type Operation } from "../shared/cr";
 import { runnerArgs, parseRunnerReply } from "../shared/executor";
 import { getRequest, listRequests, normalizeRequests, runJson, runOk, type AccessRequest, type TshStatus } from "../shared/teleport";
 import { requestEnv } from "../shared/native";
 import { terminalText } from "../shared/text";
-import { verifyNativeOwners } from "../plan-runner/native-access";
+import { ownerList, verifyNativeOwners } from "../plan-runner/native-access";
 import {
   getProxy,
   REPO,
@@ -93,6 +93,9 @@ export async function submit(file: string, emit: Emit = stdout, parentBeam?: str
     const username = (await requireRequestRoleNotStanding(beam.id, approvalRole)).active?.username;
     if (!username) throw new Error("executor has no native Teleport identity");
     executor.username = username;
+    // The reviewer approves exactly who can open a shell in the executor, and every check holds the beam to that list.
+    const owners = ownerList(await beamExecOk(beam.id, ["cat", "/etc/teleport-beam/owners"], { echo: false }));
+    if (owners.some((name) => !name)) throw new Error("executor beam lists no SSH owners");
     const withExecutor: CR = {
       ...cr,
       executor: {
@@ -101,6 +104,7 @@ export async function submit(file: string, emit: Emit = stdout, parentBeam?: str
         uuid: beam.uuid,
         owner,
         ...(parentBeam ? { parent: parentBeam, caller: investigatorCaller } : {}),
+        owners,
       },
     };
     const crFile = join(stateDir(), `cr-${runId}.yaml`);
@@ -146,6 +150,11 @@ export async function requestStatus(id: string): Promise<AccessRequest | undefin
   return await getRequest(id, { proxy: getProxy(), env: requestEnv() }) ?? (await listCRs()).find((request) => request.id === id && request.visibility === "owned");
 }
 
+/** Everyone listed can open a shell in the executor and use its access, so none of them may review it. */
+function canDrive(executor: ExecutorRef, user: string): boolean {
+  return executor.owner === user || !!executor.owners?.includes(user);
+}
+
 export function approvalWarning(request: Pick<AccessRequest, "user" | "roles">): string {
   return `Approving grants ${request.user} ${request.roles.join(", ") || "the requested roles"} directly. This view cannot verify that ${request.user} is the executor beam named in the plan.`;
 }
@@ -159,7 +168,7 @@ export async function reviewCR(id: string, decision: "approve" | "deny", reason:
   if (!reviewer) throw new Error("No active human Teleport user");
   if (!request) throw new Error("request is not visible to the reviewer");
   const cr = parseCR(request.reason);
-  if (!cr.executor || cr.executor.username !== request.user || cr.executor.owner === reviewer) throw new Error("request is not bound to a separate submitter");
+  if (!cr.executor || cr.executor.username !== request.user || canDrive(cr.executor, reviewer)) throw new Error("request is not bound to a separate submitter");
   return terminalText(await runOk(["tsh", "--proxy", getProxy(), "request", "review", `--${decision}`, "--reason", reason, id], { env: requestEnv() }));
 }
 
@@ -382,7 +391,7 @@ export async function listCRs(): Promise<ListedRequest[]> {
     try {
       requireId(req.id);
       const cr = parseCR(req.reason);
-      if (cr.executor && cr.executor.owner !== owner && cr.executor.username === req.user) output.push({ ...req, visibility: "reviewable" });
+      if (cr.executor && !canDrive(cr.executor, owner) && cr.executor.username === req.user) output.push({ ...req, visibility: "reviewable" });
     } catch { /* unrelated request */ }
   }
   // A local snapshot is for display only. It never authorizes review or deletion.

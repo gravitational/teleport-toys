@@ -172,7 +172,7 @@ From a script, `npm run oncall -- investigate alert.json` runs the same investig
 
 ## 5. Review and approve
 
-Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user, and `executor.owner` in the reason names the person who submitted it. The reason starts with comment lines that repeat the summary and each step's `run` command, because Teleport's Slack plugin shows only the first 400 bytes of a reason. The executor runs only a request whose reason is exactly the text it deployed, comment lines included. In their terminal they run `tsh request show`, then one of the review commands:
+Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user, and `executor.owner` in the reason names the person who submitted it. `executor.owners` lists everyone Beams lets open a shell in the executor, and the executor refuses to run if that list changes. The reason starts with comment lines that repeat the summary and each step's `run` command, because Teleport's Slack plugin shows only the first 400 bytes of a reason. The executor runs only a request whose reason is exactly the text it deployed, comment lines included. In their terminal they run `tsh request show`, then one of the review commands:
 
 **Reviewer's terminal**
 

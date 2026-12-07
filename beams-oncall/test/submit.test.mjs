@@ -62,7 +62,7 @@ else if(a[3]==='add') console.log(JSON.stringify({id:'executor-beam',uuid:${JSON
 else if(a[3]==='exec') {
  const cmd=a.slice(a.indexOf('--')+1);
  if(cmd[0]==='tsh') console.log(JSON.stringify({active:{username:'native-executor',roles:['tenant-read']}}));
- else if(cmd[0]==='cat') console.log(${JSON.stringify(requestId)});
+ else if(cmd[0]==='cat') console.log(cmd[1]==='/etc/teleport-beam/owners' ? 'operator@example.com\\nnative-investigator' : ${JSON.stringify(requestId)});
  else if(!['true','tar','rm','bash'].includes(cmd[0])) process.exit(98);
 }
 else if(a[3]!=='scp') process.exit(99);
@@ -83,6 +83,7 @@ else if(a[3]!=='scp') process.exit(99);
   assert.equal(plan.executor.parent, "investigator-beam");
   assert.equal(plan.executor.caller, "native-investigator");
   assert.equal(plan.executor.owner, "operator@example.com");
+  assert.deepEqual(plan.executor.owners, ["native-investigator", "operator@example.com"], "the reviewed plan names every SSH owner, sorted");
 });
 
 test("submission rejects a write role inherited as standing access before deploying", async (t) => {

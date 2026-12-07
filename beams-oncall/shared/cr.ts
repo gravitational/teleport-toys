@@ -51,6 +51,8 @@ export const ExecutorRefSchema = z.object({
   /** Exact native investigator allowed to drive this executor alongside the owner. */
   caller: z.string().min(1).optional(),
   parent: z.string().min(1).optional(),
+  /** The executor's SSH owners as Beams listed them at creation, sorted. Beams lists everyone up the delegation chain. */
+  owners: z.array(z.string().min(1)).min(1).optional(),
 });
 
 /** The alert occurrence that prompted this change, attached by the investigator. */

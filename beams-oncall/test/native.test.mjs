@@ -234,6 +234,9 @@ test("native SSH owners must match the exact human and delegated investigator", 
   assert.throws(() => verifyNativeOwners(plan.executor, `${owners}unrelated@example.com\n`),
     { message: "native SSH owners [bot-beam-investigator, human@example.com, unrelated@example.com] do not match the reviewed binding [bot-beam-investigator, human@example.com]" },
     "the refusal shows both lists");
+  const recorded = { ...plan.executor, owners: ["bot-beam-investigator", "bot-beam-thread", "human@example.com"] };
+  assert.doesNotThrow(() => verifyNativeOwners(recorded, "human@example.com\nbot-beam-thread\nbot-beam-investigator\n"));
+  assert.throws(() => verifyNativeOwners(recorded, owners), /do not match/, "a recorded list replaces the owner and investigator pair");
   const direct = { ...plan.executor, caller: undefined, parent: undefined };
   assert.doesNotThrow(() => verifyNativeOwners(direct, `${direct.owner}\n`));
   assert.throws(() => verifyNativeOwners(direct, owners), /owners \[.*\] do not match the reviewed binding/);
