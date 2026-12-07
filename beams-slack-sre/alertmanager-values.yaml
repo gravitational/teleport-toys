@@ -1,0 +1,29 @@
+# Helm values for kube-prometheus-stack. Alertmanager posts each alert to Slack
+# as its own message, with the alert's fingerprint. See README.md.
+alertmanager:
+  alertmanagerSpec:
+    # Mounts Secret alertmanager-slack at /etc/alertmanager/secrets/alertmanager-slack/.
+    secrets:
+      - alertmanager-slack
+  config:
+    route:
+      receiver: slack-sre
+      # One message per alert, so each Slack thread holds one fingerprint.
+      group_by: ['...']
+    receivers:
+      # This list replaces the chart's. Its default routes still send Watchdog to "null".
+      - name: "null"
+      - name: slack-sre
+        slack_configs:
+          - api_url: https://slack.com/api/chat.postMessage
+            # The ID of your alerts channel.
+            channel: C0123456789
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/secrets/alertmanager-slack/token
+            title: '{{ .CommonLabels.alertname }}'
+            text: |-
+              {{ range .Alerts }}{{ .Annotations.summary }}
+              Namespace: {{ .Labels.namespace }}
+              Fingerprint: {{ .Fingerprint }}
+              {{ end }}
