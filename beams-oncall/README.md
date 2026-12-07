@@ -205,7 +205,7 @@ npm run oncall -- teardown REQUEST_ID
 tsh beams rm INVESTIGATOR_UUID
 ```
 
-`npm run oncall -- investigate` prints the investigator's UUID. Removing beams doesn't undo changes in the cluster, so roll back first if you need to.
+`npm run oncall -- investigate` prints the investigator's UUID, and `teardown` prints the summary it saved. Removing beams doesn't undo changes in the cluster, so roll back first if you need to.
 
 ## Try it with a demo alert
 

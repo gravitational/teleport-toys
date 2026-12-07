@@ -153,7 +153,9 @@ for (const failure of ["log", "journal", "both", undefined]) test(`teardown arch
     assert.notEqual(loadState(id)?.phase, "TORN_DOWN");
     assert.equal(f.calls().some(call => call.args[3] === "rm"), false);
   } else {
-    await teardown(id, () => {});
+    const lines = [];
+    await teardown(id, (line) => lines.push(line));
+    assert.ok(lines.includes(readFileSync(join(stateDir(), `${id}.summary.md`), "utf8").trimEnd()), "the summary itself is printed, not only its path");
     assert.equal(loadState(id).phase, "TORN_DOWN");
     assert.deepEqual(f.calls().filter(call => call.args[3] === "rm").map(call => call.args[4]), [uuid]);
     for (const suffix of ["exec.log", "exec-state.json", "summary.md"]) {

@@ -269,9 +269,12 @@ export async function teardown(id: string, emit: Emit = stdout): Promise<void> {
       await archive("/home/beams/logs/plan-runner.log", logPath);
       emit(`executor log saved: ${logPath}`);
       const summaryPath = join(stateDir(), `${id}.summary.md`);
-      writeFileSync(summaryPath, executionSummary(id, st, readFileSync(logPath, "utf8")), { mode: 0o600 });
+      const summary = executionSummary(id, st, readFileSync(logPath, "utf8"));
+      writeFileSync(summaryPath, summary, { mode: 0o600 });
       chmodSync(summaryPath, 0o600);
       emit(`execution summary: ${summaryPath}`);
+      // A script posts this as the incident record, and the beam running the app may be removed next.
+      emit(summary.trimEnd());
     } catch (e) {
       failures.push(`executor log/summary not saved (${(e as Error).message})`);
     }
