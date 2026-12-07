@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -83,6 +84,9 @@ type sreState struct {
 	// Beam is the thread's beam, started from the SRE phase.
 	Beam        string `json:"beam"`
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// Outcome is investigate's result. Empty with a fingerprint means the bot
+	// has no result, and the investigation may still be running.
+	Outcome string `json:"outcome,omitempty"`
 	// Investigator is the UUID of the beam the investigation ran in.
 	Investigator string `json:"investigator,omitempty"`
 	// Draft is the draft change request's path in the thread's beam.
@@ -111,30 +115,38 @@ func writeSREState(path string, st sreState) error {
 }
 
 // sre runs one on-call command for the thread. beams are the user's beams.
-func (s beamsSession) sre(ctx context.Context, command, fingerprint, channel, threadTS string, beams []map[string]any, threadPath string, thread threadState) (string, error) {
+func (s beamsSession) sre(ctx context.Context, command, fingerprint, channel, threadTS string, beams []map[string]any, threadPath string) (string, error) {
 	statePath := threadPath + ".sre"
 	st, err := readSREState(statePath)
 	if err != nil {
 		return "", trace.Wrap(err)
 	}
-	if command != "investigate" && st.Beam == "" {
-		return "There's no investigation in this thread yet. Start one with `investigate`.", nil
+	if st.Beam == "" {
+		// State is per user, so someone else's investigation here is in their beam.
+		others, _ := filepath.Glob(filepath.Join(s.runner.Config.ProfilesDir, s.teamID, "*", "threads", filepath.Base(statePath)))
+		for _, other := range others {
+			if user := filepath.Base(filepath.Dir(filepath.Dir(other))); user != s.slackUserID {
+				return fmt.Sprintf("<@%s> already has an investigation in this thread. It runs in their beam, so only they can `submit`, `run` or `done` it.", user), nil
+			}
+		}
+		if command != "investigate" {
+			return "There's no investigation in this thread yet. Start one with `investigate`.", nil
+		}
 	}
 	switch command {
 	case "investigate":
-		return s.sreInvestigate(ctx, fingerprint, channel, threadTS, beams, threadPath, thread, st)
+		return s.sreInvestigate(ctx, fingerprint, channel, threadTS, beams, statePath, st)
 	case "submit":
 		return s.sreSubmit(ctx, statePath, st)
 	case "run":
 		return s.sreRun(ctx, st)
 	default:
-		return s.sreDone(ctx, beams, threadPath, thread, st)
+		return s.sreDone(ctx, beams, statePath, st)
 	}
 }
 
-func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, threadTS string, beams []map[string]any, threadPath string, thread threadState, st sreState) (string, error) {
-	statePath := threadPath + ".sre"
-	if st.Investigator != "" || st.RequestID != "" {
+func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, threadTS string, beams []map[string]any, statePath string, st sreState) (string, error) {
+	if st.Investigator != "" || st.RequestID != "" || st.Fingerprint != "" && st.Outcome == "" {
 		return "This thread already has an investigation. Say `done` to clean it up, then `investigate` again.", nil
 	}
 	if fingerprint == "" {
@@ -167,13 +179,9 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 		if err != nil {
 			return "", trace.Wrap(err, "creating a beam for this thread")
 		}
-		st = sreState{Beam: beam}
-		// Later messages in the thread, SRE or not, work in this beam.
-		if err := writeThreadState(threadPath, threadState{beam: beam, fresh: true, agent: thread.agent}); err != nil {
-			return "", trace.Wrap(err)
-		}
+		st.Beam = beam
 	}
-	st.Fingerprint = fingerprint
+	st = sreState{Beam: st.Beam, Fingerprint: fingerprint}
 	if err := writeSREState(statePath, st); err != nil {
 		return "", trace.Wrap(err)
 	}
@@ -193,7 +201,7 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 		}
 		return "", trace.BadParameter("oncall investigate printed no result")
 	}
-	st.Investigator = result.Investigator
+	st.Outcome, st.Investigator = result.Outcome, result.Investigator
 	if result.Outcome == "drafted" {
 		st.Draft = result.Draft
 	}
@@ -264,50 +272,52 @@ func (s beamsSession) sreRun(ctx context.Context, st sreState) (string, error) {
 // sreDone tears down the change request's executor, then deletes the
 // investigator and the thread's beam. Each finished step is saved, so after a
 // failure the next done picks up where this one stopped.
-func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, threadPath string, thread threadState, st sreState) (string, error) {
-	statePath := threadPath + ".sre"
-	listed := func(key, value string) bool {
-		return slices.ContainsFunc(beams, func(b map[string]any) bool { return b[key] == value })
+func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, statePath string, st sreState) (string, error) {
+	// threadBeamUUID stays empty when the thread's beam is gone.
+	threadBeamUUID := ""
+	for _, b := range beams {
+		if b["id"] == st.Beam {
+			threadBeamUUID, _ = b["uuid"].(string)
+		}
 	}
 	var notes, deleted []string
 	if st.RequestID != "" {
-		if listed("id", st.Beam) {
+		if threadBeamUUID == "" {
+			notes = append(notes, fmt.Sprintf("This thread's beam is gone, so I couldn't tear down change request `%s`. The beam that runs it expires on its own.", st.RequestID))
+		} else {
 			out, err := s.oncall(ctx, st.Beam, "teardown", st.RequestID)
 			if err != nil {
 				return "", trace.Wrap(err, "tearing down change request %s", st.RequestID)
 			}
-			// The output holds the step summary, posted as the incident record.
-			notes = append(notes, truncateSlackOutput(out))
-		} else {
-			notes = append(notes, fmt.Sprintf("This thread's beam is gone, so I couldn't tear down change request `%s`. Its beam expires on its own.", st.RequestID))
+			// The step summary, posted now so a later failure here can't lose it.
+			reportProgress(ctx, truncateSlackOutput(out))
 		}
 		st.RequestID = ""
 		if err := writeSREState(statePath, st); err != nil {
 			return "", trace.Wrap(err)
 		}
 	}
-	if st.Investigator != "" {
-		if listed("uuid", st.Investigator) {
-			if _, err := s.target(ctx, []string{"rm", st.Investigator}); err != nil {
+	// Beams the thread's beam started, which include investigators the bot lost
+	// track of, have owner bot-beam-<its UUID>.
+	for _, b := range beams {
+		if uuid, _ := b["uuid"].(string); uuid != "" && (uuid == st.Investigator || threadBeamUUID != "" && b["owner"] == "bot-beam-"+threadBeamUUID) {
+			if _, err := s.target(ctx, []string{"rm", uuid}); err != nil {
 				return "", trace.Wrap(err, "deleting the investigation's beam")
 			}
-			deleted = append(deleted, "the investigation's beam")
-		}
-		st.Investigator = ""
-		if err := writeSREState(statePath, st); err != nil {
-			return "", trace.Wrap(err)
+			deleted = append(deleted, fmt.Sprintf("the investigation's beam `%s`", b["id"]))
 		}
 	}
-	if listed("id", st.Beam) {
+	st.Investigator = ""
+	if err := writeSREState(statePath, st); err != nil {
+		return "", trace.Wrap(err)
+	}
+	if threadBeamUUID != "" {
 		if _, err := s.target(ctx, []string{"rm", st.Beam}); err != nil {
 			return "", trace.Wrap(err, "deleting beam %s", st.Beam)
 		}
 		deleted = append(deleted, fmt.Sprintf("this thread's beam `%s`", st.Beam))
 	}
 	if err := os.Remove(statePath); err != nil {
-		return "", trace.Wrap(err)
-	}
-	if err := writeThreadState(threadPath, threadState{agent: thread.agent}); err != nil {
 		return "", trace.Wrap(err)
 	}
 	if len(deleted) > 0 {
@@ -326,7 +336,12 @@ func (s beamsSession) oncall(ctx context.Context, beam string, args ...string) (
 	command = append(append(command, "oncall"), args...)
 	s.timeout = sreTimeout
 	// No stdin, so the CLI reports missing settings instead of prompting.
-	return s.userTSH(ctx, "beams", "exec", beam, shellQuoteJoin(command)+" < /dev/null")
+	out, err := s.userTSH(ctx, "beams", "exec", beam, shellQuoteJoin(command)+" < /dev/null")
+	if trace.IsLimitExceeded(err) {
+		// Killing tsh leaves the command running in the beam.
+		err = trace.LimitExceeded("oncall %s didn't finish within %s and may still be running in beam %s", args[0], sreTimeout, beam)
+	}
+	return out, err
 }
 
 func lastLine(out string) string {

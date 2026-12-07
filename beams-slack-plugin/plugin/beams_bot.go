@@ -210,7 +210,7 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	if r.Config.SRE.Phase != "" {
 		if command, fingerprint, ok := parseSRECommand(text); ok {
 			s.logRequest(ctx, "sre", text, "command", command)
-			reply, err := s.sre(ctx, command, fingerprint, channel, threadTS, beams, threadPath, thread)
+			reply, err := s.sre(ctx, command, fingerprint, channel, threadTS, beams, threadPath)
 			return AskResult{Reply: strings.Join(append(notes, reply), "\n\n")}, trace.Wrap(err)
 		}
 	}
@@ -721,6 +721,11 @@ func chooseBeam(beams []map[string]any, threadBeam, text string) (name string, c
 		}
 		if strings.Contains(text, id) {
 			name = id
+		}
+		// Beams that other beams started, such as an on-call executor, aren't
+		// the user's to work in unless they name one.
+		if owner, _ := beam["owner"].(string); strings.HasPrefix(owner, "bot-beam-") {
+			continue
 		}
 		if expires, _ := beam["expires"].(string); newest == "" || expires > newestExpiry {
 			newest, newestExpiry = id, expires

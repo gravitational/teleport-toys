@@ -114,9 +114,18 @@ func (a *BeamsApp) Init(baseApp *common.BaseApp) error {
 		Post:             a.bot.PostBeamsThreadReply,
 		ThreadParent:     a.bot.ThreadParentText,
 	}
-	if a.review != nil {
-		return trace.Wrap(a.review.Init(baseApp))
+	if a.review == nil {
+		return nil
 	}
+	if err := a.review.Init(baseApp); err != nil {
+		return trace.Wrap(err)
+	}
+	// What ReviewApp.run sets up, minus its own Socket Mode connection.
+	cache, err := utils.NewFnCache(utils.FnCacheConfig{TTL: cacheTTL, Context: context.Background(), Clock: a.review.clock, ReloadOnErr: true})
+	if err != nil {
+		return trace.Wrap(err)
+	}
+	a.review.userCache = cache
 	return nil
 }
 
@@ -151,14 +160,6 @@ func (a *BeamsApp) run(ctx context.Context) error {
 		logger.Get(ctx).WarnContext(ctx, "Failed to look up the bot's Slack user, so requests can't mention people", "error", err)
 	} else {
 		a.botUserID = id
-	}
-	if a.review != nil {
-		// What ReviewApp.run sets up, minus its own Socket Mode connection.
-		cache, err := utils.NewFnCache(utils.FnCacheConfig{TTL: cacheTTL, Context: ctx, Clock: a.review.clock, ReloadOnErr: true})
-		if err != nil {
-			return trace.Wrap(err)
-		}
-		a.review.userCache = cache
 	}
 
 	log := logger.Get(ctx)

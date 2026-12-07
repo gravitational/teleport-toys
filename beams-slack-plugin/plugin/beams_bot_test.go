@@ -84,6 +84,13 @@ func TestChooseBeam(t *testing.T) {
 
 	name, _ = chooseBeam(nil, "", "make a page")
 	require.Empty(t, name)
+
+	// A beam another beam started is used only when named.
+	beams = append(beams, map[string]any{"id": "executor", "owner": "bot-beam-1234", "expires": "2026-10-02T10:00:00Z"})
+	name, _ = chooseBeam(beams, "", "make a page")
+	require.Equal(t, "new", name)
+	name, _ = chooseBeam(beams, "", "look in executor")
+	require.Equal(t, "executor", name)
 }
 
 const testSessionID = "11111111-2222-3333-4444-555555555555"

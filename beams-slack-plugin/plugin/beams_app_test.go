@@ -29,9 +29,10 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/require"
 
+	delegationv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/delegation/v1"
 	"github.com/gravitational/teleport/api/types"
+	"github.com/gravitational/teleport/integrations/access/common"
 	"github.com/gravitational/teleport/integrations/access/common/teleport"
-	"github.com/gravitational/teleport/lib/utils"
 )
 
 type fakeBeamsBot struct {
@@ -247,9 +248,18 @@ func (c *fakeReviewClient) SubmitAccessReview(_ context.Context, review types.Ac
 	return nil, nil
 }
 
-type fakeReviewBot struct{ ReviewBot }
+func (c *fakeReviewClient) DelegationSessionServiceClient() delegationv1.DelegationSessionServiceClient {
+	return nil
+}
 
-func (fakeReviewBot) LookupEmailByUserID(context.Context, string) (string, error) {
+// fakeSlackBot is the plugin's Bot as both apps see it.
+type fakeSlackBot struct {
+	*fakeBeamsBot
+	ReviewBot
+}
+
+func (b fakeSlackBot) GenerateWebSocketURL(context.Context) (string, error) { return "", nil }
+func (b fakeSlackBot) LookupEmailByUserID(context.Context, string) (string, error) {
 	return "alice@example.com", nil
 }
 
@@ -268,11 +278,11 @@ func TestBeamsAppTakesReviewClicks(t *testing.T) {
 	require.NotNil(t, beamsApp.review)
 
 	client := &fakeReviewClient{}
-	review := beamsApp.review
-	review.apiClient, review.bot, review.clock = client, fakeReviewBot{}, clockwork.NewFakeClock()
-	cache, err := utils.NewFnCache(utils.FnCacheConfig{TTL: time.Minute, Context: t.Context()})
-	require.NoError(t, err)
-	review.userCache = cache
+	require.NoError(t, beamsApp.Init(&common.BaseApp{
+		Bot:       fakeSlackBot{fakeBeamsBot: &fakeBeamsBot{}},
+		APIClient: client,
+		Clock:     clockwork.NewFakeClock(),
+	}))
 
 	beamsApp.dispatch(t.Context(), BlockActionsEvent{
 		User:    User{ID: "UALICE"},
