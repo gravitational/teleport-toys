@@ -6,7 +6,7 @@ export function verifyNativeOwners(executor: ExecutorRef, owners: string): void 
   const actual = owners.trimEnd().split("\n").sort();
   const expected = [...new Set([executor.owner, ...(executor.caller ? [executor.caller] : [])])].sort();
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error("native SSH owners do not match the reviewed human/investigator binding");
+    throw new Error(`native SSH owners [${actual.join(", ")}] do not match the reviewed binding [${expected.join(", ")}]`);
   }
 }
 

@@ -229,11 +229,14 @@ test("native SSH owners must match the exact human and delegated investigator", 
   const owners = [plan.executor.owner, plan.executor.caller].join("\n") + "\n";
   assert.doesNotThrow(() => verifyNativeOwners(plan.executor, owners));
   for (const invalid of ["", `${plan.executor.owner}\n`, `${owners}unrelated@example.com\n`, `${owners}${plan.executor.caller}\n`]) {
-    assert.throws(() => verifyNativeOwners(plan.executor, invalid), /owners do not match/);
+    assert.throws(() => verifyNativeOwners(plan.executor, invalid), /owners \[.*\] do not match the reviewed binding/);
   }
+  assert.throws(() => verifyNativeOwners(plan.executor, `${owners}unrelated@example.com\n`),
+    { message: "native SSH owners [bot-beam-investigator, human@example.com, unrelated@example.com] do not match the reviewed binding [bot-beam-investigator, human@example.com]" },
+    "the refusal shows both lists");
   const direct = { ...plan.executor, caller: undefined, parent: undefined };
   assert.doesNotThrow(() => verifyNativeOwners(direct, `${direct.owner}\n`));
-  assert.throws(() => verifyNativeOwners(direct, owners), /owners do not match/);
+  assert.throws(() => verifyNativeOwners(direct, owners), /owners \[.*\] do not match the reviewed binding/);
 });
 
 test("execution timeout stops the proxy command and its child process", async (t) => {
