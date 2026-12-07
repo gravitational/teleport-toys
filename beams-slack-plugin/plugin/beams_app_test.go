@@ -48,6 +48,9 @@ func (b *fakeBeamsBot) LookupEmailByUserID(context.Context, string) (string, err
 }
 
 func (b *fakeBeamsBot) BotUserID(context.Context) (string, error) { return "UBOT", nil }
+func (b *fakeBeamsBot) ThreadParentText(context.Context, string, string) (string, error) {
+	return "", nil
+}
 func (b *fakeBeamsBot) FindSlackPeople(context.Context, string) ([]SlackPerson, error) {
 	return nil, nil
 }

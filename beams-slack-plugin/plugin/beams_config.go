@@ -63,6 +63,19 @@ type BeamsConfig struct {
 	// holding this role. Users lists explicit Slack ID overrides.
 	RequiredRole string            `toml:"required_role"`
 	Users        map[string]string `toml:"users"`
+	// SRE turns on the on-call thread commands (beams_sre.go).
+	SRE SREConfig `toml:"sre"`
+}
+
+// SREConfig configures the investigate, submit, run and done commands. They
+// are on when Phase is set.
+type SREConfig struct {
+	// Phase and Roles start each thread's beam. Roles is a comma-separated
+	// list; empty uses tsh's default.
+	Phase string `toml:"phase"`
+	Roles string `toml:"roles"`
+	// Env holds the on-call CLI's CR_* settings, passed to it in the beam.
+	Env map[string]string `toml:"env"`
 }
 
 // checkAndSetBeamsDefaults validates [beams] and fills in its defaults. It

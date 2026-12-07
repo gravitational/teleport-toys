@@ -44,6 +44,7 @@ type BeamsBot interface {
 	DownloadSlackFile(ctx context.Context, fileURL string, limit int64) ([]byte, error)
 	BotUserID(ctx context.Context) (string, error)
 	FindSlackPeople(ctx context.Context, query string) ([]SlackPerson, error)
+	ThreadParentText(ctx context.Context, channelID, threadTS string) (string, error)
 }
 
 type beamsRunner interface {
@@ -111,6 +112,7 @@ func (a *BeamsApp) Init(baseApp *common.BaseApp) error {
 		ClusterName:      a.bot.TeleportClusterName(),
 		FindPeople:       a.bot.FindSlackPeople,
 		Post:             a.bot.PostBeamsThreadReply,
+		ThreadParent:     a.bot.ThreadParentText,
 	}
 	if a.review != nil {
 		return trace.Wrap(a.review.Init(baseApp))

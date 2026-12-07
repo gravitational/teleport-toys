@@ -207,6 +207,13 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 	threadPath := filepath.Join(threadsDir, threadKey)
 	thread := readThreadState(threadPath)
+	if r.Config.SRE.Phase != "" {
+		if command, fingerprint, ok := parseSRECommand(text); ok {
+			s.logRequest(ctx, "sre", text, "command", command)
+			reply, err := s.sre(ctx, command, fingerprint, channel, threadTS, beams, threadPath, thread)
+			return AskResult{Reply: strings.Join(append(notes, reply), "\n\n")}, trace.Wrap(err)
+		}
+	}
 	if names, ok := removeTargets(text, beams, thread.beam); ok {
 		s.logRequest(ctx, "delete", text, "beams", names)
 		reply, err := s.removeBeams(ctx, beams, names, thread, threadPath, notes)

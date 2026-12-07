@@ -96,6 +96,9 @@ type BeamsCommandRunner struct {
 	// recording a chat answer in a beam. It defaults to a new goroutine;
 	// tests replace it so they can wait for that work.
 	Background func(f func())
+	// ThreadParent returns the text of a Slack thread's first message, where
+	// SRE commands look for the alert.
+	ThreadParent func(ctx context.Context, channel, threadTS string) (string, error)
 }
 
 // beamsSession is the per-command execution context for one Slack user.
@@ -611,7 +614,8 @@ func (s beamsSession) tshOnce(ctx context.Context, identityPath string, args ...
 		if tail := outputTail(outBuf.String()); tail != "" {
 			detail = tail + "\n" + stderr
 		}
-		return "", stderr, trace.Wrap(err, detail)
+		// stdout too: a failed on-call command still ends it with its JSON result.
+		return stripANSI(outBuf.String()), stderr, trace.Wrap(err, detail)
 	}
 	return stripANSI(outBuf.String()), "", nil
 }
