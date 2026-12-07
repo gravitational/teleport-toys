@@ -91,6 +91,17 @@ For SSO users, add the roles to your SSO role mapping instead. Everyone who got 
 
 **Warning:** Never add `oncall-writer` to anyone's standing roles or to the app's beam roles. The app refuses to submit a change request from a beam that already holds it.
 
+### Who can approve a change
+
+The executor beam files the access request as its own `bot-beam-…` user. Teleport refuses a review from the user who filed a request, but that user is the beam, so Teleport alone would let the person who submitted a change approve it. The `where` rule in `oncall-reviewer` stops that:
+
+- `!contains(reviewer.roles, "oncall-reader")` refuses every on-call person, the submitter included, and every beam the app starts, since beams carry `oncall-reader`.
+- `!contains(reviewer.roles, "oncall-writer")` refuses anyone who holds `oncall-writer` as a standing role, which nobody should.
+
+The approver must hold `oncall-reviewer` and neither of the other two roles, for example a team lead or an engineer on another rotation. Teleport checks a person's standing roles, so a role from an approved access request doesn't count. The rule limits only `oncall-reviewer`, so a reviewer whose other roles can also review `oncall-writer` requests isn't bound by it.
+
+To change who counts, edit `where`. It can test `reviewer.roles`, `reviewer.traits`, `request.roles`, `request.reason` and `request.system_annotations`, but not who filed the request or who started the beam. Swap `oncall-reader` for another role, or test a trait in `reviewer.traits`, as long as everyone who can submit still fails the test. Dropping the `oncall-reader` half lets on-call people approve their own changes. Dropping the `oncall-writer` half matters only if someone holds the write role without a request.
+
 ## 2. Build the tools phase
 
 A phase is an image your cluster builds from a file and rebuilds every 24 hours. See [Phases](https://www.beams.run/docs/phases/getting-started/). The investigator and executor beams start from the `oncall-tools` phase, which adds `kubectl` to the default image. If `oncall-tools` already exists in your cluster, skip this step.
