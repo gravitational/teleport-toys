@@ -1,0 +1,29 @@
+# Image for the thread's beam. Build oncall-tools first (beams-oncall/phase.yaml), then, from the repository's
+# top folder: tsh phase apply -f beams-slack-sre/phase.yaml --no-console
+# A phase either copies files or runs commands, so the copy is its own stage.
+version: v1
+metadata:
+  name: slack-sre-files
+  from: oncall-tools
+files:
+  - comment: The on-call app, runbooks included
+    from: ../beams-oncall
+    to: /opt/beams-oncall
+---
+version: v1
+metadata:
+  name: slack-sre
+  from: slack-sre-files
+commands:
+  - comment: Install the on-call app, prebuild its bundles and put oncall on the PATH
+    shell: |
+      set -eu
+      cd /opt/beams-oncall
+      npm ci --no-audit --no-fund
+      npm run -s bundle:investigate
+      npm run -s bundle:submit
+      npm run -s bundle:plan-runner
+      # The beam's user can't write here, so the app uses the bundles built above.
+      printf '%s\n' '#!/bin/sh' 'ONCALL_PACKAGED=1 exec /opt/beams-oncall/node_modules/.bin/tsx /opt/beams-oncall/cli/oncall.ts "$@"' > /usr/local/bin/oncall
+      chmod 755 /usr/local/bin/oncall
+      oncall --help
