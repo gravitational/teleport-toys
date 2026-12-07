@@ -53,6 +53,15 @@ func TestParseBeamsEvents(t *testing.T) {
 				require.Equal(t, "<@UBOT> hi", msg.Text)
 			},
 		},
+		"approve click": {
+			payload: `{"type":"interactive","envelope_id":"env-1","payload":{"type":"block_actions","user":{"id":"U1"},"actions":[{"action_id":"approve_button","block_id":"review_block","value":"req-1"}]}}`,
+			check: func(t *testing.T, event InteractionEvent) {
+				click, ok := event.(BlockActionsEvent)
+				require.True(t, ok, "got %T", event)
+				require.Equal(t, "U1", click.User.ID)
+				require.Equal(t, "req-1", click.Actions[0].Value)
+			},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

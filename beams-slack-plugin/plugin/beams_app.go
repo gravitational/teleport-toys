@@ -31,6 +31,7 @@ import (
 	"github.com/gravitational/teleport/integrations/access/common"
 	"github.com/gravitational/teleport/integrations/lib"
 	"github.com/gravitational/teleport/integrations/lib/logger"
+	"github.com/gravitational/teleport/lib/utils"
 )
 
 // BeamsBot defines the Slack operations used by the Beams slash-command app.
@@ -67,14 +68,21 @@ type BeamsApp struct {
 	// botUserID is the bot's Slack user, whose mentions are dropped from
 	// requests.
 	botUserID string
+	// review handles Approve and Deny clicks on access requests when [review]
+	// is enabled. It uses this app's Socket Mode connection instead of its own,
+	// because Slack delivers each event to only one of an app's connections.
+	review *ReviewApp
 }
 
 // NewBeamsApp creates a Beams slash-command application.
-func NewBeamsApp(conf BeamsConfig) *BeamsApp {
+func NewBeamsApp(conf BeamsConfig, review ReviewConfig) *BeamsApp {
 	app := &BeamsApp{
 		conf:    conf,
 		seen:    newRecentSet(1000),
 		threads: newThreadQueue(),
+	}
+	if review.Enabled {
+		app.review = NewReviewApp(review)
 	}
 	app.job = lib.NewServiceJob(app.run)
 	return app
@@ -103,6 +111,9 @@ func (a *BeamsApp) Init(baseApp *common.BaseApp) error {
 		ClusterName:      a.bot.TeleportClusterName(),
 		FindPeople:       a.bot.FindSlackPeople,
 		Post:             a.bot.PostBeamsThreadReply,
+	}
+	if a.review != nil {
+		return trace.Wrap(a.review.Init(baseApp))
 	}
 	return nil
 }
@@ -139,6 +150,14 @@ func (a *BeamsApp) run(ctx context.Context) error {
 	} else {
 		a.botUserID = id
 	}
+	if a.review != nil {
+		// What ReviewApp.run sets up, minus its own Socket Mode connection.
+		cache, err := utils.NewFnCache(utils.FnCacheConfig{TTL: cacheTTL, Context: ctx, Clock: a.review.clock, ReloadOnErr: true})
+		if err != nil {
+			return trace.Wrap(err)
+		}
+		a.review.userCache = cache
+	}
 
 	log := logger.Get(ctx)
 	a.job.SetReady(true)
@@ -148,18 +167,7 @@ func (a *BeamsApp) run(ctx context.Context) error {
 		for {
 			select {
 			case interaction := <-a.socketModeClient.Interactions():
-				switch event := interaction.(type) {
-				case SlashCommandEvent:
-					if event.Command == "/beams" {
-						go a.handleSlashCommand(ctx, event)
-					}
-				case BeamsMessageEvent:
-					followUp := event.EventType == "message" && event.ThreadTS != "" &&
-						a.runner.FollowsThread(event.TeamID, event.User, event.Channel+"-"+event.ThreadTS)
-					if request, ok := botRequest(event, followUp, a.botUserID); ok && a.seen.add(event.Channel+"-"+event.TS) {
-						go a.handleMessage(ctx, event, request)
-					}
-				}
+				a.dispatch(ctx, interaction)
 			case <-ctx.Done():
 				return
 			}
@@ -167,6 +175,26 @@ func (a *BeamsApp) run(ctx context.Context) error {
 	}()
 
 	return trace.Wrap(a.socketModeClient.Run(ctx))
+}
+
+// dispatch starts the handler for one Socket Mode event.
+func (a *BeamsApp) dispatch(ctx context.Context, interaction InteractionEvent) {
+	switch event := interaction.(type) {
+	case SlashCommandEvent:
+		if event.Command == "/beams" {
+			go a.handleSlashCommand(ctx, event)
+		}
+	case BeamsMessageEvent:
+		followUp := event.EventType == "message" && event.ThreadTS != "" &&
+			a.runner.FollowsThread(event.TeamID, event.User, event.Channel+"-"+event.ThreadTS)
+		if request, ok := botRequest(event, followUp, a.botUserID); ok && a.seen.add(event.Channel+"-"+event.TS) {
+			go a.handleMessage(ctx, event, request)
+		}
+	case BlockActionsEvent:
+		if a.review != nil {
+			go a.review.handleBlockActionsEvent(ctx, event)
+		}
+	}
 }
 
 func (a *BeamsApp) handleSlashCommand(ctx context.Context, event SlashCommandEvent) {

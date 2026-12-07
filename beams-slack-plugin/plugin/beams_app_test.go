@@ -26,7 +26,12 @@ import (
 	"time"
 
 	"github.com/gravitational/trace"
+	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/require"
+
+	"github.com/gravitational/teleport/api/types"
+	"github.com/gravitational/teleport/integrations/access/common/teleport"
+	"github.com/gravitational/teleport/lib/utils"
 )
 
 type fakeBeamsBot struct {
@@ -216,4 +221,68 @@ func TestDownloadSlackFileRefusesOtherHosts(t *testing.T) {
 	require.ErrorContains(t, err, "refusing to download")
 	_, err = Bot{}.DownloadSlackFile(t.Context(), "http://files.slack.com/x", 10)
 	require.ErrorContains(t, err, "refusing to download")
+}
+
+type fakeReviewClient struct {
+	teleport.Client
+	mu      sync.Mutex
+	reviews []types.AccessReviewSubmission
+}
+
+func (c *fakeReviewClient) GetAccessRequests(context.Context, types.AccessRequestFilter) ([]types.AccessRequest, error) {
+	return nil, nil
+}
+
+func (c *fakeReviewClient) GetUser(_ context.Context, name string, _ bool) (types.User, error) {
+	return types.NewUser(name)
+}
+
+func (c *fakeReviewClient) SubmitAccessReview(_ context.Context, review types.AccessReviewSubmission) (types.AccessRequest, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reviews = append(c.reviews, review)
+	return nil, nil
+}
+
+type fakeReviewBot struct{ ReviewBot }
+
+func (fakeReviewBot) LookupEmailByUserID(context.Context, string) (string, error) {
+	return "alice@example.com", nil
+}
+
+// TestBeamsAppTakesReviewClicks checks that with Beams on, Approve clicks
+// arrive on the Beams app's Socket Mode connection and become reviews by the
+// person who clicked.
+func TestBeamsAppTakesReviewClicks(t *testing.T) {
+	var beamsApp *BeamsApp
+	for _, app := range (Bot{reviewConfig: ReviewConfig{Enabled: true, AllowEmailUsernameMatch: true}, beamsConfig: BeamsConfig{Enabled: true}}).SupportedApps() {
+		_, separate := app.(*ReviewApp)
+		require.False(t, separate, "review must not open its own Socket Mode connection")
+		if b, ok := app.(*BeamsApp); ok {
+			beamsApp = b
+		}
+	}
+	require.NotNil(t, beamsApp.review)
+
+	client := &fakeReviewClient{}
+	review := beamsApp.review
+	review.apiClient, review.bot, review.clock = client, fakeReviewBot{}, clockwork.NewFakeClock()
+	cache, err := utils.NewFnCache(utils.FnCacheConfig{TTL: time.Minute, Context: t.Context()})
+	require.NoError(t, err)
+	review.userCache = cache
+
+	beamsApp.dispatch(t.Context(), BlockActionsEvent{
+		User:    User{ID: "UALICE"},
+		Actions: []Action{{ID: approveButtonID, BlockID: actionsBlockID, Value: "req-1"}},
+	})
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		return len(client.reviews) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	got := client.reviews[0]
+	require.Equal(t, "req-1", got.RequestID)
+	require.Equal(t, "alice@example.com", got.Review.Author)
+	require.True(t, got.Review.SubmittedOnBehalfOfAuthor)
+	require.Equal(t, types.RequestState_APPROVED, got.Review.ProposedState)
 }
