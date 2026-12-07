@@ -9,7 +9,7 @@ import { applySettings, normalizeProxy, type Settings } from "../shared/profile"
 import { parseArgs } from "node:util";
 import { quote } from "shell-quote";
 import { getProxy } from "../shared/settings";
-import { investigate } from "./investigate";
+import { firingAlertFile, investigate } from "./investigate";
 import { approvalWarning, callOperation, executorStatus, loadState, requestStatus, runCR, submit, teardown, type Operation } from "./ops";
 
 const { positionals, values } = parseArgs({
@@ -22,6 +22,10 @@ const { positionals, values } = parseArgs({
     cleanup: { type: "boolean", default: false },
     /** submit: the investigator beam that produced the CR (recorded in the executor request) */
     parent: { type: "string" },
+    /** investigate: the firing alert with this Alertmanager fingerprint, instead of an alert file */
+    fingerprint: { type: "string" },
+    /** investigate, submit: end stdout with one JSON line for scripts */
+    json: { type: "boolean", default: false },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -38,6 +42,8 @@ try {
     process.exit(2);
   }
   if (values.proxy && cmd !== "setup") throw new Error("--proxy works only with setup");
+  if (values.json && cmd !== "investigate" && cmd !== "submit") throw new Error("--json works only with investigate and submit");
+  if (values.fingerprint && (cmd !== "investigate" || arg)) throw new Error("--fingerprint works only with investigate, in place of an alert file");
   const saved = loadConfig();
   let settings: Settings;
   if (cmd === "setup") {
@@ -60,8 +66,8 @@ try {
     // With --parent the investigator beam creates the executor from its own saved settings.
     if (!values.parent) required.push("beam_roles", "beam_phase", ...(values.cluster ? [] : ["kube_cluster" as const]));
   } else if (cmd === "investigate") {
-    const alert = JSON.parse(readFileSync(need(arg, "alert.json path"), "utf8"));
-    required.push("model", "beam_roles", "beam_phase");
+    const alert = values.fingerprint ? undefined : JSON.parse(readFileSync(need(arg, "alert.json path"), "utf8"));
+    required.push("model", "beam_roles", "beam_phase", ...(values.fingerprint ? ["alertmanager_service" as const] : []));
     if (!values.cluster && !alert?.labels?.cluster) required.push("kube_cluster");
   }
   const missing = missingSettings(settings, required);
@@ -77,7 +83,15 @@ try {
       break;
     }
     case "investigate": {
-      const r = await investigate({ alertFile: need(arg, "alert.json path"), cleanup: values.cleanup, kubeCluster: values.cluster });
+      // A live alert is investigated on the cluster its Alertmanager runs in.
+      const cluster = values.fingerprint ? values.cluster ?? process.env.CR_KUBE_CLUSTER! : values.cluster;
+      const alertFile = values.fingerprint ? await firingAlertFile(values.fingerprint, cluster!) : need(arg, "alert.json path");
+      const r = await investigate({ alertFile, cleanup: values.cleanup, kubeCluster: cluster });
+      if (values.json) {
+        const drafted = r.outcome === "drafted";
+        print(JSON.stringify({ outcome: r.outcome, summary: r.summary, draft: drafted ? r.path : null, conclusion: drafted ? null : r.path, investigator: values.cleanup ? null : r.uuid, error: null }));
+        break;
+      }
       print(`\n${r.summary}\nSaved ${r.outcome === "drafted" ? "draft" : "conclusion"}: ${r.path}\n${r.content}`);
       if (r.outcome === "drafted") {
         const next = ["npm", "run", "oncall", "--", "submit", r.path, ...(values.cleanup ? ["--cluster", r.kubeCluster] : ["--parent", r.beam])];
@@ -89,6 +103,10 @@ try {
     case "submit": {
       if (values.parent && values.cluster) throw new Error("--parent uses the investigator's recorded cluster; omit --cluster");
       const st = await submit(need(arg, "cr.yaml path"), undefined, values.parent, undefined, values.cluster);
+      if (values.json) {
+        print(JSON.stringify({ requestId: st.requestId, executor: st.beamUuid }));
+        break;
+      }
       print(`review with your authorized Teleport identity:  ${quote(["tsh", "--proxy", getProxy(), "request", "review", "--approve", st.requestId])}`);
       print(`then:                    npm run oncall -- exec ${st.requestId}   (one step at a time), or npm run oncall -- run ${st.requestId}`);
       break;
@@ -133,7 +151,10 @@ try {
       process.exit(2);
   }
 } catch (e) {
-  const err = e as Error;
+  const err = e as Error & { investigator?: string };
+  if (values.json && cmd === "investigate") {
+    print(JSON.stringify({ outcome: "failed", summary: null, draft: null, conclusion: null, investigator: err.investigator ?? null, error: err.message }));
+  }
   console.error(terminalText(`error: ${err.message}`));
   if (process.env.CR_DEBUG) console.error(terminalText(err.stack ?? err.message));
   process.exit(1);
@@ -143,8 +164,8 @@ function usage() {
   print(`usage: npm run oncall -- <command>
   (no command) [--alerts-file <alerts.json>] [--cluster <cluster>]   open the TUI
   setup [--proxy <host:port>]
-  investigate <alert.json> [--cleanup] [--cluster <cluster>]
-  submit <cr.yaml> [--parent <investigator-beam> | --cluster <cluster>]
+  investigate <alert.json> | --fingerprint <fp> [--cleanup] [--cluster <cluster>] [--json]
+  submit <cr.yaml> [--parent <investigator-beam> | --cluster <cluster>] [--json]
   status <request-id>                            request, plan and executor steps
   run <request-id>                               execute plan; roll back on failure
   exec|verify|rollback <request-id> [--expect <step-name>]

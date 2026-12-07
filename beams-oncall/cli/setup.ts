@@ -5,7 +5,7 @@ import { runJson, type TshStatus } from "../shared/teleport";
 import { setupDiscovery, type Discovery, type SetupDiscovery } from "./discovery";
 import { plain } from "./tui-view";
 
-export type RequiredSetting = "approval_role" | "kube_cluster" | "model" | "beam_roles" | "beam_phase";
+export type RequiredSetting = "approval_role" | "kube_cluster" | "model" | "beam_roles" | "beam_phase" | "alertmanager_service";
 export type SetupMode = "full" | "missing" | "first" | "connect";
 export function missingSettings(settings: Settings, required: RequiredSetting[]): string[] {
   return [...(!settings.proxy ? ["proxy"] : []), ...required.filter((key) => !settings[key])];
@@ -104,6 +104,7 @@ export async function setup(
       model: "Investigation model (provider/model-id)",
       beam_roles: "Beam roles, comma-separated (for example beam-user,oncall-reader)",
       beam_phase: "Tools phase that provides kubectl (for example oncall-tools)",
+      alertmanager_service: "Alertmanager Kubernetes service, namespace/service:port",
     };
     for (const key of required) if (!profile[key]) await field(key, labels[key], key === "beam_roles" ? roleList : undefined);
   } else if (mode === "first" || mode === "connect") {

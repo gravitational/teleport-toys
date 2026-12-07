@@ -37,6 +37,9 @@ else if(a[3]!=='exec' && a[3]!=='scp') process.exit(99);
   assert.deepEqual(remote.slice(0, 2), ["bash", "/home/beams/investigate/submit-cr.sh"]);
   assert.deepEqual(remote.slice(3), ["investigator-beam", "operator@example.com", "custom-write-role"], "cluster comes from the deployed investigator, not laptop defaults");
   assert.equal(f.calls().some((argv) => argv.includes("add")), false);
+  const json = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "submit", "examples/change-request.yaml", "--parent", "investigator-beam", "--json"], { env: f.env, echo: false });
+  assert.equal(json.code, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout.trim().split("\n").at(-1)), { requestId: binding.requestId, executor: binding.beamUuid });
 });
 
 test("deployed submission uses its recorded cluster despite a conflicting ambient default", async (t) => {

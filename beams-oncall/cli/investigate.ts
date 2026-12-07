@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { parseCR } from "../shared/cr";
+import { fetchAlerts } from "../shared/alerts";
 import { terminalText } from "../shared/text";
 import { runInvestigationService } from "./investigation-service";
 import {
@@ -92,11 +93,22 @@ export async function investigate(o: InvestigateOptions) {
     return { ...result, path, content, kubeCluster, beam: beam.id, uuid: beam.uuid, attach };
   } catch (error) {
     if (started && !o.cleanup) {
-      throw new Error(`${(error as Error).message}\nInvestigation beam ${beam.id} retained for inspection: ${attach}`, { cause: error });
+      // --json reports the retained beam so a script can remove it.
+      throw Object.assign(new Error(`${(error as Error).message}\nInvestigation beam ${beam.id} retained for inspection: ${attach}`, { cause: error }), { investigator: beam.uuid });
     }
     throw error;
   } finally {
     // Before startup, a failed setup has no investigation state worth retaining.
     if (o.cleanup || !started) await removeBeam(beam.uuid);
   }
+}
+
+/** Save the firing alert with this fingerprint from the configured Alertmanager, for investigate. */
+export async function firingAlertFile(fingerprint: string, cluster: string): Promise<string> {
+  const service = process.env.CR_ALERTMANAGER_SERVICE;
+  const alert = (await fetchAlerts({ proxy: getProxy(), cluster, service })).find((item) => item.fingerprint === fingerprint);
+  if (!alert) throw new Error(`no firing alert with fingerprint ${fingerprint} in Alertmanager ${service} on ${cluster}`);
+  const file = join(stateDir(), `alert-${randomUUID()}.json`);
+  writeFileSync(file, JSON.stringify(alert), { mode: 0o600 });
+  return file;
 }

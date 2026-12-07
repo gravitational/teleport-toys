@@ -157,7 +157,7 @@ If no alert is firing, [create a demo alert](#try-it-with-a-demo-alert).
 
 Without Alertmanager, press `o` in Alerts to load an alert file, or start the app with `npm run oncall -- --alerts-file examples/alert.json`. [examples/alert.json](examples/alert.json) shows the format.
 
-From a script, `npm run oncall -- investigate alert.json` runs the same investigation, saves the result in a folder under `~/.oncall/`, and prints the `submit` command for the draft.
+From a script, `npm run oncall -- investigate alert.json` runs the same investigation, saves the result in a folder under `~/.oncall/`, and prints the `submit` command for the draft. `--fingerprint FINGERPRINT` takes the firing alert with that fingerprint from your Alertmanager instead of a file. With `--json`, `investigate` and `submit` end their output with one line of JSON for scripts.
 
 ## 5. Review and approve
 
