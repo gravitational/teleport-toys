@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { run } from "../shared/teleport.ts";
@@ -248,7 +248,7 @@ test("CLI help works without Teleport configuration; live commands explain missi
 });
 
 test("native login agent stays available and reviewer credentials are isolated", async () => {
-  const { isolatedEnv, nativeEnv } = await import("../shared/native.ts");
+  const { isolatedEnv, nativeEnv, requestEnv } = await import("../shared/native.ts");
   const keys = ["TELEPORT_LOGIN_AGENT_DIR", "TELEPORT_IDENTITY_FILE", "TELEPORT_KEY_AGENT_DIR"];
   const saved = keys.map((k) => process.env[k]);
   try {
@@ -261,6 +261,13 @@ test("native login agent stays available and reviewer credentials are isolated",
       assert.equal(env.TELEPORT_KEY_AGENT_DIR, undefined);
     }
     for (const k of keys) assert.equal(isolatedEnv()[k], undefined);
+    // Request lookups keep the signer only in a beam, where it is the only identity.
+    const beamOwners = join(mkdtempSync(join(tmpdir(), "oncall-beam-")), "owners");
+    assert.equal(requestEnv(beamOwners).TELEPORT_LOGIN_AGENT_DIR, undefined, "a laptop keeps today's isolation");
+    writeFileSync(beamOwners, "operator@example.com\n");
+    assert.equal(requestEnv(beamOwners).TELEPORT_LOGIN_AGENT_DIR, "/native/login-agent");
+    assert.equal(requestEnv(beamOwners).TELEPORT_IDENTITY_FILE, undefined);
+    rmSync(dirname(beamOwners), { recursive: true });
   } finally {
     keys.forEach((k, i) => saved[i] === undefined ? delete process.env[k] : process.env[k] = saved[i]);
   }

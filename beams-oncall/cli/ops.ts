@@ -5,7 +5,7 @@ import { z } from "zod";
 import { parseCR, serializeCR, validateChangeSemantics, validateCommands, type CR, type Operation } from "../shared/cr";
 import { runnerArgs, parseRunnerReply } from "../shared/executor";
 import { getRequest, listRequests, normalizeRequests, runJson, runOk, type AccessRequest, type TshStatus } from "../shared/teleport";
-import { isolatedEnv } from "../shared/native";
+import { requestEnv } from "../shared/native";
 import { terminalText } from "../shared/text";
 import { verifyNativeOwners } from "../plan-runner/native-access";
 import {
@@ -143,7 +143,7 @@ export async function submit(file: string, emit: Emit = stdout, parentBeam?: str
 
 export async function requestStatus(id: string): Promise<AccessRequest | undefined> {
   requireId(id);
-  return await getRequest(id, { proxy: getProxy(), env: isolatedEnv() }) ?? (await listCRs()).find((request) => request.id === id && request.visibility === "owned");
+  return await getRequest(id, { proxy: getProxy(), env: requestEnv() }) ?? (await listCRs()).find((request) => request.id === id && request.visibility === "owned");
 }
 
 export function approvalWarning(request: Pick<AccessRequest, "user" | "roles">): string {
@@ -154,13 +154,13 @@ export function approvalWarning(request: Pick<AccessRequest, "user" | "roles">):
 export async function reviewCR(id: string, decision: "approve" | "deny", reason: string): Promise<string> {
   if (!reason.trim()) throw new Error("Enter a review reason");
   requireId(id);
-  const [request, status] = await Promise.all([getRequest(id, { proxy: getProxy(), env: isolatedEnv() }), runJson<TshStatus>(["tsh", "--proxy", getProxy(), "status", "--format", "json"], { env: isolatedEnv(), echo: false })]);
+  const [request, status] = await Promise.all([getRequest(id, { proxy: getProxy(), env: requestEnv() }), runJson<TshStatus>(["tsh", "--proxy", getProxy(), "status", "--format", "json"], { env: requestEnv(), echo: false })]);
   const reviewer = status.active?.username ?? status.username;
   if (!reviewer) throw new Error("No active human Teleport user");
   if (!request) throw new Error("request is not visible to the reviewer");
   const cr = parseCR(request.reason);
   if (!cr.executor || cr.executor.username !== request.user || cr.executor.owner === reviewer) throw new Error("request is not bound to a separate submitter");
-  return terminalText(await runOk(["tsh", "--proxy", getProxy(), "request", "review", `--${decision}`, "--reason", reason, id], { env: isolatedEnv() }));
+  return terminalText(await runOk(["tsh", "--proxy", getProxy(), "request", "review", `--${decision}`, "--reason", reason, id], { env: requestEnv() }));
 }
 
 // ---- operations ------------------------------------------------------------------------
@@ -346,7 +346,7 @@ export type ListedRequest = AccessRequest & { visibility: "owned" | "reviewable"
 
 export async function listCRs(): Promise<ListedRequest[]> {
   const [all, beamList, owner] = await Promise.all([
-    listRequests({ proxy: getProxy(), env: isolatedEnv() }),
+    listRequests({ proxy: getProxy(), env: requestEnv() }),
     listBeams().catch((error: Error) => error),
     currentUser(),
   ]);
