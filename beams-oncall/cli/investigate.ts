@@ -31,10 +31,12 @@ export async function investigate(o: InvestigateOptions) {
   const owner = await currentUser();
   if (!owner) throw new Error("No active Teleport user");
   const emit = (text: string) => (o.onOutput ?? ((s: string) => process.stdout.write(s)))(terminalText(text));
-  step("bundle investigator and submission tools");
-  await bundle("bundle:investigate");
-  await bundle("bundle:submit");
-  await bundle("bundle:plan-runner");
+  if (!process.env.ONCALL_PACKAGED) {
+    step("bundle investigator and submission tools");
+    await bundle("bundle:investigate");
+    await bundle("bundle:submit");
+    await bundle("bundle:plan-runner");
+  }
 
   step("create investigation beam with delegated read access");
   const beam = await createBeam();

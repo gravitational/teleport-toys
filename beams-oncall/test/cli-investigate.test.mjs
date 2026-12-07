@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,7 @@ import { run } from "../shared/teleport.ts";
 import { profileStateDir } from "../shared/settings.ts";
 import { saveConfig } from "../cli/config.ts";
 
-for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl", "agent-failure", "spoofed-log"]) {
+for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl", "agent-failure", "spoofed-log", "packaged"]) {
   test(`investigate CLI collects artifacts and scopes cleanup: ${scenario}`, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "oncall-investigation-cli-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -24,7 +24,8 @@ for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl",
     }
     const alert = join(dir, "alert.json");
     writeFileSync(alert, JSON.stringify({ labels: { alertname: "TestAlert" } }));
-    writeFileSync(join(dir, "npm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    // A packaged install has prebuilt bundles and no build tools.
+    writeFileSync(join(dir, "npm"), `#!/bin/sh\nexit ${scenario === "packaged" ? 1 : 0}\n`, { mode: 0o755 });
     const uuid = "00000000-0000-4000-8000-000000000002";
     writeFileSync(join(dir, "tsh"), `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path');
@@ -89,14 +90,18 @@ else process.exit(94);
       assert.deepEqual(calls.filter(args => args[3] === "rm").map(args => args[4]), [uuid]);
       return;
     }
-    const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "investigate", alert, ...(scenario === "cleanup" ? ["--cleanup"] : [])], {
-      env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project,
-        ONCALLRC: "/nonexistent-oncall-config", CR_PROXY: "teleport.example.com:443", CR_KUBE_CLUSTER: "selected-cluster", CR_MODEL: "anthropic/test-model", CR_BEAM_ROLES: "tenant-read", CR_BEAM_PHASE: "tenant-tools" },
-      echo: false, timeoutMs: 15_000,
-    });
+    if (scenario === "packaged") { chmodSync(join(project, "dist"), 0o555); chmodSync(project, 0o555); }
+    let result;
+    try {
+      result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "investigate", alert, ...(scenario === "cleanup" ? ["--cleanup"] : [])], {
+        env: { ...process.env, HOME: home, PATH: `${dir}:${process.env.PATH}`, ONCALL_PROJECT_DIR: project, ...(scenario === "packaged" ? { ONCALL_PACKAGED: "1" } : {}),
+          ONCALLRC: "/nonexistent-oncall-config", CR_PROXY: "teleport.example.com:443", CR_KUBE_CLUSTER: "selected-cluster", CR_MODEL: "anthropic/test-model", CR_BEAM_ROLES: "tenant-read", CR_BEAM_PHASE: "tenant-tools" },
+        echo: false, timeoutMs: 15_000,
+      });
+    } finally { chmodSync(project, 0o755); chmodSync(join(project, "dist"), 0o755); }
     const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse);
     const removals = calls.filter((argv) => argv[3] === "rm");
-    if (["retain", "cleanup"].includes(scenario)) {
+    if (["retain", "cleanup", "packaged"].includes(scenario)) {
       assert.equal(result.code, 0, result.stderr);
       assert.match(result.stdout, /Saved draft:/);
       assert.doesNotMatch(result.stdout, /\x1b|\x9b/, "CLI investigation logs must not control the terminal");
@@ -105,7 +110,7 @@ else process.exit(94);
       const archives = readdirSync(saved).filter((file) => file.endsWith(".tgz"));
       assert.equal(archives.length, 1);
       assert.equal(statSync(join(saved, archives[0])).mode & 0o777, 0o600, "the init archive holds self.json");
-      if (scenario === "retain") assert.match(result.stdout, /submit .* --parent investigator-beam/);
+      if (scenario !== "cleanup") assert.match(result.stdout, /submit .* --parent investigator-beam/);
       else {
         assert.doesNotMatch(result.stdout, /--parent investigator-beam|Beam retained:/);
         assert.match(result.stdout, /submit .* --cluster selected-cluster/);
