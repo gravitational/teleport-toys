@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { kubectlVerb, parseCR, serializeCR, toArgv, validateChangeSemantics, validateCommands } from "../shared/cr.ts";
+import { kubectlVerb, parseCR, reasonPreview, serializeCR, toArgv, validateChangeSemantics, validateCommands } from "../shared/cr.ts";
 import { readOnlyKubectl } from "../investigator/kubectl.ts";
 import { CRState } from "../plan-runner/state.ts";
 import { execCommand, CommandNotStartedError } from "../plan-runner/exec.ts";
@@ -155,4 +155,26 @@ test("a failed informational verify does not change a rollback failure", () => {
   state.failOperation("verify");
   assert.equal(state.phase, "ROLLBACK_FAILED");
   assert.deepEqual(state.availableOperations(), ["verify"]);
+});
+
+test("the reason opens with what Slack can show: the summary, then each step's run command", () => {
+  const steps = (n, extra = "") => Array.from({ length: n }, (_, i) => ({ name: `s${i}`, run: `kubectl -n workload scale deploy/web-${i}${extra} --replicas=2`, rollback: `kubectl -n workload scale deploy/web-${i}${extra} --replicas=0` }));
+  const short = { ...plan(), steps: steps(3) };
+  const text = serializeCR(short);
+  assert.equal(text.slice(0, text.indexOf("kind:")), [
+    "# Restore web",
+    "# step 1/3: kubectl -n workload scale deploy/web-0 --replicas=2",
+    "# step 2/3: kubectl -n workload scale deploy/web-1 --replicas=2",
+    "# step 3/3: kubectl -n workload scale deploy/web-2 --replicas=2",
+  ].join("\n") + "\n");
+  assert.equal(serializeCR(parseCR(text)), text, "the executor rebuilds exactly the filed text");
+  for (const [cr, shown] of [[{ ...plan(), steps: steps(12) }, 5], [{ ...plan(), steps: steps(12, "`"), summary: "`".repeat(100) }, 2]]) {
+    const preview = reasonPreview(cr);
+    assert.ok(Buffer.byteLength(preview) + preview.split("`").length - 1 <= 400, "Slack counts a backtick twice");
+    assert.equal(preview.split("\n").length - 2, shown, "whole lines, in step order");
+    assert.ok(serializeCR(cr).startsWith(preview));
+  }
+  const multiline = serializeCR({ ...short, summary: "x\nsteps: []" });
+  assert.ok(multiline.startsWith("# x\\nsteps: []\n"), "a line break cannot end the comment");
+  assert.equal(parseCR(multiline).summary, "x\nsteps: []");
 });

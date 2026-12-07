@@ -11,9 +11,11 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { parse as shellParse } from "shell-quote";
 import { z } from "zod";
 import { kubectlCommand, validateKubeConnectionArgs } from "./kubectl";
-import { requireVisibleText } from "./text";
+import { requireVisibleText, singleLine } from "./text";
 
 export const REASON_MAX_BYTES = 4096;
+/** Slack's access request message shows the first 400 bytes of the reason and counts a backtick twice. */
+const SLACK_REASON_BYTES = 400;
 
 /**
  * The executor's operations. Each acts on exactly one step, chosen by the runner:
@@ -89,9 +91,21 @@ export function parseCR(text: string): CR {
   return cr;
 }
 
+/** Comment lines that fit in Slack's part of the reason: the summary, then each step's run command in order. */
+export function reasonPreview(cr: CR): string {
+  let preview = "";
+  for (const line of [cr.summary, ...cr.steps.map((step, i) => `step ${i + 1}/${cr.steps.length}: ${step.run}`)]) {
+    const next = `${preview}# ${singleLine(line)}\n`;
+    if (Buffer.byteLength(next) + next.split("`").length - 1 > SLACK_REASON_BYTES) break;
+    preview = next;
+  }
+  return preview;
+}
+
+/** The plan as Access Request reason text. The executor runs only a request whose reason is exactly this text. */
 export function serializeCR(cr: CR): string {
   requireVisibleText(cr);
-  const text = stringifyYaml(cr, { lineWidth: 0 });
+  const text = reasonPreview(cr) + stringifyYaml(cr, { lineWidth: 0 });
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > REASON_MAX_BYTES) {
     throw new Error(

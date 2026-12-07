@@ -4,7 +4,7 @@
 // it, then the certificate that carries it.
 
 import { readFileSync } from "node:fs";
-import { parseCR, validateCommands, validateChangeSemantics, type CR } from "../shared/cr";
+import { parseCR, serializeCR, validateCommands, validateChangeSemantics, type CR } from "../shared/cr";
 import { nativeEnv } from "../shared/native";
 import { getRequest, runJson, runOk, type AccessRequest, type TshStatus } from "../shared/teleport";
 
@@ -74,12 +74,13 @@ export class ApprovalGate {
     const submittedPlan = parseCR(request.reason);
     validateCommands(submittedPlan, this.config.allowedExecutables);
     validateChangeSemantics(submittedPlan);
-    const reason = this.rejectionReason(request, submittedPlan);
+    const reason = this.rejectionReason(request);
     return { request, cr: this.deployedPlan, approved: !reason, reason, assumed: false };
   }
 
-  private rejectionReason(request: AccessRequest, submittedPlan: CR): string | undefined {
-    if (JSON.stringify(submittedPlan) !== JSON.stringify(this.deployedPlan)) {
+  private rejectionReason(request: AccessRequest): string | undefined {
+    // Exact text, so the comment lines a Slack reviewer reads are bound to the plan too. bootstrap.sh's $(cat) drops the final newline.
+    if (request.reason.trim() !== serializeCR(this.deployedPlan).trim()) {
       return "request differs from the immutable deployed plan";
     }
     if (request.user !== this.executorUsername) return "request belongs to another identity";

@@ -161,7 +161,7 @@ From a script, `npm run oncall -- investigate alert.json` runs the same investig
 
 ## 5. Review and approve
 
-Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user, and `executor.owner` in the reason names the person who submitted it. In their terminal they run `tsh request show`, then one of the review commands:
+Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user, and `executor.owner` in the reason names the person who submitted it. The reason starts with comment lines that repeat the summary and each step's `run` command, because Teleport's Slack plugin shows only the first 400 bytes of a reason. The executor runs only a request whose reason is exactly the text it deployed, comment lines included. In their terminal they run `tsh request show`, then one of the review commands:
 
 **Reviewer's terminal**
 
@@ -353,7 +353,7 @@ Continue from step 4. The expected fix scales `web` back to two replicas, and th
 - **Approval gives `oncall-writer` to whoever asked.** The change request in the reason doesn't limit the role. A person who holds `oncall-reader` can also request `oncall-writer` directly, and approving that gives them write access with no executor involved. The reviewer's copy of the app can't confirm that the requester is an executor beam, so check the requester before approving.
 - **Beam owners can open a shell in the executor.** Nothing in the executor limits that shell. Teleport and Kubernetes RBAC set the limit.
 - **Changes made outside Teleport aren't in its audit log,** so the investigator can't tie them to a person. An audit event doesn't prove the action caused the alert.
-- **A change request has at most 12 steps.** It runs only `kubectl`, takes literal values with no variables or shell operators, and must fit in Teleport's 4096-byte request reason.
+- **A change request has at most 12 steps.** It runs only `kubectl`, takes literal values with no variables or shell operators, and must fit in Teleport's 4096-byte request reason, comment lines included.
 - **Deleting a request doesn't take back access the executor already took.** The executor's certificate carries the request until it expires, at most 30 minutes with the roles from step 1.
 - **Expiry doesn't stop a running command.** A command the Kubernetes API already accepted can finish after the approval ends.
 - **The journal lives in the executor beam.** If the beam expires, or someone removes it with `tsh beams rm` instead of `x` or `teardown`, its log and journal are gone.

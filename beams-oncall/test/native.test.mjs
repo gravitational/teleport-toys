@@ -159,6 +159,10 @@ test("native approval rejects expiry, invalid expiry, requester, role, steps and
         executor: { ...plan.executor, caller: "bot-oncall-bot" },
       });
     }],
+    [/differs from the immutable/, (request) => {
+      // Slack shows these comment lines; they must match the plan, not only parse to it.
+      request.spec.request_reason = request.spec.request_reason.replace("# step 1/1: kubectl", "# step 1/1: kubectl --dry-run=client");
+    }],
   ];
   for (const [name, substitute] of substitutions) {
     Object.assign(fixture.request, structuredClone(originalRequest));
