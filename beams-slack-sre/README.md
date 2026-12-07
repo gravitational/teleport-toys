@@ -300,6 +300,7 @@ To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follo
 - **A review from Slack carries no reason.** The button records only who approved or denied, and when.
 - **The draft can't be edited in Slack.** If a step is wrong, don't submit it. Type `done`, improve the runbook, and investigate again. CHECK: that `done` works before `submit`.
 - **One request per thread at a time.** An investigation can take 20 minutes. If you send more in that thread meanwhile, the bot keeps only the newest message and runs it next, as the [Slack guide](../beams-slack-plugin/README.md#limitations) describes.
+- **A cluster or role with `disconnect_expired_cert: true` cuts off long commands,** such as an investigation that runs past the bot's per-command certificate, `identity_ttl` (15 minutes by default).
 - **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. CHECK: what happens to the executor's log and journal when the thread's beam expires or `done` removes it.
 - **The on-call app's limitations apply.** Approval gives `oncall-writer` to whoever asked, and a beam's owners can open a shell in it. See [Limitations in the on-call guide](../beams-oncall/README.md#limitations).
 
