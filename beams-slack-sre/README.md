@@ -1,0 +1,312 @@
+# Teleport Slack SRE
+
+Handle a Kubernetes alert in one Slack thread. Alertmanager posts the alert, an agent investigates it in a beam, a reviewer approves the fix with a button, and the fix runs in a beam that gets write access only after that approval.
+
+This guide joins two others. [Slack: Run agents in your beams](../beams-slack-plugin/README.md) sets up a Slack bot that works in beams as the person who asked. [beams-oncall](../beams-oncall/README.md) investigates an alert with read-only access and runs a fix only after a person approves it. Here the bot runs the on-call app for you, from the alert's thread:
+
+```text
+@Teleport Beams Bot investigate
+@Teleport Beams Bot submit
+@Teleport Beams Bot run
+@Teleport Beams Bot done
+```
+
+Between `submit` and `run`, a reviewer clicks **Approve** on the access request in your approvals channel.
+
+## How it works
+
+- **Alertmanager** posts each alert to the alerts channel as its own message, with the alert's fingerprint.
+- **`investigate`.** The bot reads the message at the top of the thread and takes the fingerprint. It starts a beam for the thread from the `slack-sre` phase, as you, with `beam-user` and `oncall-reader`. Only the fingerprint comes from Slack. In that beam, `oncall` fetches the firing alert with that fingerprint from Alertmanager through Teleport. It then starts the investigator beam from the on-call guide. When the investigation ends, the bot posts the draft change request or the conclusion in the thread.
+- **`submit`.** The investigator starts the executor beam, which asks Teleport for `oncall-writer`. The bot posts that access request in the approvals channel with **Approve** and **Deny** buttons.
+- **The reviewer** clicks **Approve**. The bot submits the review on the reviewer's behalf, so Teleport checks the reviewer's own roles and records the reviewer's name.
+- **`run`.** The executor checks the approval, then runs each step and its `verify` command, and rolls back if a step fails. The bot posts the output in the thread.
+- **`done`.** The bot removes the executor, the investigator and the thread's beam, and posts the executor's step summary in the thread as the incident record.
+
+Every command runs as the Slack user who typed it, through that person's delegation session, as all of the bot's work does. The bot matches each command as a fixed word, and no model decides what it runs. A model runs only in the investigator, with read-only access.
+
+## Prerequisites
+
+- [Slack: Run agents in your beams](../beams-slack-plugin/README.md), done: the bot runs, and every engineer who will type commands has connected their Slack account ([step 5](../beams-slack-plugin/README.md#5-connect-your-slack-account)).
+- [beams-oncall](../beams-oncall/README.md) steps [1](../beams-oncall/README.md#1-create-the-roles) and [2](../beams-oncall/README.md#2-build-the-tools-phase), done: the three roles exist, each engineer holds `oncall-reader`, and the `oncall-tools` phase is built. You don't need the app on your computer, so skip step 3.
+- Alertmanager from the kube-prometheus-stack Helm chart, installed as release `monitoring` in namespace `monitoring`, as in the on-call guide. You also need `helm` and `kubectl` with admin access to that cluster.
+- Reviewers whose Slack email address is their Teleport username, who hold `oncall-reviewer`, and who don't hold `oncall-reader` or `oncall-writer`. An SSO user's Teleport user is temporary, so they can review from Slack only until it expires. Then they sign in to Teleport again.
+- Two Slack channels: one for alerts, and one for access requests. This guide calls them `#sre-alerts` and `#sre-approvals`.
+
+**Install the client tools and sign in**
+
+Beams is a [Teleport](https://goteleport.com) project and uses [official Teleport client tools](https://goteleport.com/download/client-tools/). Cluster: `example.beams.run`. Edit this example to use your cluster name. Add `--auth=passwordless` for a passkey, or `--user=you@example.com` for a password and MFA.
+
+**Local terminal**
+
+```sh
+tsh version
+tsh login --proxy='example.beams.run'
+```
+
+## 1. Build the SRE phase
+
+The thread's beam starts from the `slack-sre` phase. It builds on `oncall-tools`, copies the `beams-oncall` folder from your clone into the image, installs its dependencies, prebuilds the app, and puts `oncall` on the `PATH`.
+
+Update your clone of the repository, then build the phase from its top folder:
+
+**Local terminal**
+
+```sh
+cd teleport-toys
+git pull
+tsh phase apply -f beams-slack-sre/phase.yaml --no-console
+```
+
+CHECK: what the command prints when the image is ready (stage names and the last line).
+
+The image holds the `beams-oncall` folder as it was when you ran the command, runbooks included. Run the command again after you change a runbook.
+
+## 2. Update the Slack app
+
+1. At <https://api.slack.com/apps>, open **Teleport Beams Bot**, then **App Manifest**. Replace the manifest with the contents of `beams-slack-plugin/slack-app-manifest.yaml` from your updated clone, and click **Save Changes**. The new manifest turns on interactivity, which the **Approve** and **Deny** buttons need.
+
+   CHECK: which history scopes the manifest adds for reading the message at the top of a thread. The current manifest already has `channels:history`, `groups:history` and `im:history`.
+
+2. If Slack asks you to reinstall the app, click **Reinstall to Workspace**.
+
+   CHECK: whether the bot token (`xoxb-...`) stays the same after the reinstall, or has to be saved again in `secrets/slack-bot-token`.
+
+3. The bot reads and posts only in channels it belongs to. Invite it to both channels:
+
+   ```text
+   /invite @Teleport Beams Bot
+   ```
+
+## 3. Configure the bot
+
+1. Give the Teleport bot the `access-plugin-with-review` role, which lets it submit reviews on behalf of the person who clicks a button:
+
+   **Teleport administrator terminal**
+
+   ```sh
+   tctl bots update teleport-beams-bot --add-roles=access-plugin-with-review
+   ```
+
+2. In `beams-slack-plugin/config.toml`, turn on reviews in the existing `[review]` section, add the SRE settings, and send `oncall-writer` requests to the approvals channel:
+
+   ```toml
+   [review]
+   app_token = "/var/lib/teleport/plugins/slack/slack-app-token"
+   # Approve and Deny buttons on access request messages.
+   enabled = true
+   # Match the reviewer's Slack email to a Teleport username, as the bot does for everyone else.
+   allow_email_username_match = true
+
+   # CHECK: the section and key names for the SRE settings.
+   [beams.sre]
+   # Phase and roles of the thread's beam.
+   phase = "slack-sre"
+   roles = "beam-user,oncall-reader"
+   # On-call settings, passed to oncall as CR_KUBE_CLUSTER, CR_ALERTMANAGER_SERVICE,
+   # CR_MODEL, CR_BEAM_ROLES, CR_BEAM_PHASE and CR_APPROVAL_ROLE.
+   kube_cluster = "example-k8s"
+   alertmanager_service = "monitoring/alertmanager-operated:9093"
+   model = "anthropic/claude-sonnet-5"
+   beam_roles = "beam-user,oncall-reader"
+   beam_phase = "oncall-tools"
+   approval_role = "oncall-writer"
+
+   [role_to_recipients]
+   "*" = ["beams-access"]
+   "oncall-writer" = ["sre-approvals"]
+   ```
+
+   Use your cluster's name in Teleport for `kube_cluster`, and a model your cluster serves for `model`. Never put `oncall-writer` in either list of roles.
+
+3. Rebuild the bot with the new code, and recreate both containers, so the bot reads the new settings and `tbot` gets the new role:
+
+   **Local terminal**
+
+   ```sh
+   cd beams-slack-plugin
+   docker compose up -d --build --force-recreate
+   docker compose logs -f
+   ```
+
+   CHECK: that the recreated `tbot` gets `access-plugin-with-review`, and the log line that shows the bot is ready with reviews on.
+
+## 4. Send alerts to Slack
+
+Alertmanager posts to Slack with a bot token of its own.
+
+1. At <https://api.slack.com/apps>, click **Create New App**, choose **From scratch**, name it `Alertmanager`, and pick your workspace. Under **OAuth & Permissions**, add the bot token scope `chat:write`. Click **Install to Workspace**, and copy the **Bot User OAuth Token** (`xoxb-...`).
+2. Invite the app to the alerts channel:
+
+   ```text
+   /invite @Alertmanager
+   ```
+
+3. Find the alerts channel's ID. In Slack, open the channel's details. The ID, such as `C0123456789`, is at the bottom of the **About** tab.
+4. Save the token as a Kubernetes secret in the `monitoring` namespace:
+
+   **Local terminal**
+
+   ```sh
+   kubectl -n monitoring create secret generic alertmanager-slack --from-literal=token='xoxb-...'
+   ```
+
+5. In [alertmanager-values.yaml](alertmanager-values.yaml), replace `C0123456789` with the channel's ID. The file mounts the secret, sends every alert to Slack, and uses `group_by: ['...']`, so each alert arrives as its own message, with its fingerprint. The chart's `Watchdog` alert still goes nowhere.
+6. From the top folder of your clone, apply the file to the chart you already run. `--version` keeps the chart at its installed version, and `--reuse-values` keeps your other settings:
+
+   **Local terminal**
+
+   ```sh
+   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+   version=$(helm get metadata monitoring -n monitoring -o json | jq -r .version)
+   helm upgrade monitoring prometheus-community/kube-prometheus-stack -n monitoring \
+     --version "$version" --reuse-values -f beams-slack-sre/alertmanager-values.yaml
+   ```
+
+   CHECK: that this upgrade applies cleanly on the chart version from the on-call guide, and that Alertmanager loads the new configuration.
+
+Alerts then appear in `#sre-alerts`. If no alert is firing, create the on-call guide's [demo alert](../beams-oncall/README.md#try-it-with-a-demo-alert).
+
+CHECK: what an alert message looks like in Slack, and that the bot reads the fingerprint from it (Alertmanager puts the `text` template in a message attachment).
+
+## 5. Investigate the alert
+
+Reply in the alert's thread:
+
+```text
+@Teleport Beams Bot investigate
+```
+
+The bot starts the thread's beam, which can take up to 3 minutes, then runs the investigation. An investigation stops after 20 minutes. The bot posts a draft change request, with the steps it would run, or a conclusion that no change is needed.
+
+CHECK: the bot's first reply, and how it shows the draft and the conclusion.
+
+CHECK: whether later commands in the thread still need the mention, or whether a plain `submit` reaches the bot.
+
+If your delegation session is missing or has expired, the bot first sends you a new command to connect, as in [step 5 of the Slack guide](../beams-slack-plugin/README.md#5-connect-your-slack-account).
+
+If the message at the top of the thread holds more than one fingerprint, the bot asks you to name one. Copy it from the message:
+
+```text
+@Teleport Beams Bot investigate <fingerprint>
+```
+
+## 6. Submit the change request
+
+Read the draft. If its steps are right, submit it:
+
+```text
+@Teleport Beams Bot submit
+```
+
+The executor beam starts and asks for `oncall-writer`. The request appears in `#sre-approvals` with **Approve** and **Deny** buttons.
+
+CHECK: the bot's reply in the thread, and whether it gives the request ID.
+
+## 7. Review the request
+
+The reviewer opens the request in `#sre-approvals` and checks it before clicking anything:
+
+- **User** is a `bot-beam-…` user, the executor beam.
+- **Role** is `oncall-writer`.
+- **Reason** shows the change request's summary and the `run` command of each step. Slack shows only the first 400 bytes of a reason. The full change request, with each step's `verify` and `rollback` commands, is on the request's page in Teleport, or in `tsh request show REQUEST_ID`.
+
+CHECK: whether the message links to the request's page or prints `tsh request review` commands instead.
+
+CHECK: what `executor.owner` names in the reason when the bot submits: the engineer, or the thread's beam.
+
+The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles, so the click counts only for someone who holds `oncall-reviewer` and not `oncall-reader`. The bot replies under the request with the review, and the message shows the new status. Teleport's audit log records the review under the reviewer's name, submitted by the bot.
+
+The approval gives `oncall-writer` to the executor for at most 30 minutes.
+
+**Warning:** A review from Slack is tied to the reviewer's Slack account. It skips Teleport sign-in and MFA, so anyone who takes over a reviewer's Slack account can approve requests. A reviewer can still review with their own Teleport login: `tsh request review --approve REQUEST_ID`, or the request's page.
+
+## 8. Run the change
+
+In the alert's thread:
+
+```text
+@Teleport Beams Bot run
+```
+
+`run` waits up to 15 minutes for the approval, so you can type it before the reviewer clicks. After approval, the executor runs each step and its `verify` command. If a step fails, it rolls back the completed steps in reverse order. The bot posts the output, which ends with the change request's final state, such as `change request REQUEST_ID: COMPLETE`.
+
+CHECK: what the bot posts while `run` waits, and whether it posts progress before the end.
+
+If the request is denied, skip to `done`.
+
+## 9. Close the incident
+
+```text
+@Teleport Beams Bot done
+```
+
+The bot removes the executor, the investigator and the thread's beam, and posts the executor's step summary in the thread. Removing the beams doesn't undo changes in the cluster.
+
+CHECK: what the summary shows.
+
+## Clean up
+
+1. Type `done` in every thread that still has a beam. Remove any other beams the bot started with `tsh beams ls` and `tsh beams rm <beam-name>`.
+2. Roll Alertmanager back to the release before step 4, and delete the secret. `helm history` lists the releases:
+
+   **Local terminal**
+
+   ```sh
+   helm history monitoring -n monitoring
+   helm rollback monitoring REVISION -n monitoring
+   kubectl -n monitoring delete secret alertmanager-slack
+   ```
+
+3. Delete the `Alertmanager` app at <https://api.slack.com/apps>.
+4. In `beams-slack-plugin/config.toml`, delete the SRE settings, the `oncall-writer` line in `[role_to_recipients]`, and `enabled` and `allow_email_username_match` in `[review]`. Set the bot's roles back, then restart the bot from the `beams-slack-plugin` folder:
+
+   **Teleport administrator terminal**
+
+   ```sh
+   tctl bots update teleport-beams-bot --set-roles=access-plugin,beam-user
+   ```
+
+   **Local terminal**
+
+   ```sh
+   docker compose up -d --force-recreate
+   ```
+
+   CHECK: that `tctl bots update` accepts `--set-roles` with this list.
+
+5. Delete the phase. Delete it before `oncall-tools`, which it builds on:
+
+   **Local terminal**
+
+   ```sh
+   tsh phase rm slack-sre
+   ```
+
+To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follow [Clean up in the on-call guide](../beams-oncall/README.md#clean-up). To remove the bot, follow [Clean up in the Slack guide](../beams-slack-plugin/README.md#clean-up).
+
+## Troubleshooting
+
+- **The request has no Approve or Deny buttons.** `enabled = true` is missing from `[review]`, or interactivity is off in the Slack app.
+- **A click gets the reply `Insufficient permissions to review request`.** Teleport found no persistent user with the reviewer's Slack email, the reviewer lacks `oncall-reviewer` or holds `oncall-reader`, or the Teleport bot lacks `access-plugin-with-review`.
+- **The request never appears in `#sre-approvals`.** Invite the bot to the channel, and check that `[role_to_recipients]` maps `oncall-writer` to it. CHECK: the error the bot logs when it isn't in the channel.
+- **No alerts appear in `#sre-alerts`.** Read Alertmanager's log with `kubectl -n monitoring logs -l app.kubernetes.io/name=alertmanager -c alertmanager`. CHECK: the log lines for an app that isn't in the channel and for a wrong token.
+- **The bot can't find a fingerprint, or finds no firing alert with it.** The command has to be in the thread of an Alertmanager message, and the alert has to be firing. A resolved alert can't be investigated. CHECK: the bot's reply in both cases.
+- **`stopped waiting for approval of request ... after 15 minutes`.** Nobody reviewed the request in time. After a reviewer approves it, type `run` again.
+- **`access request expired at ...`.** The approval ran out before every step ran. CHECK: how to file a new request from the thread (`submit` again, or `investigate` again).
+- **The investigation fails.** The investigator works as it does in the on-call guide, and so do its errors. See [Troubleshooting in the on-call guide](../beams-oncall/README.md#troubleshooting).
+
+## Limitations
+
+- **A review from Slack carries no reason.** The button records only who approved or denied, and when.
+- **The draft can't be edited in Slack.** If a step is wrong, don't submit it. Type `done`, improve the runbook, and investigate again. CHECK: that `done` works before `submit`.
+- **One request per thread at a time.** An investigation can take 20 minutes. If you send more in that thread meanwhile, the bot keeps only the newest message and runs it next, as the [Slack guide](../beams-slack-plugin/README.md#limitations) describes.
+- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. CHECK: what happens to the executor's log and journal when the thread's beam expires or `done` removes it.
+- **The on-call app's limitations apply.** Approval gives `oncall-writer` to whoever asked, and a beam's owners can open a shell in it. See [Limitations in the on-call guide](../beams-oncall/README.md#limitations).
+
+CHECK: whether only the engineer who typed `investigate` can type `submit`, `run` and `done` in that thread.
+
+## What's next?
+
+- Write runbooks for your alerts in `beams-oncall/runbooks/`, as the [on-call guide](../beams-oncall/README.md#whats-next) describes, then build the `slack-sre` phase again.
+- Bind reviewers by Slack user ID instead of email: set `slack_user_id_trait` in `[review]` and give each reviewer that trait. See Teleport's [Slack native reviews](https://goteleport.com/docs/identity-governance/access-requests/plugins/slack-review/).
+- Move to Beams [execution plans](https://www.beams.run/docs/identity/execution-plans/) once they ship. An agent proposes a plan, a person or a model reviews it, and only an executor beam gets the access after approval. That is the on-call executor's job in this guide, and we plan to move this flow to execution plans.
