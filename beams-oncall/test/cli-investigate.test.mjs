@@ -46,7 +46,7 @@ else if (args[3] === 'exec') {
  if(args[4] !== uuid && !(args[4] === 'investigator-beam' && cmd[0] === 'true')) process.exit(92);
  if(cmd[0] === 'tsh') console.log(JSON.stringify({active:{username:'native-investigator'}}));
  else if(cmd[0] === 'node') console.log(JSON.stringify({result:['agent-failure','spoofed-log'].includes(scenario) ? {outcome:'failed',error:'model could not finish'} : {outcome:'drafted',summary:'Scale api'},exit:null}));
- else if(cmd[0] === 'bash' && scenario === 'setup-failure') { console.error('Kubernetes access denied'); process.exit(7); }
+ else if(cmd[0] === 'bash' && scenario === 'setup-failure') { console.error('\x1b[31mERROR:\x1b[0m Kubernetes access denied'); process.exit(7); }
  else if(cmd[0] === 'bash' && scenario === 'missing-kubectl') { console.error('kubectl not found. Start beams from the tools phase built from phase.yaml.'); process.exit(1); }
  else if(cmd[0] === 'beamctl' && cmd[1] === 'logs') console.log('native investigation log\\x1b[1A\\x1b[2K\\nInvestigation beam: unrelated-executor (00000000-0000-4000-8000-000000000099)');
  else if(!['true','tar','rm','bash','beamctl'].includes(cmd[0])) process.exit(93);
@@ -92,7 +92,7 @@ else process.exit(94);
       return;
     }
     const source = scenario === "fingerprint" ? ["--fingerprint", "0123456789abcdef"] : scenario === "missing-fingerprint" ? ["--fingerprint", "ffffffffffffffff"] : [alert];
-    const json = ["agent-failure", "fingerprint", "missing-fingerprint"].includes(scenario) ? ["--json"] : [];
+    const json = ["agent-failure", "fingerprint", "missing-fingerprint", "setup-failure"].includes(scenario) ? ["--json"] : [];
     if (scenario === "packaged") { chmodSync(join(project, "dist"), 0o555); chmodSync(project, 0o555); }
     let result;
     try {
@@ -149,6 +149,11 @@ else process.exit(94);
         assert.match(result.stderr, /could not prepare read access to Kubernetes cluster selected-cluster/);
         assert.match(result.stderr, /only the roles in beam_roles \(tenant-read\).*cached login/s);
         assert.match(result.stderr, /Kubernetes access denied/);
+        if (scenario === "setup-failure") {
+          assert.doesNotMatch(result.stdout.trim().split("\n").at(-1), /\\u001b/, "tsh's color codes stay out of the JSON line");
+          assert.match(last().error, /^Investigation could not prepare read access[\s\S]*ERROR: Kubernetes access denied/);
+          assert.equal(last().investigator, null, "a beam removed before the agent started is not reported");
+        }
       }
     }
     assert.equal(removals.length, ["cleanup", "setup-failure", "missing-kubectl"].includes(scenario) ? 1 : 0);

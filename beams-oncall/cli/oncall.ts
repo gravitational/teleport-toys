@@ -89,7 +89,7 @@ try {
       const r = await investigate({ alertFile, cleanup: values.cleanup, kubeCluster: cluster });
       if (values.json) {
         const drafted = r.outcome === "drafted";
-        print(JSON.stringify({ outcome: r.outcome, summary: r.summary, draft: drafted ? r.path : null, conclusion: drafted ? null : r.path, investigator: values.cleanup ? null : r.uuid, error: null }));
+        printJson({ outcome: r.outcome, summary: r.summary, draft: drafted ? r.path : null, conclusion: drafted ? null : r.path, investigator: values.cleanup ? null : r.uuid, error: null });
         break;
       }
       print(`\n${r.summary}\nSaved ${r.outcome === "drafted" ? "draft" : "conclusion"}: ${r.path}\n${r.content}`);
@@ -104,7 +104,7 @@ try {
       if (values.parent && values.cluster) throw new Error("--parent uses the investigator's recorded cluster; omit --cluster");
       const st = await submit(need(arg, "cr.yaml path"), undefined, values.parent, undefined, values.cluster);
       if (values.json) {
-        print(JSON.stringify({ requestId: st.requestId, executor: st.beamUuid }));
+        printJson({ requestId: st.requestId, executor: st.beamUuid });
         break;
       }
       print(`review with your authorized Teleport identity:  ${quote(["tsh", "--proxy", getProxy(), "request", "review", "--approve", st.requestId])}`);
@@ -153,7 +153,7 @@ try {
 } catch (e) {
   const err = e as Error & { investigator?: string };
   if (values.json && cmd === "investigate") {
-    print(JSON.stringify({ outcome: "failed", summary: null, draft: null, conclusion: null, investigator: err.investigator ?? null, error: err.message }));
+    printJson({ outcome: "failed", summary: null, draft: null, conclusion: null, investigator: err.investigator ?? null, error: err.message });
   }
   console.error(terminalText(`error: ${err.message}`));
   if (process.env.CR_DEBUG) console.error(terminalText(err.stack ?? err.message));
@@ -177,6 +177,11 @@ Settings: ${CONFIG_PATH}`);
 function need(v: string | undefined, what: string): string {
   if (!v) throw new Error(`missing ${what}`);
   return v;
+}
+
+/** One line for scripts. Strings lose terminal controls, as in text output (tsh errors carry color codes). */
+function printJson(value: object): void {
+  console.log(JSON.stringify(value, (_key, item) => typeof item === "string" ? terminalText(item) : item));
 }
 
 function print(...values: unknown[]): void {
