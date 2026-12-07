@@ -105,7 +105,9 @@ export function reasonPreview(cr: CR): string {
 /** The plan as Access Request reason text. The executor runs only a request whose reason is exactly this text. */
 export function serializeCR(cr: CR): string {
   requireVisibleText(cr);
-  const text = reasonPreview(cr) + stringifyYaml(cr, { lineWidth: 0 });
+  // Schema key order, so the executor rebuilds exactly this text from the plan it parses.
+  const canonical = CRSchema.parse(cr);
+  const text = reasonPreview(canonical) + stringifyYaml(canonical, { lineWidth: 0 });
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > REASON_MAX_BYTES) {
     throw new Error(

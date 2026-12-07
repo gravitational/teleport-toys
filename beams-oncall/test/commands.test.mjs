@@ -168,6 +168,9 @@ test("the reason opens with what Slack can show: the summary, then each step's r
     "# step 3/3: kubectl -n workload scale deploy/web-2 --replicas=2",
   ].join("\n") + "\n");
   assert.equal(serializeCR(parseCR(text)), text, "the executor rebuilds exactly the filed text");
+  // submit adds parent before caller; the text must not depend on key order.
+  const bound = serializeCR({ ...short, executor: { username: "bot-e", beam: "e", uuid: "00000000-0000-4000-8000-000000000001", owner: "bot-t", parent: "inv", caller: "bot-i" } });
+  assert.equal(serializeCR(parseCR(bound)), bound);
   for (const [cr, shown] of [[{ ...plan(), steps: steps(12) }, 5], [{ ...plan(), steps: steps(12, "`"), summary: "`".repeat(100) }, 2]]) {
     const preview = reasonPreview(cr);
     assert.ok(Buffer.byteLength(preview) + preview.split("`").length - 1 <= 400, "Slack counts a backtick twice");
