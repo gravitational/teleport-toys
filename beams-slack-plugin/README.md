@@ -181,14 +181,36 @@ All settings are under `[beams]` in `config.toml`. These are the ones you might 
 | `chat_claude_model`, `chat_codex_model` | the first model the cluster's app lists | Models for quick answers |
 | `disable_chat` | `false` | Sends every request to a beam |
 | `delegation_ttl` | `168h` | Session length in the command the bot sends |
+| `[beams.sre]` `phase` | none | Turns on the on-call commands `investigate`, `submit`, `run` and `done` in alert threads, and starts each thread's beam from this phase. The [Teleport Slack SRE](https://github.com/gravitational/teleport-toys/tree/main/beams-slack-sre) guide sets this up. |
+| `[beams.sre]` `roles` | the default roles for new beams | Comma-separated roles for each thread's beam |
+| `[beams.sre.env]` | none | `CR_*` settings for the `oncall` command in the thread's beam |
 
 You need `required_role`, `[beams.users]`, or both. Restart the bot after a change with `docker compose restart`.
+
+## Approve access requests in Slack
+
+The bot posts each new Teleport access request to the channels in `[role_to_recipients]`. With review on, those messages get **Approve** and **Deny** buttons. A click submits the review in Teleport on behalf of the person who clicked, so their own roles decide whether they may review it, and Teleport records their name.
+
+1. Give the Teleport bot the role that may submit reviews for other users:
+
+   **Teleport administrator terminal**
+
+   ```sh
+   tctl bots update teleport-beams-bot --add-roles=access-plugin-with-review
+   ```
+
+2. In `config.toml`, under `[review]`, uncomment `enabled = true` and `allow_email_username_match = true`. The second line matches the person who clicked to the Teleport user with their Slack email address, the same way the bot matches everyone else.
+3. Invite the bot to each channel in `[role_to_recipients]`, for example `/invite @Teleport Beams Bot`.
+4. Restart the bot with `docker compose restart`.
+
+A reviewer whose roles can't review the request gets `Insufficient permissions to review request`, visible only to them.
 
 ## Security and audit
 
 - Teleport roles and beam ownership apply, because every command runs as the user who asked. The bot writes each per-command certificate to a temporary file only it can read, and deletes it after use.
 - Work in a beam is an SSH command, so Teleport's audit log records the full command, prompt included. Quick answers show up as app sessions, and the bot also writes each question and answer into the user's newest beam so the text reaches the audit log.
 - The bot logs one `Beams bot request` line per request: who asked, the Teleport user it ran as, the kind of request and the request text. Set `omit_request_text = true` to leave the text out. Session IDs are never logged.
+- With review on, a click on **Approve** counts as a Teleport review by the user with the same email address as the Slack account. Teleport asks for no sign-in or MFA, so whoever controls a Slack account can approve requests as that Teleport user.
 - After you approve a plan, Claude Code runs with permission checks off, so it uses any tool without asking. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so give `beam-user` only to people you would trust with a shell in a beam.
 
 ## Troubleshooting

@@ -12,6 +12,10 @@ token = "/var/lib/teleport/plugins/slack/slack-bot-token"
 [review]
 # Socket Mode app-level token (xapp-...). Read here even with review disabled.
 app_token = "/var/lib/teleport/plugins/slack/slack-app-token"
+# Approve and Deny buttons on access requests. See "Approve access requests
+# in Slack" in the README.
+# enabled = true
+# allow_email_username_match = true
 
 [beams]
 enabled = true
@@ -25,6 +29,21 @@ required_role = "beam-user"
 # [beams.users]
 # "U0123456789" = "alice@example.com"
 
+# On-call commands in alert threads: investigate, submit, run, done.
+# [beams.sre]
+# phase = "slack-sre"
+# roles = "beam-user,oncall-reader"
+# Settings for the oncall command in the thread's beam.
+# [beams.sre.env]
+# CR_KUBE_CLUSTER = "example-k8s"
+# CR_ALERTMANAGER_SERVICE = "monitoring/alertmanager-operated:9093"
+# CR_MODEL = "provider/model-id"
+# CR_BEAM_ROLES = "beam-user,oncall-reader"
+# CR_BEAM_PHASE = "oncall-tools"
+# CR_APPROVAL_ROLE = "oncall-writer"
+
 # The underlying access plugin requires at least one recipient.
 [role_to_recipients]
 "*" = ["beams-access"]
+# Change requests from the on-call commands go to your approvers' channel.
+# "oncall-writer" = ["sre-approvals"]
