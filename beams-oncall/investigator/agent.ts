@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Model, type Api } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { CRSchema, parseCR, serializeCR, validateChangeSemantics, validateCommands, verifyNotes } from "../shared/cr";
+import { CRSchema, EXECUTOR_BLOCK_BYTES, parseCR, REASON_MAX_BYTES, serializeCR, validateChangeSemantics, validateCommands, verifyNotes } from "../shared/cr";
 import { type InvestigationResult } from "../shared/investigation";
 import { getProxy } from "../shared/settings";
 import { nativeEnv } from "../shared/native";
@@ -183,6 +183,9 @@ async function main(): Promise<InvestigationResult> {
       validateCommands(cr, ["kubectl"]);
       validateChangeSemantics(cr);
       const yaml = serializeCR(cr);
+      // Submit adds the executor block, and a draft too big for it would fail only after this investigation.
+      const limit = REASON_MAX_BYTES - EXECUTOR_BLOCK_BYTES, bytes = Buffer.byteLength(yaml);
+      if (bytes > limit) throw new Error(`change request is ${bytes} bytes; a draft may use ${limit}, leaving room for the executor. Tighten the steps.`);
       parseCR(yaml); // includes duplicate step-name validation
       writeFileSync(OUT, yaml, { mode: 0o600 });
       outcome = { outcome: "drafted", summary: cr.summary };

@@ -14,6 +14,9 @@ import { kubectlCommand, validateKubeConnectionArgs } from "./kubectl";
 import { requireVisibleText, singleLine } from "./text";
 
 export const REASON_MAX_BYTES = 4096;
+/** Room a draft leaves for the executor block submit adds. From a thread beam, with three owners, it took 409 bytes.
+ * shortcut: assumes owner names under about 200 bytes and at most four owners; measure again if Beams nests deeper. */
+export const EXECUTOR_BLOCK_BYTES = 640;
 /** Slack's access request message shows the first 400 bytes of the reason and counts a backtick twice. */
 const SLACK_REASON_BYTES = 400;
 
