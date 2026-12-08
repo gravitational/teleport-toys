@@ -8,12 +8,8 @@
   },
   "type": "module",
   "description": "Reviewed Kubernetes changes using native Teleport Beams identity, access requests, and execution.",
-  "bin": {
-    "oncall": "./cli/oncall.ts"
-  },
   "scripts": {
     "oncall": "tsx cli/oncall.ts",
-    "plan-runner": "tsx plan-runner/runner.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.mjs",
     "bundle:plan-runner": "esbuild plan-runner/runner.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/plan-runner.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",

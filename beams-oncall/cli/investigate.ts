@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { parseCR } from "../shared/cr";
+import { fetchAlerts } from "../shared/alerts";
 import { terminalText } from "../shared/text";
 import { runInvestigationService } from "./investigation-service";
 import {
@@ -31,10 +32,12 @@ export async function investigate(o: InvestigateOptions) {
   const owner = await currentUser();
   if (!owner) throw new Error("No active Teleport user");
   const emit = (text: string) => (o.onOutput ?? ((s: string) => process.stdout.write(s)))(terminalText(text));
-  step("bundle investigator and submission tools");
-  await bundle("bundle:investigate");
-  await bundle("bundle:submit");
-  await bundle("bundle:plan-runner");
+  if (!process.env.ONCALL_PACKAGED) {
+    step("bundle investigator and submission tools");
+    await bundle("bundle:investigate");
+    await bundle("bundle:submit");
+    await bundle("bundle:plan-runner");
+  }
 
   step("create investigation beam with delegated read access");
   const beam = await createBeam();
@@ -51,14 +54,12 @@ export async function investigate(o: InvestigateOptions) {
     writeFileSync(selfFile, JSON.stringify({
       alias: beam.id, uuid: beam.uuid, owner, username, kubeCluster, proxy: getProxy(),
       phase: process.env.CR_BEAM_PHASE, beamRoles: process.env.CR_BEAM_ROLES,
-      approvalRole: process.env.CR_APPROVAL_ROLE, requestDuration: process.env.CR_REQUEST_DURATION,
-      model: process.env.CR_MODEL, thinking: process.env.CR_THINKING,
+      approvalRole: process.env.CR_APPROVAL_ROLE, model: process.env.CR_MODEL,
     }), { mode: 0o600 });
     await beamInit(beam.uuid, [
       { local: join(REPO, "dist/investigate.mjs"), remote: "investigate/investigate.mjs" },
       { local: join(REPO, "investigator/bootstrap-investigate.sh"), remote: "investigate/bootstrap.sh" },
       { local: join(REPO, "investigator/run-investigate.sh"), remote: "investigate/run.sh" },
-      { local: join(REPO, "investigator/prompt.md"), remote: "investigate/prompt.md" },
       { local: join(REPO, "runbooks"), remote: "investigate/runbooks" },
       { local: o.alertFile, remote: "investigate/alert.json" },
       { local: join(REPO, "dist/plan-runner.mjs"), remote: "investigate/dist/plan-runner.mjs" },
@@ -72,9 +73,10 @@ export async function investigate(o: InvestigateOptions) {
     try {
       emit(await beamExecOk(beam.uuid, ["bash", "/home/beams/investigate/bootstrap.sh", getProxy(), kubeCluster]));
     } catch (error) {
+      if ((error as Error).message.includes("kubectl not found")) throw error;
       throw new Error(`Investigation could not prepare read access to Kubernetes cluster ${kubeCluster}.\n` +
-        "Beams delegates your account's current standing roles; roles remaining only in a cached login are not inherited. " +
-        "Check your tenant's read-access delegation, or select permitted read-only roles with beam_roles in npm run oncall -- setup.\n" +
+        `The beam has only the roles in beam_roles (${process.env.CR_BEAM_ROLES}). One of them must allow reading this cluster, and you must hold it now: ` +
+        "roles left over in a cached login are not delegated. Change beam_roles with npm run oncall -- setup.\n" +
         (error as Error).message, { cause: error });
     }
     step("run investigator as a managed Beams service");
@@ -91,11 +93,23 @@ export async function investigate(o: InvestigateOptions) {
     return { ...result, path, content, kubeCluster, beam: beam.id, uuid: beam.uuid, attach };
   } catch (error) {
     if (started && !o.cleanup) {
-      throw new Error(`${(error as Error).message}\nInvestigation beam ${beam.id} retained for inspection: ${attach}`, { cause: error });
+      // --json reports the retained beam so a script can remove it.
+      throw Object.assign(new Error(`${(error as Error).message}\nInvestigation beam ${beam.id} retained for inspection: ${attach}`, { cause: error }), { investigator: beam.uuid });
     }
     throw error;
   } finally {
     // Before startup, a failed setup has no investigation state worth retaining.
-    if (o.cleanup || !started) await removeBeam(beam.uuid);
+    // --json reports a beam that removal left behind.
+    if (o.cleanup || !started) await removeBeam(beam.uuid).catch((error) => { throw Object.assign(error, { investigator: beam.uuid }); });
   }
+}
+
+/** Save the firing alert with this fingerprint from the configured Alertmanager, for investigate. */
+export async function firingAlertFile(fingerprint: string, cluster: string): Promise<string> {
+  const service = process.env.CR_ALERTMANAGER_SERVICE;
+  const alert = (await fetchAlerts({ proxy: getProxy(), cluster, service })).find((item) => item.fingerprint === fingerprint);
+  if (!alert) throw new Error(`no firing alert with fingerprint ${fingerprint} in Alertmanager ${service} on ${cluster}`);
+  const file = join(stateDir(), `alert-${randomUUID()}.json`);
+  writeFileSync(file, JSON.stringify(alert), { mode: 0o600 });
+  return file;
 }

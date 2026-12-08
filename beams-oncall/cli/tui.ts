@@ -27,7 +27,8 @@ const InvestigationSchema = z.object({
 type Investigation = z.infer<typeof InvestigationSchema>;
 type RequestRow = { request: ListedRequest; summary: string };
 type Prompt = { label: string; value: string; accept: (value: string) => Promise<void> };
-type Action = { key: string; label: string; run: () => Promise<void> };
+/** prompt: the action only opens a prompt; its answer does the work. */
+type Action = { key: string; label: string; run: () => Promise<void>; prompt?: true };
 
 export interface TuiOptions {
   settings: Settings;
@@ -80,6 +81,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
   let pane = 0, scroll = 0;
   let showLog = false, refreshing = false, stopped = false, restart = false;
   let busy: string | undefined;
+  let refreshed = Promise.resolve();
   let prompt: Prompt | undefined;
   let lastRefresh = "";
   let finish!: () => void;
@@ -103,6 +105,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
   const currentRequest = () => pane === 1 ? currentInvestigation()?.requestId : pane === 2 ? requests[selections[2]]?.request.id : undefined;
 
   async function guarded(label: string, action: () => Promise<void>) {
+    // A refresh takes a few seconds; hold the key until it ends instead of dropping it.
+    if (refreshing && !busy) await refreshed;
     if (busy || refreshing) { log(`Wait for ${busy || "refresh"} to finish.`); return; }
     busy = label;
     tui.requestRender();
@@ -142,6 +146,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
   async function refresh() {
     if (busy || refreshing || stopped || prompt) return;
     refreshing = true;
+    let settle!: () => void;
+    refreshed = new Promise((resolve) => { settle = resolve; });
     tui.requestRender();
     try {
       // Keep whichever source succeeded visible if the other source is unavailable.
@@ -170,7 +176,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
         catch (error) { live.delete(id); log(`Executor: ${(error as Error).message}`); }
       }
       lastRefresh = new Date().toLocaleTimeString();
-    } finally { refreshing = false; if (!stopped) tui.requestRender(); }
+    } finally { refreshing = false; settle(); if (!stopped) tui.requestRender(); }
   }
 
   function ask(label: string, accept: Prompt["accept"], value = "") { prompt = { label, value, accept }; }
@@ -189,7 +195,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
     tui.renderNow();
     let recorded = false;
     try {
-      await ensureSettings(["model", ...(!kubeCluster && !alert.sourceCluster && !alert.labels.cluster ? ["kube_cluster" as const] : [])]);
+      await ensureSettings(["model", "beam_roles", "beam_phase", ...(!kubeCluster && !alert.sourceCluster && !alert.labels.cluster ? ["kube_cluster" as const] : [])]);
       entry.cluster = investigationCluster(alert, kubeCluster, settings.kube_cluster);
       entry.alertFile = join(stateDir(), `alert-${entry.id}.json`);
       writeFileSync(entry.alertFile, JSON.stringify(alert), { mode: 0o600 });
@@ -229,7 +235,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
       return;
     }
     await ensureSettings(["approval_role", ...(!entry.cluster ? ["kube_cluster" as const] : [])]);
-    const result = await submit(entry.path!, "kube", log, entry.beam, undefined, entry.cluster || cluster());
+    const result = await submit(entry.path!, log, entry.beam, undefined, entry.cluster || cluster());
     entry.requestId = result.requestId;
     saveHistory();
     pane = 2;
@@ -259,7 +265,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
   }
 
   function confirm(label: string, action: () => Promise<void>) {
-    ask(`${label} Type yes to confirm`, async (answer) => { if (answer === "yes") await action(); });
+    ask(`${label} Type yes to confirm`, async (answer) => { if (answer === "yes") await action(); else log("Cancelled."); });
   }
 
   function actions(): Action[] {
@@ -267,7 +273,7 @@ export async function startTui(options: TuiOptions): Promise<void> {
     if (pane === 0) {
       const alert = alerts[selections[0]];
       if (alert) out.push({ key: "i", label: "investigate", run: () => beginInvestigation(alert) });
-      out.push({ key: "o", label: "open alerts file", run: async () => {
+      out.push({ key: "o", label: "open alerts file", prompt: true, run: async () => {
         ask("Alert JSON path", async (path) => {
           const file = resolve(path);
           const loaded = await fetchAlerts({ file, proxy: settings.proxy! });
@@ -286,28 +292,28 @@ export async function startTui(options: TuiOptions): Promise<void> {
     const entry = pane === 1 ? currentInvestigation() : undefined;
     if (entry?.status === "drafted" && entry.path && !entry.requestId) {
       out.push({ key: "e", label: "edit draft", run: () => editDraft(entry) });
-      out.push({ key: "s", label: "submit draft", run: async () => confirm("Submit the displayed draft for approval?", () => submitDraft(entry)) });
+      out.push({ key: "s", label: "submit draft", prompt: true, run: async () => confirm("Submit the displayed draft for approval?", () => submitDraft(entry)) });
     }
     const id = currentRequest();
     const status = id ? live.get(id) : undefined;
     if (id) {
       for (const op of executionActions(status)) out.push({
         key: { execute: "n", verify: "v", rollback: "b" }[op], label: op,
-        run: async () => confirm(`${op} on ${id.slice(0, 8)}?`, () => operate(id, op)),
+        prompt: true, run: async () => confirm(`${op} on ${id.slice(0, 8)}?`, () => operate(id, op)),
       });
       if (pane === 2 && requests[selections[2]]?.request.state === "PENDING" && requests[selections[2]]?.request.visibility === "reviewable") {
         for (const decision of ["approve", "deny"] as const) out.push({
           key: decision === "approve" ? "a" : "d", label: decision,
-          run: async () => ask(`${decision} ${id.slice(0, 8)} as your current Teleport user · reason`, async (reason) => {
+          prompt: true, run: async () => ask(`${decision} ${id.slice(0, 8)} as your current Teleport user · reason`, async (reason) => {
             if (!reason) throw new Error("Enter a review reason");
             log(await reviewCR(id, decision, reason));
           }),
         });
       }
-      if (requests.find((row) => row.request.id === id)?.request.visibility !== "reviewable") out.push({ key: "x", label: "remove executor", run: async () => confirm("Remove this executor? Workload changes will remain.", () => teardown(id, log)) });
+      if (requests.find((row) => row.request.id === id)?.request.visibility !== "reviewable") out.push({ key: "x", label: "remove executor", prompt: true, run: async () => confirm("Remove this executor? Workload changes will remain.", () => teardown(id, log)) });
     }
     if (entry?.uuid && entry.status !== "removed") out.push({
-      key: "X", label: "remove investigator", run: async () => confirm("Remove this investigator? Submit its draft first if needed.", async () => {
+      key: "X", label: "remove investigator", prompt: true, run: async () => confirm("Remove this investigator? Submit its draft first if needed.", async () => {
         await removeBeam(entry.uuid!);
         entry.status = "removed";
         saveHistory();
@@ -423,7 +429,8 @@ export async function startTui(options: TuiOptions): Promise<void> {
     });
     else {
       const action = actions().find((action) => /^[A-Z]$/.test(action.key) ? data === action.key || key === `shift+${action.key.toLowerCase()}` : key === action.key);
-      if (action) void guarded(action.label, action.run);
+      // Open prompts at once, even during a refresh, so keys typed while waiting can't land in them.
+      if (action) void (action.prompt && !busy ? action.run() : guarded(action.label, action.run));
     }
     tui.requestRender();
     return { consume: true };

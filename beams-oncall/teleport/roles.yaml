@@ -1,23 +1,26 @@
-# Optional policy reference, not an installation prerequisite.
-# Replace every YOUR_* placeholder and adapt the scope to your tenant.
-# Existing roles and review policies can be used without creating these roles.
-# Human holders of YOUR_READ_ROLE can request YOUR_WRITE_ROLE directly; approval
-# grants that role without any plan-runner enforcement. Adapt policy accordingly.
+# Teleport roles for beams-oncall. Create them with: tctl create -f teleport/roles.yaml
+# - oncall-reader: standing read access for investigator and executor beams, plus
+#   the right to request oncall-writer. Beams get it through beam_roles.
+# - oncall-writer: requested by the executor beam for one reviewed change.
+# - oncall-reviewer: approves those requests.
+# kubernetes_labels must match a label on your enrolled cluster, for example
+# --set labels.beams-access=example-k8s on the Teleport agent's Helm chart.
+# Anyone who holds oncall-reader can also request oncall-writer by hand, and
+# approving that request grants the role without plan-runner's step checks.
 kind: role
 version: v8
 metadata:
-  name: YOUR_READ_ROLE
+  name: oncall-reader
 spec:
   allow:
     request:
       roles:
-        - YOUR_WRITE_ROLE
+        - oncall-writer
       max_duration: 30m
     kubernetes_labels:
-      YOUR_CLUSTER_LABEL:
-        - YOUR_CLUSTER_LABEL_VALUE
+      beams-access: example-k8s
     kubernetes_groups:
-      - YOUR_READ_GROUP
+      - oncall-readers
     kubernetes_resources:
       - kind: "*"
         namespace: "*"
@@ -27,6 +30,13 @@ spec:
           - list
           - watch
         api_group: "*"
+      # Live alerts: Alertmanager's API through the Kubernetes service proxy.
+      - kind: services
+        api_group: ""
+        namespace: monitoring
+        name: alertmanager-operated
+        verbs:
+          - proxy
     rules:
       - resources:
           - audit_query
@@ -36,17 +46,16 @@ spec:
 kind: role
 version: v8
 metadata:
-  name: YOUR_WRITE_ROLE
+  name: oncall-writer
 spec:
   allow:
     kubernetes_labels:
-      YOUR_CLUSTER_LABEL:
-        - YOUR_CLUSTER_LABEL_VALUE
+      beams-access: example-k8s
     kubernetes_groups:
-      - YOUR_WRITE_GROUP
+      - oncall-writers
     kubernetes_resources:
       - kind: "*"
-        namespace: YOUR_NAMESPACE
+        namespace: oncall-example
         name: "*"
         verbs:
           - "*"
@@ -55,14 +64,14 @@ spec:
 kind: role
 version: v8
 metadata:
-  name: YOUR_REVIEWER_ROLE
+  name: oncall-reviewer
 spec:
   allow:
     review_requests:
       roles:
-        - YOUR_WRITE_ROLE
-      # Separate the human who investigates/submits from the human who reviews,
-      # including requests filed by that operator's delegated executor identity.
-      where: '!contains(reviewer.roles, "YOUR_READ_ROLE") && !contains(reviewer.roles, "YOUR_WRITE_ROLE")'
-# Teleport supplies own-request and authorized-review visibility implicitly.
-# Do not add blanket access_request list/read grants: reasons contain full plans.
+        - oncall-writer
+      # The person who investigates and submits must not review, and neither may
+      # anyone whose executor beam could have filed the request.
+      where: '!contains(reviewer.roles, "oncall-reader") && !contains(reviewer.roles, "oncall-writer")'
+# Teleport already lets people see their own requests and the ones they may review.
+# Do not add blanket access_request list or read rules: request reasons hold full plans.

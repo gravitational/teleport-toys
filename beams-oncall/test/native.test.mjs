@@ -67,14 +67,16 @@ if (process.env.TELEPORT_LOGIN_AGENT_DIR !== '/native/signer' || process.env.TEL
   process.exit(90);
 }
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify(args) + '\\n');
+const active = fs.existsSync(path.join(dir, 'active')) ? JSON.parse(fs.readFileSync(path.join(dir, 'active'), 'utf8')) : undefined;
 if (args.includes('ls')) {
+  // Like Teleport: a bot that has assumed a request may not look requests up.
+  if (active) { console.error('ERROR: bot should not have active requests'); process.exit(1); }
   console.log(fs.readFileSync(path.join(dir, 'requests.json'), 'utf8'));
 } else if (args.includes('status')) {
-  const activeRequests = fs.existsSync(path.join(dir, 'active')) ? ['request-id'] : [];
-  console.log(JSON.stringify({ active: { active_requests: activeRequests } }));
+  console.log(JSON.stringify({ active: active ?? { valid_until: new Date(Date.now() + 3_600_000).toISOString() } }));
 } else if (args.includes('login')) {
   if (!args.includes('--request-id=request-id')) process.exit(91);
-  fs.writeFileSync(path.join(dir, 'active'), 'yes');
+  fs.writeFileSync(path.join(dir, 'active'), JSON.stringify({ active_requests: ['request-id'], valid_until: new Date(Date.now() + 1_800_000).toISOString() }));
 } else if (args.includes('kube')) {
   console.log(JSON.stringify({ args, stdin: fs.readFileSync(0, 'utf8') }));
 } else {
@@ -88,7 +90,6 @@ if (args.includes('ls')) {
     proxy: "teleport.example.com:443",
     approvalRole: "oncall-change",
     allowedExecutables: ["kubectl"],
-    cacheMs: 0,
   });
   const readCalls = () => {
     try {
@@ -105,19 +106,27 @@ test("native requests fail closed until approval and assume exactly their own gr
   const fixture = nativeFixture(t);
   const gate = fixture.createGate();
   await assert.rejects(gate.require(), /PENDING/);
+  fixture.request.spec.state = "DENIED";
+  fixture.saveRequest();
+  await assert.rejects(gate.require(), /DENIED/);
   assert.equal(fixture.callsFor("login").length, 0);
 
   fixture.request.spec.state = "APPROVED";
   fixture.saveRequest();
-  assert.equal((await gate.require()).request.user, plan.executor.username);
+  await gate.require();
   assert.equal(fixture.callsFor("login").length, 1);
   await gate.require();
+  assert.equal((await gate.status()).approved, true, "the assumed grant is read from the certificate");
   assert.equal(fixture.callsFor("login").length, 1, "reuse the active native grant");
+  assert.equal(fixture.callsFor("ls").length, 3, "no request lookups once the request is assumed");
   assert.ok(fixture.callsFor("ls").every((args) => args.includes("--my-requests")));
 
-  fixture.request.spec.state = "DENIED";
-  fixture.saveRequest();
-  await assert.rejects(gate.require(), /DENIED/);
+  writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["request-id"], valid_until: new Date(Date.now() - 1).toISOString() }));
+  await assert.rejects(gate.require(), /assumed access expired/);
+  writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["other-request"], valid_until: new Date(Date.now() + 60_000).toISOString() }));
+  await assert.rejects(gate.require(), /holds another access request \(other-request\)/);
+  writeFileSync(join(fixture.dir, "active"), JSON.stringify({ active_requests: ["other-request", "request-id"], valid_until: new Date(Date.now() + 60_000).toISOString() }));
+  await assert.rejects(gate.require(), /holds another access request \(other-request, request-id\)/, "another request's roles would apply to plan commands");
   assert.equal(fixture.callsFor("login").length, 1);
 });
 
@@ -149,6 +158,10 @@ test("native approval rejects expiry, invalid expiry, requester, role, steps and
         ...plan,
         executor: { ...plan.executor, caller: "bot-oncall-bot" },
       });
+    }],
+    [/differs from the immutable/, (request) => {
+      // Slack shows these comment lines; they must match the plan, not only parse to it.
+      request.spec.request_reason = request.spec.request_reason.replace("# step 1/1: kubectl", "# step 1/1: kubectl --dry-run=client");
     }],
   ];
   for (const [name, substitute] of substitutions) {
@@ -216,11 +229,17 @@ test("native SSH owners must match the exact human and delegated investigator", 
   const owners = [plan.executor.owner, plan.executor.caller].join("\n") + "\n";
   assert.doesNotThrow(() => verifyNativeOwners(plan.executor, owners));
   for (const invalid of ["", `${plan.executor.owner}\n`, `${owners}unrelated@example.com\n`, `${owners}${plan.executor.caller}\n`]) {
-    assert.throws(() => verifyNativeOwners(plan.executor, invalid), /owners do not match/);
+    assert.throws(() => verifyNativeOwners(plan.executor, invalid), /owners \[.*\] do not match the reviewed binding/);
   }
+  assert.throws(() => verifyNativeOwners(plan.executor, `${owners}unrelated@example.com\n`),
+    { message: "native SSH owners [bot-beam-investigator, human@example.com, unrelated@example.com] do not match the reviewed binding [bot-beam-investigator, human@example.com]" },
+    "the refusal shows both lists");
+  const recorded = { ...plan.executor, owners: ["bot-beam-investigator", "bot-beam-thread", "human@example.com"] };
+  assert.doesNotThrow(() => verifyNativeOwners(recorded, "human@example.com\nbot-beam-thread\nbot-beam-investigator\n"));
+  assert.throws(() => verifyNativeOwners(recorded, owners), /do not match/, "a recorded list replaces the owner and investigator pair");
   const direct = { ...plan.executor, caller: undefined, parent: undefined };
   assert.doesNotThrow(() => verifyNativeOwners(direct, `${direct.owner}\n`));
-  assert.throws(() => verifyNativeOwners(direct, owners), /owners do not match/);
+  assert.throws(() => verifyNativeOwners(direct, owners), /owners \[.*\] do not match the reviewed binding/);
 });
 
 test("execution timeout stops the proxy command and its child process", async (t) => {
@@ -277,4 +296,18 @@ if (!retrying) {
   await removeBeam(beamId);
   assert.equal(fixture.readCalls().length, 2);
   assert.ok(fixture.readCalls().every((args) => args.at(-1) === beamId && args.includes("rm")));
+});
+
+test("teardown treats a beam that no longer exists as removed", async (t) => {
+  const { removeBeam } = await import("../cli/beamops.ts");
+  const fixture = nativeFixture(t);
+  const beamId = "00000000-0000-4000-8000-000000000002";
+  // tsh 18.11 wording, seen live on 2026-12-07.
+  writeFileSync(join(fixture.dir, "tsh"), `#!${process.execPath}
+require('node:fs').appendFileSync(require('node:path').join(process.env.ONCALL_TEST_NATIVE, 'calls'), JSON.stringify(process.argv.slice(2)) + '\\n');
+process.stderr.write('ERROR: "beam" "${beamId}" does not exist');
+process.exit(1);
+`, { mode: 0o755 });
+  await removeBeam(beamId);
+  assert.equal(fixture.readCalls().length, 1);
 });

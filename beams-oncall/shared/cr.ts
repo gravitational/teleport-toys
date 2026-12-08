@@ -11,9 +11,14 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { parse as shellParse } from "shell-quote";
 import { z } from "zod";
 import { kubectlCommand, validateKubeConnectionArgs } from "./kubectl";
-import { requireVisibleText } from "./text";
+import { requireVisibleText, singleLine } from "./text";
 
 export const REASON_MAX_BYTES = 4096;
+/** Room a draft leaves for the executor block submit adds. From a thread beam, with three owners, it took 409 bytes.
+ * shortcut: assumes owner names under about 200 bytes and at most four owners; measure again if Beams nests deeper. */
+export const EXECUTOR_BLOCK_BYTES = 640;
+/** Slack's access request message shows the first 400 bytes of the reason and counts a backtick twice. */
+const SLACK_REASON_BYTES = 400;
 
 /**
  * The executor's operations. Each acts on exactly one step, chosen by the runner:
@@ -49,6 +54,8 @@ export const ExecutorRefSchema = z.object({
   /** Exact native investigator allowed to drive this executor alongside the owner. */
   caller: z.string().min(1).optional(),
   parent: z.string().min(1).optional(),
+  /** The executor's SSH owners as Beams listed them at creation, sorted. Beams lists everyone up the delegation chain. */
+  owners: z.array(z.string().min(1)).min(1).optional(),
 });
 
 /** The alert occurrence that prompted this change, attached by the investigator. */
@@ -76,7 +83,6 @@ export const CRSchema = z.object({
 export type Step = z.infer<typeof StepSchema>;
 export type CR = z.infer<typeof CRSchema>;
 export type ExecutorRef = z.infer<typeof ExecutorRefSchema>;
-export type AlertRef = z.infer<typeof AlertRefSchema>;
 
 export function parseCR(text: string): CR {
   const doc = parseYaml(text);
@@ -90,9 +96,30 @@ export function parseCR(text: string): CR {
   return cr;
 }
 
+/** Comment lines that fit in Slack's part of the reason: each step's run command in order, then the summary. */
+export function reasonPreview(cr: CR): string {
+  const comment = (line: string) => `# ${singleLine(line)}\n`;
+  const fits = (text: string) => Buffer.byteLength(text) + text.split("`").length - 1 <= SLACK_REASON_BYTES;
+  const n = cr.steps.length;
+  const hidden = (count: number) => comment(`${count} of ${n} steps not shown: read the full request`);
+  let preview = "";
+  for (const [i, step] of cr.steps.entries()) {
+    const next = preview + comment(`step ${i + 1}/${n}: ${step.run}`);
+    // Keep room to say how many steps are hidden, so a short preview never looks complete.
+    if (!fits(next + (i + 1 < n ? hidden(n - i - 1) : ""))) return preview + hidden(n - i);
+    preview = next;
+  }
+  // The summary is free text from the model, so it comes after the commands and is labeled.
+  const withSummary = preview + comment(`summary: ${cr.summary}`);
+  return fits(withSummary) ? withSummary : preview;
+}
+
+/** The plan as Access Request reason text. The executor runs only a request whose reason is exactly this text. */
 export function serializeCR(cr: CR): string {
   requireVisibleText(cr);
-  const text = stringifyYaml(cr, { lineWidth: 0 });
+  // Schema key order, so the executor rebuilds exactly this text from the plan it parses.
+  const canonical = CRSchema.parse(cr);
+  const text = reasonPreview(canonical) + stringifyYaml(canonical, { lineWidth: 0 });
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > REASON_MAX_BYTES) {
     throw new Error(

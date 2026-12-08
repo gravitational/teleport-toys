@@ -18,8 +18,6 @@ export const ProfileFields = {
   alertmanager_service: text.regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?::[a-z0-9-]+)?$/, "use namespace/service:port").optional(),
   beam_phase: text.optional(),
   model: text.regex(/^[^/\s]+\/\S+$/, "use provider/model-id").optional(),
-  thinking: z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).optional(),
-  request_duration: text.regex(/^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/, "use a duration such as 30m or 1h").optional(),
 };
 export const ProfileSchema = z.object(ProfileFields).strict().superRefine((profile, ctx) => {
   if (profile.approval_role && profile.beam_roles?.includes(profile.approval_role)) {
@@ -36,8 +34,7 @@ export type Settings = Profile & { proxy?: string };
 export const ENV_FIELDS = {
   beam_roles: "CR_BEAM_ROLES", approval_role: "CR_APPROVAL_ROLE", kube_cluster: "CR_KUBE_CLUSTER",
   alertmanager_service: "CR_ALERTMANAGER_SERVICE",
-  beam_phase: "CR_BEAM_PHASE", model: "CR_MODEL", thinking: "CR_THINKING",
-  request_duration: "CR_REQUEST_DURATION",
+  beam_phase: "CR_BEAM_PHASE", model: "CR_MODEL",
 } as const;
 
 export function environmentProfile(env: NodeJS.ProcessEnv): Partial<Profile> {

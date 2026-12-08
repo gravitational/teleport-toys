@@ -47,7 +47,10 @@ else if(a[2] === 'beams' && a[3] === 'ls') { if(data.beamListDenied) { console.e
 else if(a[2] === 'beams' && a[3] === 'exec') {
   const remote = a.slice(a.indexOf('--')+1);
   if(data.unreachable) { console.error('executor unavailable'); process.exit(255); }
-  if(remote[0] === 'tsh') console.log(JSON.stringify(data.requests));
+  if(remote[0] === 'tsh' && remote.includes('status')) console.log(JSON.stringify({active:data.assumed ? {active_requests:[data.assumed],valid_until:'2030-01-01T00:00:00Z'} : {}}));
+  else if(remote[0] === 'tsh' && data.assumed) { console.error('ERROR: bot should not have active requests'); process.exit(1); }
+  else if(remote[0] === 'tsh') console.log(JSON.stringify(data.requests));
+  else if(remote[0] === 'cat') console.log("PROXY=teleport.example.com:443\\nKUBE_CLUSTER=example\\nROLE=write");
   else if(remote[0] === 'node') {
     const decoded = require(${JSON.stringify(join(process.cwd(), "node_modules/shell-quote"))}).parse(remote.join(' '));
     const files = {
@@ -60,11 +63,12 @@ else if(a[2] === 'beams' && a[3] === 'exec') {
     Function('require','process',decoded[2])(read,process);
   }
   else if(remote[0] === 'bash') console.log(JSON.stringify({output:data.output,isError:false,status:data.status}));
+  else if(remote[0] === 'test') { if(data.tshError) { console.error('ERROR: ssh: handshake failed: EOF'); process.exit(1); } const check = require(${JSON.stringify(join(process.cwd(), "node_modules/shell-quote"))}).parse(remote.join(' ')).join(' '); process.exit(check === 'test ! -e /home/beams/plan-runner/state/initialized' && data.journalMissing ? 0 : 1); }
   else process.exit(93);
 } else if(a[2] === 'beams' && a[3] === 'scp') {
   const journal = a[4].includes('state.json');
   if(data.archiveFailure === 'both' || data.archiveFailure === (journal ? 'journal' : 'log')) process.exit(91);
-  fs.writeFileSync(a[5], journal ? JSON.stringify({version:1}) : JSON.stringify({msg:'command executed',argv:['kubectl','scale','deploy/web','--replicas=2'],phase:'COMPLETE',code:0})+'\\n');
+  fs.writeFileSync(a[5], journal ? JSON.stringify({version:1}) : data.log ?? JSON.stringify({msg:'command executed',argv:['kubectl','scale','deploy/web','--replicas=2'],phase:'COMPLETE',code:0})+'\\n');
 } else if(a[2] !== 'beams' || a[3] !== 'rm') process.exit(92);
 `, { mode: 0o755 });
   const calls = () => existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse) : [];
@@ -131,6 +135,20 @@ test("a reviewer sharing the submitter's laptop cache still lists requests witho
   assert.equal((await listCRs()).find(request => request.id === id)?.visibility, "reviewable");
 });
 
+test("an executor started from a beam binds to every owner Beams listed, and none of them may review it", async (t) => {
+  const owners = ["bot-beam-investigator", "bot-beam-thread", "operator@example.com"];
+  const chained = { ...plan, executor: { ...plan.executor, owner: "bot-beam-thread", caller: "bot-beam-investigator", parent: "investigator", owners } };
+  const f = fixture(t, { user: "bot-beam-thread", requests: [resource(id, chained)], beams: [{ id: "executor", uuid, owner: "bot-beam-investigator" }],
+    deployed: { request: id, plan: serializeCR(chained), owners: owners.join("\n") + "\n", nativeOwnership: true } });
+  assert.equal((await listCRs())[0].visibility, "owned");
+  await callOperation(id, "execute", () => {});
+  f.data.deployed.owners = "bot-beam-thread\nbot-beam-investigator\n"; f.save();
+  await assert.rejects(callOperation(id, "execute", () => {}), /owners \[bot-beam-investigator, bot-beam-thread\] do not match the reviewed binding \[bot-beam-investigator, bot-beam-thread, operator@example.com\]/);
+  f.data.user = "operator@example.com"; f.data.deployed.owners = owners.join("\n") + "\n"; f.save();
+  await assert.rejects(reviewCR(id, "approve", "Reviewed every step"), /separate submitter/, "an owner up the chain can open a shell in the executor");
+  assert.notEqual((await listCRs()).find((request) => request.id === id)?.visibility, "reviewable");
+});
+
 test("nested executors bind to the human SSH owner even after the parent investigator is removed", async (t) => {
   const nested = { ...plan, executor: { ...plan.executor, caller: "native-investigator", parent: "investigator" } };
   const f = fixture(t, { requests: [resource(id, nested)], beams: [{ id: "executor", uuid, owner: "native-investigator" }],
@@ -149,7 +167,9 @@ for (const failure of ["log", "journal", "both", undefined]) test(`teardown arch
     assert.notEqual(loadState(id)?.phase, "TORN_DOWN");
     assert.equal(f.calls().some(call => call.args[3] === "rm"), false);
   } else {
-    await teardown(id, () => {});
+    const lines = [];
+    await teardown(id, (line) => lines.push(line));
+    assert.ok(lines.includes(readFileSync(join(stateDir(), `${id}.summary.md`), "utf8").trimEnd()), "the summary itself is printed, not only its path");
     assert.equal(loadState(id).phase, "TORN_DOWN");
     assert.deepEqual(f.calls().filter(call => call.args[3] === "rm").map(call => call.args[4]), [uuid]);
     for (const suffix of ["exec.log", "exec-state.json", "summary.md"]) {
@@ -162,6 +182,54 @@ for (const failure of ["log", "journal", "both", undefined]) test(`teardown arch
     await teardown(id, () => {});
     assert.equal(loadState(id).phase, "TORN_DOWN", "retry can safely archive and remove the same executor");
   }
+});
+
+test("teardown's summary lists approval checks that refused to run", async (t) => {
+  fixture(t, { log: JSON.stringify({ ts: "2026-12-04T22:00:00Z", msg: "approval check failed", op: "execute", step: "restore", kind: "run", error: "access request is PENDING, not APPROVED" }) + "\n" });
+  await teardown(id, () => {});
+  const summary = readFileSync(join(stateDir(), `${id}.summary.md`), "utf8");
+  assert.match(summary, /## Refused before running: 1\n- 2026-12-04T22:00:00Z  access request is PENDING, not APPROVED/);
+});
+
+// The TUI submits from inside the investigator, so the laptop may have no record of the failed setup.
+for (const record of ["laptop", "none"]) test(`teardown removes an executor whose setup failed before it wrote a journal or log: ${record} record`, async (t) => {
+  const f = fixture(t, { archiveFailure: "both", journalMissing: true });
+  if (record === "laptop") saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan), phase: "BOOTSTRAP_FAILED" });
+  const lines = [];
+  await teardown(id, (line) => lines.push(line));
+  assert.equal(loadState(id).phase, "TORN_DOWN");
+  assert.deepEqual(f.calls().filter(call => call.args[3] === "rm").map(call => call.args[4]), [uuid]);
+  assert.match(lines.join("\n"), /setup had failed, removing the executor anyway: .*log\/summary not saved.*journal not saved/s);
+});
+
+test("teardown keeps the executor when tsh fails while checking whether setup ran", async (t) => {
+  const f = fixture(t, { archiveFailure: "both", tshError: true });
+  await assert.rejects(teardown(id, () => {}), /Executor retained; retry teardown/);
+  assert.equal(f.calls().some(call => call.args[3] === "rm"), false);
+});
+
+test("run stops with a clear message when approval takes too long, and runs nothing", async (t) => {
+  const f = fixture(t);
+  Object.assign(f.data.status, { phase: "READY", approved: false, approvalNote: "access request is PENDING, not APPROVED", available: [] }); f.save();
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  const original = globalThis.setTimeout;
+  let waits = 0;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => { if (ms === 10_000) { waits++; ms = 0; } return original(fn, ms, ...rest); });
+  await assert.rejects(runCR(id, () => {}), new RegExp(`^Error: stopped waiting for approval of request ${id} after 15 minutes \\(access request is PENDING, not APPROVED\\)\\. After a reviewer approves it, run npm run oncall -- run ${id} again\\.$`));
+  assert.equal(waits, 90);
+  assert.equal(f.calls().some(call => call.args.includes("--invocation")), false);
+});
+
+for (const note of ["access request is DENIED, not APPROVED", "access request expired at 2026-01-01T00:00:00Z", "request differs from the immutable deployed plan"]) test(`run stops at once on a request that can never be approved: ${note}`, async (t) => {
+  const f = fixture(t);
+  Object.assign(f.data.status, { phase: "READY", approved: false, approvalNote: note, available: [] }); f.save();
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid, plan: serializeCR(plan) });
+  let waits = 0;
+  const original = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => { if (ms === 10_000) { waits++; ms = 0; } return original(fn, ms, ...rest); });
+  await assert.rejects(runCR(id, () => {}), { message: `request ${id} cannot run (${note}). File a new change request.` });
+  assert.equal(waits, 0);
+  assert.equal(f.calls().some(call => call.args.includes("--invocation")), false);
 });
 
 test("a terminal run returns even when its request is no longer approved", async (t) => {
@@ -187,7 +255,34 @@ test("CLI request reasons and executor output cannot send terminal instructions"
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /steps:\\n- reviewed command/);
   assert.match(result.stdout, /Approving grants native-executor write directly/);
+  assert.match(result.stdout, /--- executor ---\n\{\n  "phase": "COMPLETE"/, "status includes the live executor steps");
   assert.doesNotMatch(result.stdout, /\x1b|\x9b/);
+  f.data.unreachable = true; f.save();
+  const offline = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
+  assert.equal(offline.code, 0, offline.stderr);
+  assert.match(offline.stdout, /executor unavailable: .*\n--- executor \(saved record\) ---/s, "an unreachable executor still shows the request and the saved record");
+});
+
+test("status finds the executor through Teleport when this computer has no record of it", async (t) => {
+  fixture(t);
+  const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /--- executor ---\n\{\n  "phase": "COMPLETE"/);
+});
+
+test("an executor that has assumed its request still lists it and shows it in status", async (t) => {
+  const f = fixture(t, { humanRequests: [], assumed: id });
+  saveState({ requestId: id, target: "kube", beam: "executor", beamUuid: uuid });
+  const [request] = await listCRs();
+  assert.equal(request.visibility, "owned");
+  assert.equal(request.state, "APPROVED");
+  assert.equal(request.accessExpiry, "2030-01-01T00:00:00Z");
+  assert.deepEqual(request.roles, ["write"]);
+  const result = await run([process.execPath, "--import", "tsx", "cli/oncall.ts", "status", id], { echo: false });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`request ${id}\\n.*roles:   write\\n.*state:   APPROVED`, "s"));
+  f.data.assumed = "00000000-0000-4000-8000-000000000009"; f.save();
+  assert.equal((await listCRs())[0].visibility, "snapshot", "a different assumed request proves nothing about this one");
 });
 
 test("cache paths require complete UUIDs", () => {

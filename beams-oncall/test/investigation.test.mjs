@@ -169,7 +169,7 @@ console.log(JSON.stringify(${JSON.stringify(auditRows)}));
   const env = {
     ...process.env, PATH: `${dir}:${process.env.PATH}`, ANTHROPIC_API_KEY: "test-placeholder",
     ANTHROPIC_BASE_URL: "http://gateway.invalid", NODE_OPTIONS: `--import ${JSON.stringify(preload)}`, TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer",
-    TELEPORT_IDENTITY_FILE: "/stale/identity", CR_THINKING: "off",
+    TELEPORT_IDENTITY_FILE: "/stale/identity",
   };
   // Exercise the actual service entry point unless testing the agent's turn budget.
   const command = extraArgs.length ? process.execPath : "bash";
@@ -198,6 +198,18 @@ test("one-shot investigator writes a draft and exits without another model call"
   assert.equal(fixture.result.outcome, "drafted");
   assert.equal(parseCR(readFileSync(join(fixture.dir, "cr.yaml"), "utf8")).alert.name, "TestAlert");
   assert.equal(readFileSync(join(fixture.dir, "exit-code"), "utf8").trim(), "0");
+});
+
+test("draft tool refuses a plan that leaves no room for the executor block", async (t) => {
+  const name = (i) => `deploy/api-${"a".repeat(100)}-${i}`;
+  const big = Array.from({ length: 6 }, (_, i) => ({ name: `scale-${i}`, run: `kubectl -n workload scale ${name(i)} --replicas=3`, rollback: `kubectl -n workload scale ${name(i)} --replicas=1`, verify: `kubectl -n workload rollout status ${name(i)} --timeout=90s` }));
+  const small = [{ name: "scale", run: "kubectl -n workload scale deploy/api --replicas=3", rollback: "kubectl -n workload scale deploy/api --replicas=1", verify: "kubectl -n workload rollout status deploy/api --timeout=90s" }];
+  // The first draft fits Teleport's 4096 bytes on its own but not with the executor block submit adds.
+  const f = await agentFixture(t, [{ name: "submit_change_request", input: { summary: "Scale api to restore availability", risk: "low", steps: big } },
+    { name: "submit_change_request", input: { summary: "Scale api", risk: "low", steps: small } }]);
+  assert.equal(f.code, 0, f.stderr);
+  assert.equal(f.requests, 2, "the oversized draft goes back to the model");
+  assert.equal(parseCR(readFileSync(join(f.dir, "cr.yaml"), "utf8")).steps.length, 1);
 });
 
 test("draft tool accepts only declared plan and step fields", async (t) => {

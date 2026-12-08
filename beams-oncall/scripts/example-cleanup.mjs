@@ -1,4 +1,5 @@
-// Retain every resource this helper previously created, without applying old RBAC.
+// Add the new manifest to the cleanup list, keeping what earlier runs created
+// (for example a rule in a monitoring namespace you have since changed).
 import { existsSync, readFileSync } from "node:fs";
 const [current, previous] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(current, "utf8"));
