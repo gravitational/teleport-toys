@@ -45,7 +45,7 @@ tsh login --proxy='example.beams.run'
 
 ## 1. Build the SRE phase
 
-The thread's beam starts from the `slack-sre` phase. It builds on `oncall-tools`, copies the `beams-oncall` folder from your clone into the image, installs its dependencies, prebuilds the app, and puts `oncall` on the `PATH`.
+The thread's beam starts from the `slack-sre` phase. [phase.yaml](phase.yaml) builds it in two stages on top of `oncall-tools`. `slack-sre-files` copies the `beams-oncall` folder from your clone into the image. `slack-sre` installs its dependencies, prebuilds the app, and puts `oncall` on the `PATH`.
 
 Update your clone of the repository, then build the phase from its top folder:
 
@@ -57,21 +57,14 @@ git pull
 tsh phase apply -f beams-slack-sre/phase.yaml --no-console
 ```
 
-CHECK: what the command prints when the image is ready (stage names and the last line).
+The command prints `Stage 1/2: copy Phase "slack-sre-files"` and `Stage 2/2: rebuild Phase "slack-sre"`, then `Applied 2 Phases.` when the image is ready, about a minute later.
 
 The image holds the `beams-oncall` folder as it was when you ran the command, runbooks included. Run the command again after you change a runbook.
 
 ## 2. Update the Slack app
 
-1. At <https://api.slack.com/apps>, open **Teleport Beams Bot**, then **App Manifest**. Replace the manifest with the contents of `beams-slack-plugin/slack-app-manifest.yaml` from your updated clone, and click **Save Changes**. The new manifest turns on interactivity, which the **Approve** and **Deny** buttons need.
-
-   CHECK: which history scopes the manifest adds for reading the message at the top of a thread. The current manifest already has `channels:history`, `groups:history` and `im:history`.
-
-2. If Slack asks you to reinstall the app, click **Reinstall to Workspace**.
-
-   CHECK: whether the bot token (`xoxb-...`) stays the same after the reinstall, or has to be saved again in `secrets/slack-bot-token`.
-
-3. The bot reads and posts only in channels it belongs to. Invite it to both channels:
+1. At <https://api.slack.com/apps>, open **Teleport Beams Bot**, then **App Manifest**. Replace the manifest with the contents of `beams-slack-plugin/slack-app-manifest.yaml` from your updated clone, and click **Save Changes**. The only change is interactivity, which the **Approve** and **Deny** buttons need. The bot reads the message at the top of a thread with the history scopes it already has.
+2. The bot reads and posts only in channels it belongs to. Invite it to both channels:
 
    ```text
    /invite @Teleport Beams Bot
@@ -140,7 +133,7 @@ Alertmanager posts to Slack with a Slack app of its own. The bot's token can rea
    /invite @Alertmanager
    ```
 
-3. Find the alerts channel's ID. In Slack, open the channel's details. The ID, such as `C0123456789`, is at the bottom of the **About** tab.
+3. Find the alerts channel's ID. In Slack, open the channel's details. The ID, such as `C0123456789`, is at the bottom of the **About** tab. Alerts have to go to a channel both apps are in. Sent to a user ID, they land in the Alertmanager app's direct messages, where the bot can't read them.
 4. Save the token as a Kubernetes secret in the `monitoring` namespace:
 
    **Local terminal**
@@ -161,13 +154,17 @@ Alertmanager posts to Slack with a Slack app of its own. The bot's token can rea
      --version "$version" --reuse-values -f beams-slack-sre/alertmanager-values.yaml
    ```
 
-   CHECK: that this upgrade applies cleanly on the chart version from the on-call guide, and that Alertmanager loads the new configuration.
+   Alertmanager restarts with the new configuration and logs `Completed loading of configuration file`.
 
-Alerts then appear in `#sre-alerts`. If no alert is firing, create the on-call guide's [demo alert](../beams-oncall/README.md#try-it-with-a-demo-alert).
+If no alert is firing, create the on-call guide's [demo alert](../beams-oncall/README.md#try-it-with-a-demo-alert). An alert appears in `#sre-alerts` about 30 seconds after it fires (the chart's `group_wait`), with a red bar, the alert's name as its title, and text like this one from the demo alert:
 
-The bot looks for the word `fingerprint` and the 16 hex characters after it, in any case, anywhere in the thread's first message. The template's `Fingerprint:` line gives it that.
+```text
+Example web service has fewer than two available replicas
+Namespace: oncall-example
+Fingerprint: 5d07194abccb609e
+```
 
-CHECK: what an alert message looks like in Slack.
+The bot looks for the word `fingerprint` and the 16 hex characters after it, in any case, anywhere in the thread's first message.
 
 ## 5. Investigate the alert
 
