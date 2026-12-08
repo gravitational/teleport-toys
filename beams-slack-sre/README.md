@@ -92,30 +92,30 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
    ```toml
    [review]
    app_token = "/var/lib/teleport/plugins/slack/slack-app-token"
-   # Approve and Deny buttons on access request messages.
    enabled = true
    allow_email_username_match = true
 
-   # CHECK: the section and key names for the SRE settings.
+   # On-call commands in alert threads: investigate, submit, run, done.
    [beams.sre]
-   # Phase and roles of the thread's beam.
    phase = "slack-sre"
    roles = "beam-user,oncall-reader"
-   # On-call settings, passed to oncall as CR_KUBE_CLUSTER, CR_ALERTMANAGER_SERVICE,
-   # CR_MODEL, CR_BEAM_ROLES, CR_BEAM_PHASE and CR_APPROVAL_ROLE.
-   kube_cluster = "example-k8s"
-   alertmanager_service = "monitoring/alertmanager-operated:9093"
-   model = "anthropic/claude-sonnet-5"
-   beam_roles = "beam-user,oncall-reader"
-   beam_phase = "oncall-tools"
-   approval_role = "oncall-writer"
+   # Settings for the oncall command in the thread's beam.
+   [beams.sre.env]
+   CR_KUBE_CLUSTER = "example-k8s"
+   CR_ALERTMANAGER_SERVICE = "monitoring/alertmanager-operated:9093"
+   CR_MODEL = "anthropic/claude-sonnet-5"
+   CR_BEAM_ROLES = "beam-user,oncall-reader"
+   CR_BEAM_PHASE = "oncall-tools"
+   CR_APPROVAL_ROLE = "oncall-writer"
 
    [role_to_recipients]
    "*" = ["beams-access"]
    "oncall-writer" = ["sre-approvals"]
    ```
 
-   A review counts for the Teleport user whose username is the reviewer's Slack email (`allow_email_username_match = true`). Use your cluster's name in Teleport for `kube_cluster`, and a model your cluster serves for `model`. Never put `oncall-writer` in either list of roles.
+   `[beams.sre]` sets the phase and roles of each thread's beam. The bot passes `[beams.sre.env]` to `oncall` in that beam as environment variables, the `CR_*` settings from [step 3 of the on-call guide](../beams-oncall/README.md#3-set-up-the-app). Use your cluster's name in Teleport for `CR_KUBE_CLUSTER`, and a model your cluster serves for `CR_MODEL`. Never put `oncall-writer` in either list of roles.
+
+   With `allow_email_username_match = true`, a click counts for the Teleport user whose username is the reviewer's Slack email address, the same match the bot uses for everyone else. The buttons ignore `[beams.users]`.
 
 3. Rebuild the bot with the new code, and recreate both containers, so the bot reads the new settings and `tbot` gets the new role:
 
@@ -127,7 +127,7 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
    docker compose logs -f
    ```
 
-   CHECK: that the recreated `tbot` gets `access-plugin-with-review`, and the log line that shows the bot is ready with reviews on.
+   The bot is ready when the log shows `Receiving Socket Mode events`, as before. Press Ctrl-C to stop following the log.
 
 ## 4. Send alerts to Slack
 
