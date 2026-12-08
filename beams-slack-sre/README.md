@@ -174,11 +174,9 @@ Reply in the alert's thread:
 @Teleport Beams Bot investigate
 ```
 
-The bot starts the thread's beam, which can take up to 3 minutes, then runs the investigation. An investigation stops after 20 minutes. The bot posts a draft change request, with the steps it would run, or a conclusion that no change is needed.
+The bot takes a message as an on-call command only when the whole text after the mention is `investigate`, `investigate <fingerprint>`, `submit`, `run` or `done`, in any case. Anything else, such as "investigate the payments alert", goes to the bot's usual work. In a channel, every on-call command needs the mention, even in a thread the bot already follows.
 
-CHECK: the bot's first reply, and how it shows the draft and the conclusion.
-
-CHECK: whether later commands in the thread still need the mention, or whether a plain `submit` reaches the bot.
+The bot replies ``Investigating alert `<fingerprint>`. This can take 20 minutes or more.`` It starts the thread's beam, which can take up to 3 minutes, then runs the investigation, which stops after 20 minutes. When it ends, the bot posts the investigation's summary and the draft change request in a code block, with the steps it would run, and ends with ``Say `submit` to file it for approval, or `done` to drop it.`` If the investigator finds that no change is needed, the bot posts its conclusion the same way and ends with ``Say `done` to clean up.``
 
 If your delegation session is missing or has expired, the bot first sends you a new command to connect, as in [step 5 of the Slack guide](../beams-slack-plugin/README.md#5-connect-your-slack-account).
 
@@ -188,6 +186,8 @@ If the message at the top of the thread holds more than one fingerprint, the bot
 @Teleport Beams Bot investigate <fingerprint>
 ```
 
+The investigation runs in your beam, so only you can `submit`, `run` or `done` in that thread, and nobody else can start another investigation there. Anyone else who tries gets a reply that names you. To investigate again yourself, type `done` first.
+
 ## 6. Submit the change request
 
 Read the draft. If its steps are right, submit it:
@@ -196,9 +196,9 @@ Read the draft. If its steps are right, submit it:
 @Teleport Beams Bot submit
 ```
 
-The executor beam starts and asks for `oncall-writer`. The request appears in `#sre-approvals` with **Approve** and **Deny** buttons.
+The bot replies ``Filing the change request. Starting the beam that will run it takes a few minutes.`` The executor beam starts and asks for `oncall-writer`. The request appears in `#sre-approvals` with **Approve** and **Deny** buttons, and the bot replies in the thread with the request's ID.
 
-CHECK: the bot's reply in the thread, and whether it gives the request ID.
+If `submit` fails after Teleport filed the request, the bot tells you, and `done` still removes the executor.
 
 ## 7. Review the request
 
@@ -206,13 +206,11 @@ The reviewer opens the request in `#sre-approvals` and checks it before clicking
 
 - **User** is a `bot-beam-…` user, the executor beam.
 - **Role** is `oncall-writer`.
-- **Reason** shows the change request's summary and the `run` command of each step. Slack shows only the first 400 bytes of a reason. The full change request, with each step's `verify` and `rollback` commands, is on the request's page in Teleport, or in `tsh request show REQUEST_ID`.
+- **Reason** starts with the `run` command of each step, then `# summary:` and the change request's summary. Slack shows only the first 400 bytes of a reason. When not every step fits, the last line says how many steps aren't shown.
 
-CHECK: whether the message links to the request's page or prints `tsh request review` commands instead.
+The preview leaves out each step's `rollback` command, manifests passed on stdin and the executor's owner list. Before approving, the reviewer opens the request with the message's **Link**, or runs `tsh request show REQUEST_ID`, and reads the whole change request. Its `executor.owners` lists the engineer, the thread's beam and the investigator.
 
-CHECK: what `executor.owner` names in the reason when the bot submits: the engineer, or the thread's beam.
-
-The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles. The bot replies under the request with the review, and the message shows the new status. Teleport's audit log records the review under the reviewer's name, submitted by the bot.
+The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles. The message's status changes to APPROVED or DENIED, the buttons go away, and a reply under the message names the reviewer. Teleport's audit log records the review under the reviewer's name, submitted by the bot.
 
 The approval gives `oncall-writer` to the executor for at most 30 minutes.
 
@@ -230,9 +228,9 @@ In the alert's thread:
 @Teleport Beams Bot run
 ```
 
-`run` waits up to 15 minutes for the approval, so you can type it before the reviewer clicks. After approval, the executor runs each step and its `verify` command. If a step fails, it rolls back the completed steps in reverse order. The bot posts the output, which ends with the change request's final state, such as `change request REQUEST_ID: COMPLETE`.
+`run` waits up to 15 minutes for the approval, so you can type it before the reviewer clicks, and the bot's first reply says so. After approval, the executor runs each step and its `verify` command. If a step fails, it rolls back the completed steps in reverse order.
 
-CHECK: what the bot posts while `run` waits, and whether it posts progress before the end.
+The bot posts nothing more until `run` ends. Then it posts the output in a code block: each command, its output, and last the change request's final state, such as `change request REQUEST_ID: COMPLETE`. Longer output keeps its last 2,800 bytes.
 
 If the request is denied, skip to `done`.
 
@@ -242,11 +240,15 @@ If the request is denied, skip to `done`.
 @Teleport Beams Bot done
 ```
 
-The bot removes the executor, the investigator and the thread's beam. It posts what `oncall teardown` prints, the executor's step summary, cut off at 2,800 bytes. That summary is the incident record. The executor's full log and journal go away with its beam. Removing the beams doesn't undo changes in the cluster.
+The bot posts what `oncall teardown` prints. That's the executor's step summary: the time window, the final state, each command with its exit code, and where to look in Teleport's audit log. Output longer than 2,800 bytes is cut off. Teardown removes the executor. The bot then deletes the investigator and the thread's beam, and says which beams it deleted. The executor's full log and journal go away with the beams, so the summary in the thread is the incident record. Removing the beams doesn't undo changes in the cluster.
 
-CHECK: the exact output of `done`.
+Teleport's audit log keeps the rest:
 
-CHECK: what Teleport's audit log keeps for these sessions.
+- Each command the bot ran, as an SSH session into the thread's beam under the engineer's name, with the whole command line, `CR_*` settings included, and its exit code. The log doesn't hold the commands' output.
+- The sessions the on-call app opened between its beams.
+- Every Kubernetes API call the investigator and the executor made. The executor's calls list `oncall-writer` among their roles.
+- The access request with its full reason, and the review.
+- Each beam's removal, and who removed it.
 
 ## Clean up
 
