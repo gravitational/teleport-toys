@@ -199,7 +199,7 @@ The bot posts each new Teleport access request to the channels in `[role_to_reci
    tctl bots update teleport-beams-bot --add-roles=access-plugin-with-review
    ```
 
-2. In `config.toml`, under `[review]`, uncomment `enabled = true` and `allow_email_username_match = true`. The second line matches the person who clicked to the Teleport user with their Slack email address, the same way the bot matches everyone else.
+2. In `config.toml`, under `[review]`, uncomment `enabled = true` and `allow_email_username_match = true`. With that second line, a click counts for the Teleport user whose username is exactly the clicker's Slack email address. The buttons ignore `[beams.users]`, so someone mapped only there gets `Request has already been resolved or expired` on every click. To match by Slack user ID instead, give each Teleport user a trait that holds their Slack user ID, and set `slack_user_id_trait` under `[review]` to the trait's name. The buttons check that trait first.
 3. Invite the bot to each channel in `[role_to_recipients]`, for example `/invite @Teleport Beams Bot`.
 4. Restart the bot with `docker compose restart`.
 
@@ -210,7 +210,7 @@ A reviewer whose roles can't review the request gets `Insufficient permissions t
 - Teleport roles and beam ownership apply, because every command runs as the user who asked. The bot writes each per-command certificate to a temporary file only it can read, and deletes it after use.
 - Work in a beam is an SSH command, so Teleport's audit log records the full command, prompt included. Quick answers show up as app sessions, and the bot also writes each question and answer into the user's newest beam so the text reaches the audit log.
 - The bot logs one `Beams bot request` line per request: who asked, the Teleport user it ran as, the kind of request and the request text. Set `omit_request_text = true` to leave the text out. Session IDs are never logged.
-- With review on, a click on **Approve** counts as a Teleport review by the user with the same email address as the Slack account. Teleport asks for no sign-in or MFA, so whoever controls a Slack account can approve requests as that Teleport user.
+- With review on, a click on **Approve** counts as a Teleport review by the Teleport user matched to the Slack account. Teleport asks for no sign-in or MFA, so whoever controls a Slack account can approve requests as that Teleport user. The `access-plugin-with-review` role lets the bot submit reviews for any user (`submit_for_users: ["*"]`), so whoever holds the bot's identity file can approve requests in the name of anyone whose roles allow the review.
 - After you approve a plan, Claude Code runs with permission checks off, so it uses any tool without asking. Codex, `/beams claude` and `/beams codex` run that way from the start. Whoever writes a prompt can reach anything the beam can reach, so give `beam-user` only to people you would trust with a shell in a beam.
 
 ## Troubleshooting
