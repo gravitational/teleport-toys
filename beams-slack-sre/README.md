@@ -278,14 +278,13 @@ Teleport's audit log keeps the rest:
    docker compose up -d --force-recreate
    ```
 
-   CHECK: that `tctl bots update` accepts `--set-roles` with this list.
-
-5. Delete the phase. Delete it before `oncall-tools`, which it builds on:
+5. Delete the two phases from step 1, `slack-sre` first, since it builds on `slack-sre-files`. Delete both before `oncall-tools`, which they build on:
 
    **Local terminal**
 
    ```sh
    tsh phase rm slack-sre
+   tsh phase rm slack-sre-files
    ```
 
 To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follow [Clean up in the on-call guide](../beams-oncall/README.md#clean-up). To remove the bot, follow [Clean up in the Slack guide](../beams-slack-plugin/README.md#clean-up).
@@ -293,25 +292,28 @@ To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follo
 ## Troubleshooting
 
 - **The request has no Approve or Deny buttons.** `enabled = true` is missing from `[review]`, or interactivity is off in the Slack app.
-- **A click gets the reply `Insufficient permissions to review request`.** Teleport found no persistent user with the reviewer's Slack email, the reviewer lacks `oncall-reviewer` or holds `oncall-reader`, or the Teleport bot lacks `access-plugin-with-review`.
-- **The request never appears in `#sre-approvals`.** Invite the bot to the channel, and check that `[role_to_recipients]` maps `oncall-writer` to it. CHECK: the error the bot logs when it isn't in the channel.
-- **No alerts appear in `#sre-alerts`.** Read Alertmanager's log with `kubectl -n monitoring logs -l app.kubernetes.io/name=alertmanager -c alertmanager`. CHECK: the log lines for an app that isn't in the channel and for a wrong token.
-- **The bot can't find a fingerprint, or finds no firing alert with it.** The command has to be in the thread of an Alertmanager message, and the alert has to be firing. A resolved alert can't be investigated. CHECK: the bot's reply in both cases.
+- **Every click gets `Request has already been resolved or expired`.** The reviewer's Slack email isn't a Teleport username. The buttons ignore `[beams.users]`.
+- **A click gets the reply `Insufficient permissions to review request`.** The reviewer lacks `oncall-reviewer` or holds `oncall-reader`, or the Teleport bot lacks `access-plugin-with-review`.
+- **The request never appears in `#sre-approvals`.** Invite the bot to the channel, and check that `[role_to_recipients]` maps `oncall-writer` to it.
+- **The bot logs `user was not found, cant directly notify` for each change request.** The bot also tries to message whoever filed a request, and here that's the executor beam, which has no Slack account. The request still reaches `#sre-approvals`, so you can ignore the line.
+- **No alerts appear in `#sre-alerts`.** Read Alertmanager's log with `kubectl -n monitoring logs -l app.kubernetes.io/name=alertmanager -c alertmanager`. A `Notify failed` line ends with Slack's error: `invalid_auth` means the token in the secret is wrong. Invite the Alertmanager app to the channel if it isn't there.
+- **``I couldn't find an alert fingerprint at the top of this thread.``** Type the command in the thread of an Alertmanager message, or name the fingerprint: `investigate <fingerprint>`.
+- **`no firing alert with fingerprint ... in Alertmanager ...`.** The alert has resolved, or it's silenced or inhibited. Only firing alerts can be investigated. Type `done` to remove the thread's beam.
 - **`stopped waiting for approval of request ... after 15 minutes`.** Nobody reviewed the request in time. After a reviewer approves it, type `run` again.
-- **`access request expired at ...`.** The approval ran out before every step ran. CHECK: how to file a new request from the thread (`submit` again, or `investigate` again).
+- **`access request expired at ...`.** The approval ran out before every step ran. The thread keeps its old request, so `submit` won't file another. Type `done`, then `investigate` and `submit` again.
 - **The investigation fails.** The investigator works as it does in the on-call guide, and so do its errors. See [Troubleshooting in the on-call guide](../beams-oncall/README.md#troubleshooting).
 
 ## Limitations
 
 - **A review from Slack carries no reason.** The button records only who approved or denied, and when.
-- **The draft can't be edited in Slack.** If a step is wrong, don't submit it. Type `done`, improve the runbook, and investigate again. CHECK: that `done` works before `submit`.
-- **One request per thread at a time.** An investigation can take 20 minutes. If you send more in that thread meanwhile, the bot keeps only the newest message and runs it next, as the [Slack guide](../beams-slack-plugin/README.md#limitations) describes.
+- **The draft can't be edited in Slack.** If a step is wrong, don't submit it. Type `done`, which removes the investigator and the thread's beam, improve the runbook, and investigate again.
+- **Only the engineer who typed `investigate` can go on with it.** Nobody can take it over, because it runs in that engineer's beam.
+- **One request per thread at a time.** An investigation can take 20 minutes, and `run` can wait 15 for approval. If you send more in that thread meanwhile, the bot keeps only the newest message and runs it next, as the [Slack guide](../beams-slack-plugin/README.md#limitations) describes.
 - **A cluster or role with `disconnect_expired_cert: true` cuts off long commands,** such as an investigation that runs past the bot's per-command certificate, `identity_ttl` (15 minutes by default).
-- **The summary in the thread is the only incident record.** The executor's full log and journal go away with its beam, and a summary longer than 2,800 bytes is cut off.
-- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. CHECK: what `done` posts after the thread's beam has expired.
+- **The summary in the thread is the only incident record.** The executor's full log and journal go away with its beam, and a summary longer than 2,800 bytes is cut off. Slack shows the summary's `#` headings as typed.
+- **The alert's title links to Alertmanager's address inside the cluster,** such as `http://monitoring-kube-prometheus-alertmanager.monitoring:9093`, which doesn't open from Slack.
+- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. After it expires, `done` can't tear down the change request or post its summary, and the executor beam stays until it expires on its own.
 - **The on-call app's limitations apply.** Approval gives `oncall-writer` to whoever asked, and a beam's owners can open a shell in it. See [Limitations in the on-call guide](../beams-oncall/README.md#limitations).
-
-CHECK: whether only the engineer who typed `investigate` can type `submit`, `run` and `done` in that thread.
 
 ## What's next?
 
