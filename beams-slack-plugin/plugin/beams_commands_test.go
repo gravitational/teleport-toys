@@ -28,7 +28,10 @@ import (
 
 	"github.com/gravitational/trace"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
+	"github.com/gravitational/teleport/api/fixtures"
+	delegationv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/delegation/v1"
 	"github.com/gravitational/teleport/api/types"
 	"github.com/gravitational/teleport/api/types/userloginstate"
 )
@@ -328,7 +331,7 @@ exit 1
 	require.Contains(t, trace.UserMessage(err), "API Error: 403 invalid session")
 	require.Contains(t, trace.UserMessage(err), "Process exited with status 1")
 
-	require.Equal(t, "…"+strings.Repeat("b", maxFailureOutput-1)+"c", outputTail(strings.Repeat("a", 50)+strings.Repeat("b", maxFailureOutput-1)+"c\n"))
+	require.Equal(t, "…"+strings.Repeat("b", maxFailureOutput-1)+"c", outputTail(strings.Repeat("a", 50)+strings.Repeat("b", maxFailureOutput-1)+"c\n", maxFailureOutput))
 
 	// A failed Codex run reports Codex's last error, not its JSON events.
 	script = `#!/bin/sh
@@ -348,4 +351,50 @@ exit 1
 	require.NoError(t, os.WriteFile(tshPath, []byte(script), 0o700))
 	_, _, err = s.codexForBot(t.Context(), "mine", "", "hi")
 	require.Equal(t, `Codex failed: requested model "x" is not supported`, trace.UserMessage(err))
+}
+
+func TestBeamsConfigChecksDurations(t *testing.T) {
+	newConfig := func() *Config {
+		c := &Config{Beams: BeamsConfig{Enabled: true, Proxy: "example.beams.run:443", PluginIdentity: "/identity", BotName: "teleport-beams-bot", RequiredRole: "beam-user"}}
+		c.Review.AppToken = "xapp-test"
+		return c
+	}
+	require.NoError(t, newConfig().checkAndSetBeamsDefaults())
+
+	c := newConfig()
+	c.Beams.ClaudeTimeout = "15 min"
+	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "invalid beams.claude_timeout")
+	c = newConfig()
+	c.Beams.CommandTTL = "-1m"
+	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "invalid beams.command_timeout")
+	c = newConfig()
+	c.Beams.IdentityTTL = "2h"
+	require.ErrorContains(t, c.checkAndSetBeamsDefaults(), "beams.identity_ttl must be 1h or less")
+}
+
+// otherUserDelegation issues certificates for someone other than the Slack
+// user, as if they pasted a colleague's delegation session ID.
+type otherUserDelegation struct {
+	delegationv1.DelegationSessionServiceClient
+}
+
+func (otherUserDelegation) GenerateCerts(context.Context, *delegationv1.GenerateCertsRequest, ...grpc.CallOption) (*delegationv1.GenerateCertsResponse, error) {
+	return &delegationv1.GenerateCertsResponse{Tls: []byte(fixtures.TLSCACertPEM)}, nil
+}
+
+func TestBotRefusesSomeoneElsesSession(t *testing.T) {
+	runner := BeamsCommandRunner{
+		Config: BeamsConfig{
+			TSHPath:     "/nonexistent/tsh",
+			ProfilesDir: t.TempDir(),
+			BotName:     "teleport-beams-bot",
+			IdentityTTL: "15m",
+			Users:       map[string]string{"UALICE": "alice@example.com"},
+		},
+		DelegationClient: otherUserDelegation{},
+	}
+	_, err := runner.Handle(t.Context(), "T1", "UALICE", "D1-1700000000.016000", testSessionID)
+	require.True(t, trace.IsAccessDenied(err), "%v", err)
+	require.ErrorContains(t, err, `expected "alice@example.com"`)
+	require.False(t, runner.Connected("T1", "UALICE"))
 }

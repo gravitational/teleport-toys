@@ -54,9 +54,6 @@ const (
 	// answering.
 	chatMaxReasoningTokens = 4096
 	chatTimeout            = 2 * time.Minute
-
-	defaultChatClaudeModel = "claude-sonnet-4-5"
-	defaultChatCodexModel  = "gpt-5"
 )
 
 // appLister lists Teleport resources; the plugin's Teleport client satisfies it.
@@ -69,6 +66,8 @@ type appLister interface {
 type llmApp struct {
 	Name       string
 	PublicAddr string
+	// Model is the first model the app lists, used unless the config names one.
+	Model string
 }
 
 // chatMessage is one turn of a chat thread. Images go to the model with the
@@ -99,7 +98,8 @@ Put tell lines first. After them, answer the rest of the request, or reply with 
 // request needs a coding agent in a beam instead, along with the earlier
 // conversation so the agent has context.
 //
-// actions are the tell actions the model asked for, to carry out either way.
+// actions are the tell actions the model asked for, sent only when it answers
+// itself: on handoff the agent in the beam sends its own.
 func (s beamsSession) chatTurn(ctx context.Context, historyPath, agent, text string, images []attachment) (reply string, handoff bool, history []chatMessage, actions []string, err error) {
 	history = readChatHistory(historyPath)
 	messages := append(append([]chatMessage{}, history...), chatMessage{Role: "user", Content: text, Images: images})
@@ -184,13 +184,16 @@ func callLLMApp(ctx context.Context, s beamsSession, agent string, messages []ch
 	if err != nil {
 		return "", trace.Wrap(err)
 	}
+	model := cmp.Or(s.runner.Config.ChatClaudeModel, app.Model)
+	if agent == agentCodex {
+		model = cmp.Or(s.runner.Config.ChatCodexModel, app.Model)
+	}
+	if model == "" {
+		return "", trace.NotFound("Teleport app %q lists no models", app.Name)
+	}
 	cert, sessionID, err := s.appCertificate(ctx, app)
 	if err != nil {
 		return "", trace.Wrap(err)
-	}
-	model := cmp.Or(s.runner.Config.ChatClaudeModel, defaultChatClaudeModel)
-	if agent == agentCodex {
-		model = cmp.Or(s.runner.Config.ChatCodexModel, defaultChatCodexModel)
 	}
 	last := messages[len(messages)-1]
 	s.logRequest(ctx, "chat", last.Content,
@@ -227,7 +230,11 @@ func (r BeamsCommandRunner) findLLMApp(ctx context.Context, name string) (llmApp
 			continue
 		}
 		if app := server.GetApp(); app.GetName() == name {
-			return llmApp{Name: app.GetName(), PublicAddr: app.GetPublicAddr()}, nil
+			found := llmApp{Name: app.GetName(), PublicAddr: app.GetPublicAddr()}
+			if llm := app.GetLLM(); llm != nil && len(llm.Models) > 0 {
+				found.Model = llm.Models[0].Name
+			}
+			return found, nil
 		}
 	}
 	return llmApp{}, trace.NotFound("no Teleport LLM app named %q", name)

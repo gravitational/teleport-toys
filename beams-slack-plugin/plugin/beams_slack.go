@@ -192,3 +192,45 @@ func (b Bot) PostBeamsThreadReply(ctx context.Context, channelID, threadTS, text
 		Post("chat.postMessage")
 	return trace.Wrap(err)
 }
+
+// ThreadParentText returns all the text in a thread's first message: its own
+// text and the text in its attachments and blocks, where an Alertmanager
+// template ends up. Slack needs the channels:history, groups:history or
+// im:history scope, depending on the conversation.
+func (b Bot) ThreadParentText(ctx context.Context, channelID, threadTS string) (string, error) {
+	var result struct {
+		APIResponse
+		Messages []any `json:"messages"`
+	}
+	_, err := b.client.NewRequest().
+		SetContext(ctx).
+		SetQueryParam("channel", channelID).
+		SetQueryParam("ts", threadTS).
+		SetQueryParam("limit", "1").
+		SetResult(&result).
+		Get("conversations.replies")
+	if err != nil {
+		return "", trace.Wrap(err)
+	}
+	if len(result.Messages) == 0 {
+		return "", trace.NotFound("Slack returned no message for the thread")
+	}
+	var texts []string
+	var collect func(v any)
+	collect = func(v any) {
+		switch v := v.(type) {
+		case string:
+			texts = append(texts, v)
+		case []any:
+			for _, item := range v {
+				collect(item)
+			}
+		case map[string]any:
+			for _, item := range v {
+				collect(item)
+			}
+		}
+	}
+	collect(result.Messages[0])
+	return strings.Join(texts, "\n"), nil
+}

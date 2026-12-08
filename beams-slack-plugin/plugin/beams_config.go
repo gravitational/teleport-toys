@@ -21,6 +21,7 @@ package slack
 import (
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gravitational/trace"
 
@@ -55,22 +56,26 @@ type BeamsConfig struct {
 	OmitRequestText bool `toml:"omit_request_text"`
 	// ClaudeSkipApproval lets Claude Code act on bot requests without the
 	// user approving a plan first. /beams claude never asks.
-	ClaudeSkipApproval bool `toml:"claude_skip_approval"`
-	// IncidentResponse turns on incident response for "live website is down":
-	// notifying the service owner, an incident number for the thread,
-	// and checking and starting nginx on the server behind the website.
-	IncidentResponse bool `toml:"incident_response"`
-	// IncidentSSHLogin is the login for that server; defaults to root.
-	IncidentSSHLogin string `toml:"incident_ssh_login"`
-	// ServiceOwner is the Slack name of the live website's owner, who
-	// gets direct messages about the issue and its fix.
-	ServiceOwner  string `toml:"service_owner"`
-	BotName       string `toml:"bot_name"`
-	DelegationTTL string `toml:"delegation_ttl"`
+	ClaudeSkipApproval bool   `toml:"claude_skip_approval"`
+	BotName            string `toml:"bot_name"`
+	DelegationTTL      string `toml:"delegation_ttl"`
 	// RequiredRole authorizes Slack users whose email matches a Teleport user
 	// holding this role. Users lists explicit Slack ID overrides.
 	RequiredRole string            `toml:"required_role"`
 	Users        map[string]string `toml:"users"`
+	// SRE turns on the on-call thread commands (beams_sre.go).
+	SRE SREConfig `toml:"sre"`
+}
+
+// SREConfig configures the investigate, submit, run and done commands. They
+// are on when Phase is set.
+type SREConfig struct {
+	// Phase and Roles start each thread's beam. Roles is a comma-separated
+	// list; empty uses tsh's default.
+	Phase string `toml:"phase"`
+	Roles string `toml:"roles"`
+	// Env holds the on-call CLI's CR_* settings, passed to it in the beam.
+	Env map[string]string `toml:"env"`
 }
 
 // checkAndSetBeamsDefaults validates [beams] and fills in its defaults. It
@@ -96,6 +101,25 @@ func (c *Config) checkAndSetBeamsDefaults() error {
 	}
 	if c.Beams.DelegationTTL == "" {
 		c.Beams.DelegationTTL = "168h"
+	}
+	// Checked here so a typo stops the plugin at startup instead of failing
+	// every request.
+	for key, value := range map[string]string{
+		"identity_ttl":    c.Beams.IdentityTTL,
+		"delegation_ttl":  c.Beams.DelegationTTL,
+		"command_timeout": c.Beams.CommandTTL,
+		"claude_timeout":  c.Beams.ClaudeTimeout,
+		"codex_timeout":   c.Beams.CodexTimeout,
+	} {
+		if value == "" {
+			continue
+		}
+		if d, err := time.ParseDuration(value); err != nil || d <= 0 {
+			return trace.BadParameter("invalid beams.%s %q: use a positive duration such as \"15m\"", key, value)
+		}
+	}
+	if ttl, _ := time.ParseDuration(c.Beams.IdentityTTL); ttl > time.Hour {
+		return trace.BadParameter("beams.identity_ttl must be 1h or less")
 	}
 	if c.Beams.Proxy == "" {
 		return trace.BadParameter("missing required value beams.proxy")

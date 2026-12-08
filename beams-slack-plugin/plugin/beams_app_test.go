@@ -26,7 +26,13 @@ import (
 	"time"
 
 	"github.com/gravitational/trace"
+	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/require"
+
+	delegationv1 "github.com/gravitational/teleport/api/gen/proto/go/teleport/delegation/v1"
+	"github.com/gravitational/teleport/api/types"
+	"github.com/gravitational/teleport/integrations/access/common"
+	"github.com/gravitational/teleport/integrations/access/common/teleport"
 )
 
 type fakeBeamsBot struct {
@@ -43,6 +49,9 @@ func (b *fakeBeamsBot) LookupEmailByUserID(context.Context, string) (string, err
 }
 
 func (b *fakeBeamsBot) BotUserID(context.Context) (string, error) { return "UBOT", nil }
+func (b *fakeBeamsBot) ThreadParentText(context.Context, string, string) (string, error) {
+	return "", nil
+}
 func (b *fakeBeamsBot) FindSlackPeople(context.Context, string) ([]SlackPerson, error) {
 	return nil, nil
 }
@@ -83,6 +92,34 @@ func (r *blockingRunner) Handle(_ context.Context, _, _, _, text string) (AskRes
 	return AskResult{Reply: "answer to " + text}, nil
 }
 
+// TestSRECommandNeedsMention: in an alert thread the bot follows, a bare
+// "done" said to a teammate must not tear the investigation down.
+func TestSRECommandNeedsMention(t *testing.T) {
+	runner := &blockingRunner{started: make(chan string, 10), release: make(chan struct{})}
+	app := &BeamsApp{conf: BeamsConfig{SRE: SREConfig{Phase: "slack-sre"}}, bot: &fakeBeamsBot{}, runner: runner, seen: newRecentSet(10), threads: newThreadQueue(), botUserID: "UBOT"}
+	ctx := t.Context()
+	said := BeamsMessageEvent{EventType: "message", TeamID: "T1", User: "U1", Channel: "C1", ThreadTS: "1.1", TS: "1.2", Text: "done"}
+	app.dispatch(ctx, said)
+	require.True(t, app.seen.add("C1-1.2"), "the bare done didn't run")
+
+	// A mention arrives as a message and as an app_mention. Only the mention runs it.
+	said.TS, said.Text = "1.3", "<@UBOT> done"
+	app.dispatch(ctx, said)
+	mention := said
+	mention.EventType = "app_mention"
+	app.dispatch(ctx, mention)
+	require.Equal(t, "done", <-runner.started)
+
+	dm := BeamsMessageEvent{EventType: "message", ChannelType: "im", TeamID: "T1", User: "U1", Channel: "D1", TS: "2.1", Text: "done"}
+	app.dispatch(ctx, dm)
+	require.Equal(t, "done", <-runner.started)
+
+	// Other follow-ups still run without a mention.
+	said.TS, said.Text = "1.4", "investigate further"
+	app.dispatch(ctx, said)
+	require.Equal(t, "investigate further", <-runner.started)
+}
+
 func TestBotOneRequestPerThread(t *testing.T) {
 	bot := &fakeBeamsBot{}
 	runner := &blockingRunner{started: make(chan string, 10), release: make(chan struct{})}
@@ -104,14 +141,21 @@ func TestBotOneRequestPerThread(t *testing.T) {
 	followUp.TS = "1.3"
 	app.handleMessage(ctx, followUp, "is it ready yet?")
 
+	// Someone else in the thread works in their own beams, so doesn't wait.
+	other := followUp
+	other.User, other.TS = "U2", "1.5"
+	app.handleMessage(ctx, other, "my question")
+
 	close(runner.release)
 	<-done
 
-	require.Equal(t, []string{"first", "is it ready yet?"}, runner.asks)
+	require.Equal(t, []string{"first", "my question", "is it ready yet?"}, runner.asks)
 	require.Equal(t, []string{
 		"On it. Working in your beam; this can take a few minutes.",
 		botBusyReply,
 		botBusyReply,
+		"On it. Working in your beam; this can take a few minutes.",
+		"answer to my question",
 		"answer to first",
 		"answer to is it ready yet?",
 	}, bot.replies)
@@ -216,4 +260,77 @@ func TestDownloadSlackFileRefusesOtherHosts(t *testing.T) {
 	require.ErrorContains(t, err, "refusing to download")
 	_, err = Bot{}.DownloadSlackFile(t.Context(), "http://files.slack.com/x", 10)
 	require.ErrorContains(t, err, "refusing to download")
+}
+
+type fakeReviewClient struct {
+	teleport.Client
+	mu      sync.Mutex
+	reviews []types.AccessReviewSubmission
+}
+
+func (c *fakeReviewClient) GetAccessRequests(context.Context, types.AccessRequestFilter) ([]types.AccessRequest, error) {
+	return nil, nil
+}
+
+func (c *fakeReviewClient) GetUser(_ context.Context, name string, _ bool) (types.User, error) {
+	return types.NewUser(name)
+}
+
+func (c *fakeReviewClient) SubmitAccessReview(_ context.Context, review types.AccessReviewSubmission) (types.AccessRequest, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reviews = append(c.reviews, review)
+	return nil, nil
+}
+
+func (c *fakeReviewClient) DelegationSessionServiceClient() delegationv1.DelegationSessionServiceClient {
+	return nil
+}
+
+// fakeSlackBot is the plugin's Bot as both apps see it.
+type fakeSlackBot struct {
+	*fakeBeamsBot
+	ReviewBot
+}
+
+func (b fakeSlackBot) GenerateWebSocketURL(context.Context) (string, error) { return "", nil }
+func (b fakeSlackBot) LookupEmailByUserID(context.Context, string) (string, error) {
+	return "alice@example.com", nil
+}
+
+// TestBeamsAppTakesReviewClicks checks that with Beams on, Approve clicks
+// arrive on the Beams app's Socket Mode connection and become reviews by the
+// person who clicked.
+func TestBeamsAppTakesReviewClicks(t *testing.T) {
+	var beamsApp *BeamsApp
+	for _, app := range (Bot{reviewConfig: ReviewConfig{Enabled: true, AllowEmailUsernameMatch: true}, beamsConfig: BeamsConfig{Enabled: true}}).SupportedApps() {
+		_, separate := app.(*ReviewApp)
+		require.False(t, separate, "review must not open its own Socket Mode connection")
+		if b, ok := app.(*BeamsApp); ok {
+			beamsApp = b
+		}
+	}
+	require.NotNil(t, beamsApp.review)
+
+	client := &fakeReviewClient{}
+	require.NoError(t, beamsApp.Init(&common.BaseApp{
+		Bot:       fakeSlackBot{fakeBeamsBot: &fakeBeamsBot{}},
+		APIClient: client,
+		Clock:     clockwork.NewFakeClock(),
+	}))
+
+	beamsApp.dispatch(t.Context(), BlockActionsEvent{
+		User:    User{ID: "UALICE"},
+		Actions: []Action{{ID: approveButtonID, BlockID: actionsBlockID, Value: "req-1"}},
+	})
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		return len(client.reviews) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	got := client.reviews[0]
+	require.Equal(t, "req-1", got.RequestID)
+	require.Equal(t, "alice@example.com", got.Review.Author)
+	require.True(t, got.Review.SubmittedOnBehalfOfAuthor)
+	require.Equal(t, types.RequestState_APPROVED, got.Review.ProposedState)
 }

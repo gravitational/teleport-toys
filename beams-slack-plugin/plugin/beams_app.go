@@ -31,6 +31,7 @@ import (
 	"github.com/gravitational/teleport/integrations/access/common"
 	"github.com/gravitational/teleport/integrations/lib"
 	"github.com/gravitational/teleport/integrations/lib/logger"
+	"github.com/gravitational/teleport/lib/utils"
 )
 
 // BeamsBot defines the Slack operations used by the Beams slash-command app.
@@ -43,6 +44,7 @@ type BeamsBot interface {
 	DownloadSlackFile(ctx context.Context, fileURL string, limit int64) ([]byte, error)
 	BotUserID(ctx context.Context) (string, error)
 	FindSlackPeople(ctx context.Context, query string) ([]SlackPerson, error)
+	ThreadParentText(ctx context.Context, channelID, threadTS string) (string, error)
 }
 
 type beamsRunner interface {
@@ -62,19 +64,26 @@ type BeamsApp struct {
 	job              lib.ServiceJob
 	// seen drops duplicate deliveries of the same Slack message.
 	seen *recentSet
-	// threads runs one bot request at a time per Slack thread.
+	// threads runs one bot request at a time per Slack thread and user.
 	threads *threadQueue
 	// botUserID is the bot's Slack user, whose mentions are dropped from
 	// requests.
 	botUserID string
+	// review handles Approve and Deny clicks on access requests when [review]
+	// is enabled. It uses this app's Socket Mode connection instead of its own,
+	// because Slack delivers each event to only one of an app's connections.
+	review *ReviewApp
 }
 
 // NewBeamsApp creates a Beams slash-command application.
-func NewBeamsApp(conf BeamsConfig) *BeamsApp {
+func NewBeamsApp(conf BeamsConfig, review ReviewConfig) *BeamsApp {
 	app := &BeamsApp{
 		conf:    conf,
 		seen:    newRecentSet(1000),
 		threads: newThreadQueue(),
+	}
+	if review.Enabled {
+		app.review = NewReviewApp(review)
 	}
 	app.job = lib.NewServiceJob(app.run)
 	return app
@@ -103,7 +112,20 @@ func (a *BeamsApp) Init(baseApp *common.BaseApp) error {
 		ClusterName:      a.bot.TeleportClusterName(),
 		FindPeople:       a.bot.FindSlackPeople,
 		Post:             a.bot.PostBeamsThreadReply,
+		ThreadParent:     a.bot.ThreadParentText,
 	}
+	if a.review == nil {
+		return nil
+	}
+	if err := a.review.Init(baseApp); err != nil {
+		return trace.Wrap(err)
+	}
+	// What ReviewApp.run sets up, minus its own Socket Mode connection.
+	cache, err := utils.NewFnCache(utils.FnCacheConfig{TTL: cacheTTL, Context: context.Background(), Clock: a.review.clock, ReloadOnErr: true})
+	if err != nil {
+		return trace.Wrap(err)
+	}
+	a.review.userCache = cache
 	return nil
 }
 
@@ -148,18 +170,7 @@ func (a *BeamsApp) run(ctx context.Context) error {
 		for {
 			select {
 			case interaction := <-a.socketModeClient.Interactions():
-				switch event := interaction.(type) {
-				case SlashCommandEvent:
-					if event.Command == "/beams" {
-						go a.handleSlashCommand(ctx, event)
-					}
-				case BeamsMessageEvent:
-					followUp := event.EventType == "message" && event.ThreadTS != "" &&
-						a.runner.FollowsThread(event.TeamID, event.User, event.Channel+"-"+event.ThreadTS)
-					if request, ok := botRequest(event, followUp, a.botUserID); ok && a.seen.add(event.Channel+"-"+event.TS) {
-						go a.handleMessage(ctx, event, request)
-					}
-				}
+				a.dispatch(ctx, interaction)
 			case <-ctx.Done():
 				return
 			}
@@ -167,6 +178,32 @@ func (a *BeamsApp) run(ctx context.Context) error {
 	}()
 
 	return trace.Wrap(a.socketModeClient.Run(ctx))
+}
+
+// dispatch starts the handler for one Socket Mode event.
+func (a *BeamsApp) dispatch(ctx context.Context, interaction InteractionEvent) {
+	switch event := interaction.(type) {
+	case SlashCommandEvent:
+		if event.Command == "/beams" {
+			go a.handleSlashCommand(ctx, event)
+		}
+	case BeamsMessageEvent:
+		followUp := event.EventType == "message" && event.ThreadTS != "" &&
+			a.runner.FollowsThread(event.TeamID, event.User, event.Channel+"-"+event.ThreadTS)
+		request, ok := botRequest(event, followUp, a.botUserID)
+		if _, _, sre := parseSRECommand(request); ok && followUp && sre && a.conf.SRE.Phase != "" {
+			// In an alert thread, "done" or "run" is often said to a teammate,
+			// so an on-call command needs a mention or a DM.
+			request, ok = botRequest(event, false, a.botUserID)
+		}
+		if ok && a.seen.add(event.Channel+"-"+event.TS) {
+			go a.handleMessage(ctx, event, request)
+		}
+	case BlockActionsEvent:
+		if a.review != nil {
+			go a.review.handleBlockActionsEvent(ctx, event)
+		}
+	}
 }
 
 func (a *BeamsApp) handleSlashCommand(ctx context.Context, event SlashCommandEvent) {
@@ -204,10 +241,12 @@ const botBusyReply = "Still working on your earlier request; I'll pick this up w
 
 func (a *BeamsApp) handleMessage(ctx context.Context, event BeamsMessageEvent, request string) {
 	threadTS := cmp.Or(event.ThreadTS, event.TS)
-	key := event.Channel + "-" + threadTS
-	// Only one Claude run per thread: concurrent runs in the same beam would
-	// each start without the other's context. Messages that arrive meanwhile
-	// are answered right away and the newest one runs next.
+	key := event.Channel + "-" + threadTS + "-" + event.User
+	// Only one run per thread and person: concurrent runs in the same beam
+	// would each start without the other's context. Each person works in their
+	// own beams, so people in one thread don't wait for each other. Messages
+	// that arrive meanwhile are answered right away and the newest one runs
+	// next.
 	if !a.threads.start(key, queuedMessage{event: event, request: request}) {
 		a.reply(ctx, event, threadTS, botBusyReply)
 		return
@@ -235,7 +274,7 @@ func (a *BeamsApp) runMessage(ctx context.Context, event BeamsMessageEvent, thre
 	// has to authorize the bot. Threads already working in a beam say so;
 	// others may get a quick chat answer, and the runner reports if the
 	// request moves to a beam.
-	if announce && !isInstantRequest(request) && a.runner.Connected(event.TeamID, event.User) {
+	if announce && !isBeamsIntroQuestion(request) && a.runner.Connected(event.TeamID, event.User) {
 		if a.runner.ThreadUsesBeam(event.TeamID, event.User, threadKey) {
 			a.reply(ctx, event, threadTS, beamWorkReply)
 		} else {

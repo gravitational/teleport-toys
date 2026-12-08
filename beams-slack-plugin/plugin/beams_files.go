@@ -108,7 +108,9 @@ func (s beamsSession) uploadAttachments(ctx context.Context, beam string, files 
 			os.Remove(local.Name())
 			return nil, trace.Wrap(err)
 		}
-		remote := beamUploadDir + "/" + name
+		// The temp file's random suffix keeps same-name files, like Slack's
+		// "image.png" for every pasted screenshot, from overwriting each other.
+		remote := beamUploadDir + "/" + strings.TrimPrefix(filepath.Base(local.Name()), "upload-") + "-" + name
 		// tsh beams scp does not create directories, so make one first.
 		_, err = s.userTSH(ctx, "beams", "exec", beam, "mkdir -p "+beamUploadDir)
 		if err == nil {

@@ -1,5 +1,5 @@
 diff --git a/integrations/access/slack/bot.go b/integrations/access/slack/bot.go
-index d0abf81..4d6a613 100644
+index d0abf81..753564e 100644
 --- a/integrations/access/slack/bot.go
 +++ b/integrations/access/slack/bot.go
 @@ -35,6 +35,7 @@ import (
@@ -22,12 +22,18 @@ index d0abf81..4d6a613 100644
  }
  
  // onAfterResponseSlack resty error function for Slack
-@@ -110,6 +114,9 @@ func (b Bot) SupportedApps() []common.App {
- 	if b.reviewConfig.Enabled {
+@@ -107,9 +111,14 @@ func (b Bot) SupportedApps() []common.App {
+ 		appAccesslist.NewApp(),
+ 	}
+ 
+-	if b.reviewConfig.Enabled {
++	// With Beams on, the Beams app takes review clicks on its own Socket Mode
++	// connection: Slack sends each event to only one of an app's connections.
++	if b.reviewConfig.Enabled && !b.beamsConfig.Enabled {
  		apps = append(apps, NewReviewApp(b.reviewConfig))
  	}
 +	if b.beamsConfig.Enabled {
-+		apps = append(apps, NewBeamsApp(b.beamsConfig))
++		apps = append(apps, NewBeamsApp(b.beamsConfig, b.reviewConfig))
 +	}
  	return apps
  }

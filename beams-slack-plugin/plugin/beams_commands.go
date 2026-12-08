@@ -96,6 +96,9 @@ type BeamsCommandRunner struct {
 	// recording a chat answer in a beam. It defaults to a new goroutine;
 	// tests replace it so they can wait for that work.
 	Background func(f func())
+	// ThreadParent returns the text of a Slack thread's first message, where
+	// SRE commands look for the alert.
+	ThreadParent func(ctx context.Context, channel, threadTS string) (string, error)
 }
 
 // beamsSession is the per-command execution context for one Slack user.
@@ -230,9 +233,6 @@ func (r BeamsCommandRunner) newSession(ctx context.Context, teamID, userID strin
 }
 
 func (s beamsSession) connect(ctx context.Context, args []string) (string, error) {
-	if s.runner.Config.BotName == "" {
-		return "", trace.BadParameter("delegation is not configured; set beams.bot_name")
-	}
 	if len(args) == 0 {
 		return s.runner.authorizationMessage("", "Run `/beams connect <session-id>` with the ID it prints.", s.username), nil
 	}
@@ -611,10 +611,11 @@ func (s beamsSession) tshOnce(ctx context.Context, identityPath string, args ...
 		// A command that fails in a beam, such as a coding agent hitting a
 		// model error, explains why on stdout, so keep the end of it.
 		detail := stderr
-		if tail := outputTail(outBuf.String()); tail != "" {
+		if tail := outputTail(outBuf.String(), maxFailureOutput); tail != "" {
 			detail = tail + "\n" + stderr
 		}
-		return "", stderr, trace.Wrap(err, detail)
+		// stdout too: a failed on-call command still ends it with its JSON result.
+		return stripANSI(outBuf.String()), stderr, trace.Wrap(err, detail)
 	}
 	return stripANSI(outBuf.String()), "", nil
 }
@@ -743,11 +744,11 @@ func cleanTSHError(stderr string) string {
 // maxFailureOutput bounds how much of a failed command's output is reported.
 const maxFailureOutput = 1000
 
-// outputTail returns the end of a failed command's output.
-func outputTail(stdout string) string {
-	tail := strings.TrimSpace(stripANSI(stdout))
-	if len(tail) > maxFailureOutput {
-		tail = "…" + strings.ToValidUTF8(tail[len(tail)-maxFailureOutput:], "")
+// outputTail returns the last max bytes of a command's output.
+func outputTail(out string, max int) string {
+	tail := strings.TrimSpace(stripANSI(out))
+	if len(tail) > max {
+		tail = "…" + strings.ToValidUTF8(tail[len(tail)-max:], "")
 	}
 	return tail
 }
@@ -823,9 +824,6 @@ func (r BeamsCommandRunner) mintDelegatedCerts(ctx context.Context, sessionID, u
 	if err != nil {
 		return nil, nil, trace.BadParameter("invalid beams.identity_ttl: %v", err)
 	}
-	if ttl <= 0 || ttl > time.Hour {
-		return nil, nil, trace.BadParameter("beams.identity_ttl must be between 1s and 1h")
-	}
 
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -894,7 +892,7 @@ func beamsHelp() string {
 /beams disconnect
 /beams status
 /beams ls
-/beams add [--region=<region>]
+/beams add [--region=<region>] [--phase=<phase>]
 /beams exec <name> <command...>
 /beams claude <name> [--continue] <prompt...>
 /beams codex <name> [--continue] <prompt...>
