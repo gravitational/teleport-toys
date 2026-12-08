@@ -181,7 +181,8 @@ function need(v: string | undefined, what: string): string {
 
 /** One line for scripts. Strings lose terminal controls, as in text output (tsh errors carry color codes). */
 function printJson(value: object): void {
-  console.log(JSON.stringify(value, (_key, item) => typeof item === "string" ? terminalText(item) : item));
+  // The log streamed before it may not end with a newline.
+  console.log("\n" + JSON.stringify(value, (_key, item) => typeof item === "string" ? terminalText(item) : item));
 }
 
 function print(...values: unknown[]): void {

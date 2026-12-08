@@ -9,7 +9,7 @@ import { run } from "../shared/teleport.ts";
 import { profileStateDir } from "../shared/settings.ts";
 import { saveConfig } from "../cli/config.ts";
 
-for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl", "agent-failure", "spoofed-log", "fingerprint", "missing-fingerprint", "packaged"]) {
+for (const scenario of ["retain", "cleanup", "setup-failure", "missing-kubectl", "agent-failure", "spoofed-log", "fingerprint", "missing-fingerprint", "packaged", "rm-failure"]) {
   test(`investigate CLI collects artifacts and scopes cleanup: ${scenario}`, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "oncall-investigation-cli-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -37,7 +37,7 @@ else if (args[2] === 'proxy') console.log(JSON.stringify([{labels:{alertname:'Ot
 else if (args[2] !== 'beams') process.exit(90);
 else if (args[3] === 'ls') console.log('[]');
 else if (args[3] === 'add') console.log(JSON.stringify({id:'investigator-beam',uuid}));
-else if (args[3] === 'rm') { if(args[4] !== uuid) process.exit(91); }
+else if (args[3] === 'rm') { if(args[4] !== uuid) process.exit(91); if(scenario === 'rm-failure') { console.error('permission denied'); process.exit(1); } }
 else if (args[3] === 'scp') {
  if(args[4].startsWith(uuid + ':')) fs.copyFileSync(${JSON.stringify(join(process.cwd(), "examples/change-request.yaml"))}, args[5]);
 }
@@ -46,8 +46,9 @@ else if (args[3] === 'exec') {
  if(args[4] !== uuid && !(args[4] === 'investigator-beam' && cmd[0] === 'true')) process.exit(92);
  if(cmd[0] === 'tsh') console.log(JSON.stringify({active:{username:'native-investigator'}}));
  else if(cmd[0] === 'node') console.log(JSON.stringify({result:['agent-failure','spoofed-log'].includes(scenario) ? {outcome:'failed',error:'model could not finish'} : {outcome:'drafted',summary:'Scale api'},exit:null}));
- else if(cmd[0] === 'bash' && scenario === 'setup-failure') { console.error('\x1b[31mERROR:\x1b[0m Kubernetes access denied'); process.exit(7); }
+ else if(cmd[0] === 'bash' && ['setup-failure','rm-failure'].includes(scenario)) { console.error('\x1b[31mERROR:\x1b[0m Kubernetes access denied'); process.exit(7); }
  else if(cmd[0] === 'bash' && scenario === 'missing-kubectl') { console.error('kubectl not found. Start beams from the tools phase built from phase.yaml.'); process.exit(1); }
+ else if(cmd[0] === 'beamctl' && cmd[1] === 'logs' && scenario === 'agent-failure') process.stdout.write('the log ends mid-line');
  else if(cmd[0] === 'beamctl' && cmd[1] === 'logs') console.log('native investigation log\\x1b[1A\\x1b[2K\\nInvestigation beam: unrelated-executor (00000000-0000-4000-8000-000000000099)');
  else if(!['true','tar','rm','bash','beamctl'].includes(cmd[0])) process.exit(93);
 }
@@ -92,7 +93,7 @@ else process.exit(94);
       return;
     }
     const source = scenario === "fingerprint" ? ["--fingerprint", "0123456789abcdef"] : scenario === "missing-fingerprint" ? ["--fingerprint", "ffffffffffffffff"] : [alert];
-    const json = ["agent-failure", "fingerprint", "missing-fingerprint", "setup-failure"].includes(scenario) ? ["--json"] : [];
+    const json = ["agent-failure", "fingerprint", "missing-fingerprint", "setup-failure", "rm-failure"].includes(scenario) ? ["--json"] : [];
     if (scenario === "packaged") { chmodSync(join(project, "dist"), 0o555); chmodSync(project, 0o555); }
     let result;
     try {
@@ -140,7 +141,11 @@ else process.exit(94);
       assert.equal(result.code, 1);
       if (scenario === "agent-failure") {
         assert.match(result.stderr, /retained for inspection/);
-        assert.deepEqual({ ...last(), error: undefined }, { outcome: "failed", summary: null, draft: null, conclusion: null, investigator: uuid, error: undefined }, "the retained beam is reported for removal");
+        assert.deepEqual({ ...last(), error: undefined }, { outcome: "failed", summary: null, draft: null, conclusion: null, investigator: uuid, error: undefined }, "the retained beam is reported for removal, even after a log without a final newline");
+      }
+      else if (scenario === "rm-failure") {
+        assert.match(last().error, /could not remove beam .*permission denied/s);
+        assert.equal(last().investigator, uuid, "a beam that could not be removed is reported");
       }
       else if (scenario === "missing-kubectl") {
         assert.match(result.stderr, /kubectl not found\. Start beams from the tools phase/);
@@ -156,9 +161,9 @@ else process.exit(94);
         }
       }
     }
-    assert.equal(removals.length, ["cleanup", "setup-failure", "missing-kubectl"].includes(scenario) ? 1 : 0);
+    assert.equal(removals.length, ["cleanup", "setup-failure", "missing-kubectl", "rm-failure"].includes(scenario) ? 1 : 0);
     assert.ok(removals.every((argv) => argv[4] === uuid));
     assert.equal(calls.some((argv) => argv.includes("publish")), false);
-    assert.equal(calls.some((argv) => argv.includes("start")), !["setup-failure", "missing-kubectl", "missing-fingerprint"].includes(scenario));
+    assert.equal(calls.some((argv) => argv.includes("start")), !["setup-failure", "missing-kubectl", "missing-fingerprint", "rm-failure"].includes(scenario));
   });
 }

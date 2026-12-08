@@ -99,7 +99,8 @@ export async function investigate(o: InvestigateOptions) {
     throw error;
   } finally {
     // Before startup, a failed setup has no investigation state worth retaining.
-    if (o.cleanup || !started) await removeBeam(beam.uuid);
+    // --json reports a beam that removal left behind.
+    if (o.cleanup || !started) await removeBeam(beam.uuid).catch((error) => { throw Object.assign(error, { investigator: beam.uuid }); });
   }
 }
 
