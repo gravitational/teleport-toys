@@ -189,3 +189,13 @@ else if(!['exec','scp'].includes(a[3])) process.exit(99);
   assert.equal(unfiled.code, 1);
   assert.equal(unfiled.stdout.trim(), "");
 });
+
+test("an executor whose bootstrap returns no valid request id is removed and not reported", async (t) => {
+  const f = await deployedSubmit(t, `if(owners) console.log('operator@example.com\\\\nnative-investigator');
+ else if(cmd[0]==='cat') console.log('not-a-uuid');
+ else if(!['true','tar','rm','bash'].includes(cmd[0])) process.exit(98);`);
+  assert.equal(f.result.code, 1);
+  assert.match(f.result.stderr, /did not return an Access Request id/);
+  assert.equal(f.result.stdout.trim(), "", "a bad id is never reported as a filed request");
+  assert.deepEqual(f.calls().filter((argv) => argv[3] === "rm").map((argv) => argv[4]), ["00000000-0000-4000-8000-000000000004"]);
+});
