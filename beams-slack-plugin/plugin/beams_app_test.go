@@ -92,6 +92,34 @@ func (r *blockingRunner) Handle(_ context.Context, _, _, _, text string) (AskRes
 	return AskResult{Reply: "answer to " + text}, nil
 }
 
+// TestSRECommandNeedsMention: in an alert thread the bot follows, a bare
+// "done" said to a teammate must not tear the investigation down.
+func TestSRECommandNeedsMention(t *testing.T) {
+	runner := &blockingRunner{started: make(chan string, 10), release: make(chan struct{})}
+	app := &BeamsApp{conf: BeamsConfig{SRE: SREConfig{Phase: "slack-sre"}}, bot: &fakeBeamsBot{}, runner: runner, seen: newRecentSet(10), threads: newThreadQueue(), botUserID: "UBOT"}
+	ctx := t.Context()
+	said := BeamsMessageEvent{EventType: "message", TeamID: "T1", User: "U1", Channel: "C1", ThreadTS: "1.1", TS: "1.2", Text: "done"}
+	app.dispatch(ctx, said)
+	require.True(t, app.seen.add("C1-1.2"), "the bare done didn't run")
+
+	// A mention arrives as a message and as an app_mention. Only the mention runs it.
+	said.TS, said.Text = "1.3", "<@UBOT> done"
+	app.dispatch(ctx, said)
+	mention := said
+	mention.EventType = "app_mention"
+	app.dispatch(ctx, mention)
+	require.Equal(t, "done", <-runner.started)
+
+	dm := BeamsMessageEvent{EventType: "message", ChannelType: "im", TeamID: "T1", User: "U1", Channel: "D1", TS: "2.1", Text: "done"}
+	app.dispatch(ctx, dm)
+	require.Equal(t, "done", <-runner.started)
+
+	// Other follow-ups still run without a mention.
+	said.TS, said.Text = "1.4", "what's left to do?"
+	app.dispatch(ctx, said)
+	require.Equal(t, "what's left to do?", <-runner.started)
+}
+
 func TestBotOneRequestPerThread(t *testing.T) {
 	bot := &fakeBeamsBot{}
 	runner := &blockingRunner{started: make(chan string, 10), release: make(chan struct{})}

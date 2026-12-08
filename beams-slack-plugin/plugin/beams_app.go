@@ -190,7 +190,13 @@ func (a *BeamsApp) dispatch(ctx context.Context, interaction InteractionEvent) {
 	case BeamsMessageEvent:
 		followUp := event.EventType == "message" && event.ThreadTS != "" &&
 			a.runner.FollowsThread(event.TeamID, event.User, event.Channel+"-"+event.ThreadTS)
-		if request, ok := botRequest(event, followUp, a.botUserID); ok && a.seen.add(event.Channel+"-"+event.TS) {
+		request, ok := botRequest(event, followUp, a.botUserID)
+		if _, _, sre := parseSRECommand(request); ok && followUp && sre && a.conf.SRE.Phase != "" {
+			// In an alert thread, "done" or "run" is often said to a teammate,
+			// so an on-call command needs a mention or a DM.
+			request, ok = botRequest(event, false, a.botUserID)
+		}
+		if ok && a.seen.add(event.Channel+"-"+event.TS) {
 			go a.handleMessage(ctx, event, request)
 		}
 	case BlockActionsEvent:
