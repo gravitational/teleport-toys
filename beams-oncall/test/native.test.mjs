@@ -297,3 +297,17 @@ if (!retrying) {
   assert.equal(fixture.readCalls().length, 2);
   assert.ok(fixture.readCalls().every((args) => args.at(-1) === beamId && args.includes("rm")));
 });
+
+test("teardown treats a beam that no longer exists as removed", async (t) => {
+  const { removeBeam } = await import("../cli/beamops.ts");
+  const fixture = nativeFixture(t);
+  const beamId = "00000000-0000-4000-8000-000000000002";
+  // tsh 18.11 wording, seen live on 2026-12-07.
+  writeFileSync(join(fixture.dir, "tsh"), `#!${process.execPath}
+require('node:fs').appendFileSync(require('node:path').join(process.env.ONCALL_TEST_NATIVE, 'calls'), JSON.stringify(process.argv.slice(2)) + '\\n');
+process.stderr.write('ERROR: "beam" "${beamId}" does not exist');
+process.exit(1);
+`, { mode: 0o755 });
+  await removeBeam(beamId);
+  assert.equal(fixture.readCalls().length, 1);
+});

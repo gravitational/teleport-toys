@@ -146,7 +146,7 @@ export async function removeBeam(beam: string): Promise<void> {
   // Native resource deletion can race the reconciler; retry comparison conflicts.
   for (let attempt = 0; attempt < 3; attempt++) {
     const removed = await run(["tsh", "--proxy", getProxy(), "beams", "rm", beam], { env: nativeEnv() });
-    if (removed.code === 0 || /not found/i.test(removed.stderr)) return;
+    if (removed.code === 0 || /not found|does not exist/i.test(removed.stderr)) return;
     if (attempt < 2 && /condition failed|concurrently|compare failed/i.test(removed.stderr)) {
       await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
       continue;
