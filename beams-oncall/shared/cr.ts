@@ -93,15 +93,22 @@ export function parseCR(text: string): CR {
   return cr;
 }
 
-/** Comment lines that fit in Slack's part of the reason: the summary, then each step's run command in order. */
+/** Comment lines that fit in Slack's part of the reason: each step's run command in order, then the summary. */
 export function reasonPreview(cr: CR): string {
+  const comment = (line: string) => `# ${singleLine(line)}\n`;
+  const fits = (text: string) => Buffer.byteLength(text) + text.split("`").length - 1 <= SLACK_REASON_BYTES;
+  const n = cr.steps.length;
+  const hidden = (count: number) => comment(`${count} of ${n} steps not shown: read the full request`);
   let preview = "";
-  for (const line of [cr.summary, ...cr.steps.map((step, i) => `step ${i + 1}/${cr.steps.length}: ${step.run}`)]) {
-    const next = `${preview}# ${singleLine(line)}\n`;
-    if (Buffer.byteLength(next) + next.split("`").length - 1 > SLACK_REASON_BYTES) break;
+  for (const [i, step] of cr.steps.entries()) {
+    const next = preview + comment(`step ${i + 1}/${n}: ${step.run}`);
+    // Keep room to say how many steps are hidden, so a short preview never looks complete.
+    if (!fits(next + (i + 1 < n ? hidden(n - i - 1) : ""))) return preview + hidden(n - i);
     preview = next;
   }
-  return preview;
+  // The summary is free text from the model, so it comes after the commands and is labeled.
+  const withSummary = preview + comment(`summary: ${cr.summary}`);
+  return fits(withSummary) ? withSummary : preview;
 }
 
 /** The plan as Access Request reason text. The executor runs only a request whose reason is exactly this text. */

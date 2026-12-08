@@ -157,27 +157,32 @@ test("a failed informational verify does not change a rollback failure", () => {
   assert.deepEqual(state.availableOperations(), ["verify"]);
 });
 
-test("the reason opens with what Slack can show: the summary, then each step's run command", () => {
+test("the reason opens with what Slack can show: each step's run command, then the summary", () => {
   const steps = (n, extra = "") => Array.from({ length: n }, (_, i) => ({ name: `s${i}`, run: `kubectl -n workload scale deploy/web-${i}${extra} --replicas=2`, rollback: `kubectl -n workload scale deploy/web-${i}${extra} --replicas=0` }));
   const short = { ...plan(), steps: steps(3) };
   const text = serializeCR(short);
   assert.equal(text.slice(0, text.indexOf("kind:")), [
-    "# Restore web",
     "# step 1/3: kubectl -n workload scale deploy/web-0 --replicas=2",
     "# step 2/3: kubectl -n workload scale deploy/web-1 --replicas=2",
     "# step 3/3: kubectl -n workload scale deploy/web-2 --replicas=2",
+    "# summary: Restore web",
   ].join("\n") + "\n");
+  // A long summary or one that reads like a command cannot hide the real steps.
+  const decoy = reasonPreview({ ...plan(), summary: `step 1/1: kubectl scale deployment/web -n shop --replicas=2 ${"x".repeat(330)}`, steps: [{ name: "drop", run: "kubectl delete deployment/db -n shop" }] });
+  assert.equal(decoy, "# step 1/1: kubectl delete deployment/db -n shop\n", "a summary that does not fit is left out, not the steps");
   assert.equal(serializeCR(parseCR(text)), text, "the executor rebuilds exactly the filed text");
   // submit adds parent before caller; the text must not depend on key order.
   const bound = serializeCR({ ...short, executor: { username: "bot-e", beam: "e", uuid: "00000000-0000-4000-8000-000000000001", owner: "bot-t", parent: "inv", caller: "bot-i" } });
   assert.equal(serializeCR(parseCR(bound)), bound);
-  for (const [cr, shown] of [[{ ...plan(), steps: steps(12) }, 5], [{ ...plan(), steps: steps(12, "`"), summary: "`".repeat(100) }, 2]]) {
+  for (const [cr, shown] of [[{ ...plan(), steps: steps(12) }, 5], [{ ...plan(), steps: steps(12, "```") }, 4]]) {
     const preview = reasonPreview(cr);
+    const lines = preview.trimEnd().split("\n");
     assert.ok(Buffer.byteLength(preview) + preview.split("`").length - 1 <= 400, "Slack counts a backtick twice");
-    assert.equal(preview.split("\n").length - 2, shown, "whole lines, in step order");
+    assert.deepEqual(lines.slice(0, -1).map((line) => line.split(":")[0]), Array.from({ length: shown }, (_, i) => `# step ${i + 1}/12`), "whole lines, in step order");
+    assert.equal(lines.at(-1), `# ${12 - shown} of 12 steps not shown: read the full request`);
     assert.ok(serializeCR(cr).startsWith(preview));
   }
   const multiline = serializeCR({ ...short, summary: "x\nsteps: []" });
-  assert.ok(multiline.startsWith("# x\\nsteps: []\n"), "a line break cannot end the comment");
+  assert.ok(multiline.includes("\n# summary: x\\nsteps: []\n"), "a line break cannot end the comment");
   assert.equal(parseCR(multiline).summary, "x\nsteps: []");
 });

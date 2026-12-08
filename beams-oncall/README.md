@@ -102,6 +102,8 @@ The approver must hold `oncall-reviewer` and neither of the other two roles, for
 
 To change who counts, edit `where`. It can test `reviewer.roles`, `reviewer.traits`, `request.roles`, `request.reason` and `request.system_annotations`, but not who filed the request or who started the beam. Swap `oncall-reader` for another role, or test a trait in `reviewer.traits`, as long as everyone who can submit still fails the test. Dropping the `oncall-reader` half lets on-call people approve their own changes. Dropping the `oncall-writer` half matters only if someone holds the write role without a request.
 
+Slack shows only the first 400 bytes of the reason, which hold the steps' `run` commands and the summary. Rollbacks, manifests passed on stdin and the owner list don't reach Slack, so open the full request with `tsh request show` or the web UI before you approve.
+
 ## 2. Build the tools phase
 
 A phase is an image your cluster builds from a file and rebuilds every 24 hours. See [Phases](https://www.beams.run/docs/phases/getting-started/). The investigator and executor beams start from the `oncall-tools` phase, which adds `kubectl` to the default image. If `oncall-tools` already exists in your cluster, skip this step.
@@ -172,7 +174,7 @@ From a script, `npm run oncall -- investigate alert.json` runs the same investig
 
 ## 5. Review and approve
 
-Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user, and `executor.owner` in the reason names the person who submitted it. `executor.owners` lists everyone Beams lets open a shell in the executor, and the executor refuses to run if that list changes. The reason starts with comment lines that repeat the summary and each step's `run` command, because Teleport's Slack plugin shows only the first 400 bytes of a reason. The executor runs only a request whose reason is exactly the text it deployed, comment lines included. In their terminal they run `tsh request show`, then one of the review commands:
+Get the request ID from Change Requests and send it to the reviewer. The reviewer signs in from their own computer and checks who asked for the request, the role (`oncall-writer`), and every command in the change request. An executor beam shows as a `bot-beam-…` user. From a laptop, `executor.owner` in the reason is the person who submitted the change. From a beam, such as a Slack thread's, it's that beam's `bot-beam-…` user, and the person appears only in `executor.owners`. `executor.owners` lists everyone Beams lets open a shell in the executor, and the executor refuses to run if that list changes. The reason starts with comment lines that list each step's `run` command and then the summary, because Teleport's Slack plugin shows only the first 400 bytes of a reason. When not every step fits, the last comment line says how many were left out. The executor runs only a request whose reason is exactly the text it deployed, comment lines included. In their terminal they run `tsh request show`, then one of the review commands:
 
 **Reviewer's terminal**
 
