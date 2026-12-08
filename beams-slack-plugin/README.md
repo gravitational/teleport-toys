@@ -226,7 +226,7 @@ A reviewer whose roles can't review the request gets `Insufficient permissions t
 
 ## Limitations
 
-- The bot works on one request per thread at a time. If you send more while it works, it keeps only the newest and runs it next.
+- The bot works on one request per person in each thread at a time. If you send more while it works, it keeps only the newest and runs it next.
 - Replies longer than 2,800 bytes are cut off with `… output truncated`.
 - `/beams disconnect` and stopping the bot don't end a session. `tsh` has no command to revoke one, so it stays valid until it expires.
 

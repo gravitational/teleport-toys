@@ -213,9 +213,10 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 			reply, err := s.sre(ctx, command, fingerprint, channel, threadTS, beams, threadPath)
 			if err != nil {
 				// The error can end with the command's output, which has model text too.
-				return AskResult{}, trace.Errorf("%s", noSlackPings(trace.UserMessage(err)))
+				return AskResult{}, trace.Errorf("%s", slackEscape(trace.UserMessage(err)))
 			}
-			return AskResult{Reply: noSlackPings(strings.Join(append(notes, reply), "\n\n"))}, nil
+			// The on-call replies escape command and model text themselves.
+			return AskResult{Reply: strings.Join(append(notes, reply), "\n\n")}, nil
 		}
 	}
 	if names, ok := removeTargets(text, beams, thread.beam); ok {

@@ -115,9 +115,9 @@ func TestSRECommandNeedsMention(t *testing.T) {
 	require.Equal(t, "done", <-runner.started)
 
 	// Other follow-ups still run without a mention.
-	said.TS, said.Text = "1.4", "what's left to do?"
+	said.TS, said.Text = "1.4", "investigate further"
 	app.dispatch(ctx, said)
-	require.Equal(t, "what's left to do?", <-runner.started)
+	require.Equal(t, "investigate further", <-runner.started)
 }
 
 func TestBotOneRequestPerThread(t *testing.T) {

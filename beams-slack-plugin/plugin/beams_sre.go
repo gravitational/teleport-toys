@@ -71,7 +71,9 @@ func parseSRECommand(text string) (command, fingerprint string, ok bool) {
 	case len(fields) == 1 && slices.Contains([]string{"investigate", "submit", "run", "done"}, command):
 		return command, "", true
 	case len(fields) == 2 && command == "investigate":
-		return command, strings.ToLower(trimSlackCode(fields[1])), true
+		// "investigate further" said to Claude isn't an on-call command.
+		fingerprint = strings.ToLower(trimSlackCode(fields[1]))
+		return command, fingerprint, fingerprintArg.MatchString(fingerprint)
 	}
 	return "", "", false
 }
@@ -185,8 +187,6 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 		default:
 			return fmt.Sprintf("This message has %d alerts: `%s`. Say which one to look at: `investigate <fingerprint>`.", len(found), strings.Join(found, "`, `")), nil
 		}
-	} else if !fingerprintArg.MatchString(fingerprint) {
-		return "That isn't an alert fingerprint. A fingerprint is 16 hexadecimal characters, as in the alert's `Fingerprint:` line.", nil
 	}
 
 	// Claim the thread before creating its beam, which takes a minute or more.
@@ -255,7 +255,7 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 	default:
 		reply := fmt.Sprintf("The investigation of alert `%s` failed.", fingerprint)
 		if result.Error != "" {
-			reply = fmt.Sprintf("The investigation of alert `%s` failed: %s", fingerprint, result.Error)
+			reply = fmt.Sprintf("The investigation of alert `%s` failed: %s", fingerprint, slackEscape(result.Error))
 		}
 		if st.Investigator != "" {
 			return reply + "\n\nSay `done` to clean up, then `investigate` to try again.", nil
@@ -266,7 +266,7 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 	if err != nil {
 		return "", trace.Wrap(err, "reading %s", file)
 	}
-	return fmt.Sprintf("%s\n```%s```\n%s", result.Summary, content, next), nil
+	return fmt.Sprintf("%s\n```%s```\n%s", slackEscape(result.Summary), slackEscape(content), next), nil
 }
 
 func (s beamsSession) sreSubmit(ctx context.Context, statePath string, st sreState) (string, error) {
@@ -295,7 +295,8 @@ func (s beamsSession) sreSubmit(ctx context.Context, statePath string, st sreSta
 		return "", trace.Wrap(err)
 	}
 	if runErr != nil {
-		return fmt.Sprintf("Filed change request `%s`, but setting up the beam that runs it failed: %s\n\nSay `done` to clean up.", st.RequestID, result.Error), nil
+		// error holds all of the executor setup's output.
+		return fmt.Sprintf("Filed change request `%s`, but setting up the beam that runs it failed: %s\n\nSay `done` to clean up.", st.RequestID, slackEscape(lastLine(result.Error))), nil
 	}
 	return fmt.Sprintf("Filed change request `%s` for approval. Once a reviewer approves it, say `run`.", st.RequestID), nil
 }
@@ -307,18 +308,19 @@ func (s beamsSession) sreRun(ctx context.Context, st sreState) (string, error) {
 	reportProgress(ctx, fmt.Sprintf("Running change request `%s`. If it isn't approved yet, I'll wait up to 15 minutes for a reviewer.", st.RequestID))
 	out, err := s.oncall(ctx, st.Beam, "run", st.RequestID)
 	if err != nil {
-		// The CLI's last error line says why. Its retry hint is for a terminal.
-		lines := strings.Split(trace.UserMessage(err), "\n")
-		for i := len(lines) - 1; i >= 0; i-- {
-			if why, ok := strings.CutPrefix(strings.TrimSpace(lines[i]), "error: "); ok {
+		// After 15 minutes without approval the CLI stops, and its retry hint
+		// is for a terminal. Other failures keep the output, so the steps that
+		// ran stay visible.
+		for _, line := range strings.Split(trace.UserMessage(err), "\n") {
+			if why, ok := strings.CutPrefix(strings.TrimSpace(line), "error: "); ok && strings.HasPrefix(why, "stopped waiting for approval") {
 				why, _, _ = strings.Cut(why, " After a reviewer approves it")
-				return fmt.Sprintf("Change request `%s` didn't finish: %s\n\nSay `run` after a reviewer approves it.", st.RequestID, why), nil
+				return fmt.Sprintf("Change request `%s` didn't finish: %s\n\nSay `run` after a reviewer approves it.", st.RequestID, slackEscape(why)), nil
 			}
 		}
 		return "", trace.Wrap(err, "running change request %s", st.RequestID)
 	}
 	// The end of the output, where the result is, to truncateSlackOutput's limit.
-	return codeBlock(outputTail(out, 2800)) + "\n\nSay `done` to clean up.", nil
+	return codeBlock(slackEscape(outputTail(out, 2800))) + "\n\nSay `done` to clean up.", nil
 }
 
 // sreDone tears down the change request's executor, then deletes the
@@ -334,19 +336,19 @@ func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, state
 	}
 	var notes, deleted []string
 	if st.RequestID != "" {
-		executorUp := st.Executor != "" && slices.ContainsFunc(beams, func(b map[string]any) bool { return b["uuid"] == st.Executor })
 		switch {
-		case threadBeamUUID != "" && (executorUp || st.Executor == ""):
-			// teardown saves the executor's log in the thread's beam, then deletes it.
+		case threadBeamUUID != "":
+			// teardown saves the executor's log in the thread's beam, then
+			// deletes the executor. It handles an executor that's already gone.
 			out, err := s.oncall(ctx, st.Beam, "teardown", st.RequestID)
 			if err != nil {
 				return "", trace.Wrap(err, "tearing down change request %s", st.RequestID)
 			}
 			// The step summary, posted now so a later failure here can't lose it.
-			reportProgress(ctx, noSlackPings(truncateSlackOutput(out)))
-		case threadBeamUUID != "":
-			notes = append(notes, fmt.Sprintf("The beam that ran change request `%s` was already gone, so there's no log or step summary.", st.RequestID))
-		case executorUp:
+			reportProgress(ctx, slackEscape(truncateSlackOutput(out)))
+		// The thread's beam is gone. The person's own list shows beams
+		// several levels down.
+		case st.Executor != "" && slices.ContainsFunc(beams, func(b map[string]any) bool { return b["uuid"] == st.Executor }):
 			if err := s.removeBeam(ctx, st.Executor); err != nil {
 				return "", trace.Wrap(err, "deleting the beam that runs change request %s", st.RequestID)
 			}
@@ -396,11 +398,9 @@ func (s beamsSession) removeBeam(ctx context.Context, beam string) error {
 	return nil
 }
 
-// noSlackPings stops model text from pinging a channel with <!channel>,
-// <!here> or <!everyone>.
-func noSlackPings(text string) string {
-	return strings.ReplaceAll(text, "<!", "&lt;!")
-}
+// slackEscape escapes command and model text the way Slack's docs say, so no
+// mention, channel ping or link in it renders.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 
 // oncall runs the on-call CLI in the thread's beam with the configured CR_*
 // settings. It returns stdout even when the command fails.
