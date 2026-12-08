@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { quote } from "shell-quote";
 import { getProxy } from "../shared/settings";
 import { firingAlertFile, investigate } from "./investigate";
-import { approvalWarning, callOperation, executorStatus, loadState, requestStatus, runCR, submit, teardown, type Operation } from "./ops";
+import { approvalWarning, callOperation, executorStatus, loadState, requestStatus, runCR, submit, teardown, type CRRun, type Operation } from "./ops";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -151,10 +151,12 @@ try {
       process.exit(2);
   }
 } catch (e) {
-  const err = e as Error & { investigator?: string };
+  const err = e as Error & { investigator?: string; run?: CRRun };
   if (values.json && cmd === "investigate") {
     printJson({ outcome: "failed", summary: null, draft: null, conclusion: null, investigator: err.investigator ?? null, error: err.message });
   }
+  // A filed request outlives the failure: report its executor so a script can tear it down.
+  if (values.json && cmd === "submit" && err.run) printJson({ requestId: err.run.requestId, executor: err.run.beamUuid, error: err.message });
   console.error(terminalText(`error: ${err.message}`));
   if (process.env.CR_DEBUG) console.error(terminalText(err.stack ?? err.message));
   process.exit(1);

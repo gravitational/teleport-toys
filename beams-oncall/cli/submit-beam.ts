@@ -14,5 +14,12 @@ applySettings({ proxy: self.proxy, ...ProfileSchema.parse({
   approval_role: requestedRole || self.approvalRole,
 }) });
 const { submit } = await import("./ops");
-const st = await submit(file, (line) => process.stderr.write(line + "\n"), self.alias, owner);
-console.log(JSON.stringify(st));
+try {
+  console.log(JSON.stringify(await submit(file, (line) => process.stderr.write(line + "\n"), self.alias, owner)));
+} catch (error) {
+  const failed = error as Error & { run?: unknown };
+  // A filed request outlives this process, so hand its executor to the caller.
+  if (failed.run) console.log(JSON.stringify(failed.run));
+  console.error(failed.message);
+  process.exit(1);
+}

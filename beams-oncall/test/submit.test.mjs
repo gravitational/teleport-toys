@@ -115,3 +115,77 @@ else if(!['exec','scp'].includes(a[3])) process.exit(99);
   assert.match(result.stderr, /Invalid UUID/);
   assert.deepEqual(readdirSync(f.home), [], "untrusted identifiers cannot escape or even initialize the cache");
 });
+
+/** Run the investigator's submit entry point; `exec` handles every beam command except tsh status. */
+async function deployedSubmit(t, exec) {
+  const f = fixture(t);
+  const project = join(f.dir, "project");
+  mkdirSync(project);
+  writeFileSync(join(project, "self.json"), JSON.stringify({ alias: "investigator-beam", uuid: "00000000-0000-4000-8000-000000000002", owner: "operator@example.com", kubeCluster: "investigated-cluster", approvalRole: "custom-write-role", proxy: "teleport.example.com:443", beamRoles: "tenant-read", phase: "tenant-tools" }));
+  for (const file of ["dist/plan-runner.mjs", "plan-runner/bootstrap.sh", "plan-runner/invoke.sh"]) {
+    mkdirSync(dirname(join(project, file)), { recursive: true });
+    writeFileSync(join(project, file), "fixture\n");
+  }
+  writeFileSync(join(f.dir, "tsh"), `#!${process.execPath}
+const fs = require('node:fs'), a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(join(f.dir, "calls"))}, JSON.stringify(a)+'\\n');
+if(a[2]==='status') console.log(JSON.stringify({active:{username:'native-investigator'}}));
+else if(a[3]==='add') console.log(JSON.stringify({id:'executor-beam',uuid:'00000000-0000-4000-8000-000000000004'}));
+else if(a[3]==='exec') {
+ const cmd=a.slice(a.indexOf('--')+1), owners=cmd.join(' ')==='cat /etc/teleport-beam/owners';
+ if(cmd[0]==='tsh') console.log(JSON.stringify({active:{username:'native-executor',roles:['tenant-read']}}));
+ else { ${exec} }
+}
+else if(!['scp','rm'].includes(a[3])) process.exit(99);
+`, { mode: 0o755 });
+  const result = await run([process.execPath, "--import", "tsx", "cli/submit-beam.ts", "examples/change-request.yaml", "investigator-beam", "operator@example.com"], {
+    env: { ...f.env, ONCALL_PROJECT_DIR: project, ONCALL_PACKAGED: "1", TELEPORT_LOGIN_AGENT_DIR: "/test/native-signer" }, echo: false,
+  });
+  return { ...f, result };
+}
+
+for (const [owners, refusal] of [["console.log('')", /lists no SSH owners/], ["{ console.error('cat: Permission denied'); process.exit(1); }", /Permission denied/]]) {
+  test(`submission removes an executor whose owners file is ${refusal.source.includes("no") ? "empty" : "unreadable"}`, async (t) => {
+    const f = await deployedSubmit(t, `if(owners) ${owners}
+ else if(cmd[0]==='cat') { console.error('No such file'); process.exit(1); }
+ else if(!['true','tar','rm','bash'].includes(cmd[0])) process.exit(98);`);
+    assert.equal(f.result.code, 1);
+    assert.match(f.result.stderr, refusal);
+    assert.equal(f.result.stdout.trim(), "", "nothing was filed, so there is no executor to report");
+    assert.deepEqual(f.calls().filter((argv) => argv[3] === "rm").map((argv) => argv[4]), ["00000000-0000-4000-8000-000000000004"]);
+    assert.equal(f.calls().some((argv) => argv.includes("/home/beams/plan-runner/bootstrap.sh")), false, "no request is filed");
+  });
+}
+
+test("a submission that fails after filing its request reports the executor", async (t) => {
+  const requestId = "00000000-0000-4000-8000-000000000003";
+  const f = await deployedSubmit(t, `if(owners) console.log('operator@example.com\\\\nnative-investigator');
+ else if(cmd[0]==='cat') console.log('${requestId}');
+ else if(cmd[0]==='bash') { console.error('plan-runner init failed'); process.exit(1); }
+ else if(!['true','tar','rm'].includes(cmd[0])) process.exit(98);`);
+  assert.equal(f.result.code, 1);
+  assert.match(f.result.stderr, /plan-runner init failed/);
+  const filed = JSON.parse(f.result.stdout.trim().split("\n").at(-1));
+  assert.deepEqual([filed.requestId, filed.beamUuid, filed.phase], [requestId, "00000000-0000-4000-8000-000000000004", "BOOTSTRAP_FAILED"]);
+  assert.equal(f.calls().some((argv) => argv[3] === "rm"), false, "the executor stays for teardown");
+
+  // The thread's side passes it on as the submit JSON line, and prints none when nothing was filed.
+  const g = fixture(t);
+  writeFileSync(join(g.dir, "tsh"), `#!${process.execPath}
+const a = process.argv.slice(2);
+if(a[2]==='status') console.log(JSON.stringify({active:{username:'operator@example.com'}}));
+else if(a[3]==='exec' && a.includes('status')) console.log(JSON.stringify({active:{username:'native-investigator',roles:['tenant-read']}}));
+else if(a[3]==='exec' && a.includes('bash')) { if(process.env.FILED) console.log(process.env.FILED); console.error('plan-runner init failed'); process.exit(1); }
+else if(!['exec','scp'].includes(a[3])) process.exit(99);
+`, { mode: 0o755 });
+  const submit = (env) => run([process.execPath, "--import", "tsx", "cli/oncall.ts", "submit", "examples/change-request.yaml", "--parent", "investigator-beam", "--json"], { env: { ...g.env, ...env }, echo: false });
+  const reported = await submit({ FILED: f.result.stdout.trim() });
+  assert.equal(reported.code, 1);
+  const line = JSON.parse(reported.stdout.trim().split("\n").at(-1));
+  assert.deepEqual({ ...line, error: undefined }, { requestId, executor: "00000000-0000-4000-8000-000000000004", error: undefined });
+  assert.match(line.error, /plan-runner init failed/);
+  assert.ok(readdirSync(profileStateDir("teleport.example.com:443", join(g.home, ".oncall"))).includes(`${requestId}.json`), "teardown can find the executor from this side");
+  const unfiled = await submit({});
+  assert.equal(unfiled.code, 1);
+  assert.equal(unfiled.stdout.trim(), "");
+});

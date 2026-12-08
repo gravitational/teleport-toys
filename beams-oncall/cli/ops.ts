@@ -73,8 +73,18 @@ export async function submit(file: string, emit: Emit = stdout, parentBeam?: str
     const { beamScp } = await import("./beamops");
     await beamScp(file, parentBeam, remotePlan);
     try {
-      const result = await beamExecOk(parentBeam, ["bash", "/home/beams/investigate/submit-cr.sh", remotePlan, parentBeam, owner, approvalRole]);
-      const submitted = RunSchema.parse(JSON.parse(result.trim().split("\n").filter((line) => line.startsWith("{")).at(-1)!));
+      const argv = ["bash", "/home/beams/investigate/submit-cr.sh", remotePlan, parentBeam, owner, approvalRole];
+      const result = await beamExec(parentBeam, argv);
+      const line = result.stdout.trim().split("\n").filter((text) => text.startsWith("{")).at(-1);
+      if (result.code !== 0) {
+        const error = new Error(`in beam ${parentBeam}: ${argv.join(" ")} failed (exit ${result.code}): ${result.stderr.trim() || result.stdout.trim()}`);
+        // The investigator prints its executor when the request was filed before the failure.
+        if (!line) throw error;
+        const filed = RunSchema.parse(JSON.parse(line));
+        saveState(filed);
+        throw Object.assign(error, { run: filed });
+      }
+      const submitted = RunSchema.parse(JSON.parse(line!));
       if (!submitted.beamUuid || !submitted.beam) throw new Error("investigator returned an invalid executor binding");
       saveState(submitted);
       return submitted;
@@ -121,8 +131,9 @@ export async function submit(file: string, emit: Emit = stdout, parentBeam?: str
     for (const line of boot.split("\n")) {
       if (line.trim()) emit(line);
     }
-    executor.requestId = (await beamExecOk(beam.id, ["cat", "/home/beams/plan-runner/request-id"])).trim();
-    if (!/^[0-9a-f-]{36}$/.test(executor.requestId)) throw new Error("bootstrap did not return an Access Request id");
+    const requestId = (await beamExecOk(beam.id, ["cat", "/home/beams/plan-runner/request-id"])).trim();
+    if (!/^[0-9a-f-]{36}$/.test(requestId)) throw new Error("bootstrap did not return an Access Request id");
+    executor.requestId = requestId;
     executor.plan = serializeCR(withExecutor);
     executor.phase = "PENDING_APPROVAL";
     saveState(executor);
@@ -141,6 +152,7 @@ export async function submit(file: string, emit: Emit = stdout, parentBeam?: str
       }
     }
     if (!executor.requestId) await removeBeam(beam.uuid).catch(() => {});
+    else Object.assign(error as Error, { run: executor });
     throw error;
   }
 }
