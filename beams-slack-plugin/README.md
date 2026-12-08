@@ -181,7 +181,7 @@ All settings are under `[beams]` in `config.toml`. These are the ones you might 
 | `chat_claude_model`, `chat_codex_model` | the first model the cluster's app lists | Models for quick answers |
 | `disable_chat` | `false` | Sends every request to a beam |
 | `delegation_ttl` | `168h` | Session length in the command the bot sends |
-| `[beams.sre]` `phase` | none | Turns on the on-call commands `investigate`, `submit`, `run` and `done` in alert threads, and starts each thread's beam from this phase. The [Teleport Slack SRE](https://github.com/gravitational/teleport-toys/tree/main/beams-slack-sre) guide sets this up. |
+| `[beams.sre]` `phase` | none | Turns on the on-call commands `investigate`, `submit`, `run` and `done` in alert threads, and starts each thread's beam from this phase. The commands need a mention or a DM, even in a thread the bot follows. Other requests use a beam from this phase only when they name it. The [Teleport Slack SRE](https://github.com/gravitational/teleport-toys/tree/main/beams-slack-sre) guide sets this up. |
 | `[beams.sre]` `roles` | the default roles for new beams | Comma-separated roles for each thread's beam |
 | `[beams.sre.env]` | none | `CR_*` settings for the `oncall` command in the thread's beam |
 

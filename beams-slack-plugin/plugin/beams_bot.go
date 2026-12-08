@@ -273,7 +273,7 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 				if err := writeThreadState(threadPath, threadState{agent: agent}); err != nil {
 					return AskResult{}, trace.Wrap(err)
 				}
-				if beam, _ := chooseBeam(beams, "", ""); beam != "" {
+				if beam, _ := chooseBeam(beams, "", "", r.Config.SRE.Phase); beam != "" {
 					// After the answer is posted, so chat stays fast.
 					record := func() { s.recordChatInBeam(context.WithoutCancel(ctx), beam, agent, text, reply) }
 					if s.runner.Background != nil {
@@ -295,7 +295,7 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		reportProgress(ctx, "This needs a computer, so I'm working in one of your beams. This can take a few minutes.")
 	}
 
-	name, continued := chooseBeam(beams, thread.beam, text)
+	name, continued := chooseBeam(beams, thread.beam, text, r.Config.SRE.Phase)
 	// Only continue a conversation the same agent already has in this beam
 	// for this thread. Threads saved without a conversation ID start fresh.
 	if name != thread.beam || thread.fresh || agent != thread.agent || thread.session == "" {
@@ -708,8 +708,9 @@ func namesBeam(beams []map[string]any, text string) bool {
 
 // chooseBeam picks the beam for a request: the thread's beam, a beam named in
 // the request, or the user's newest beam. continued reports whether the
-// thread already has a Claude conversation in that beam.
-func chooseBeam(beams []map[string]any, threadBeam, text string) (name string, continued bool) {
+// thread already has a Claude conversation in that beam. srePhase is
+// [beams.sre] phase.
+func chooseBeam(beams []map[string]any, threadBeam, text, srePhase string) (name string, continued bool) {
 	var newest, newestExpiry string
 	for _, beam := range beams {
 		id, _ := beam["id"].(string)
@@ -722,9 +723,12 @@ func chooseBeam(beams []map[string]any, threadBeam, text string) (name string, c
 		if strings.Contains(text, id) {
 			name = id
 		}
-		// Beams that other beams started, such as an on-call executor, aren't
-		// the user's to work in unless they name one.
-		if owner, _ := beam["owner"].(string); strings.HasPrefix(owner, "bot-beam-") {
+		// Beams that other beams started, such as an on-call executor, and
+		// alert threads' beams, which done deletes, aren't the user's to work
+		// in unless they name one. tsh shows a phase as "<name>:<version>".
+		owner, _ := beam["owner"].(string)
+		phase, _ := beam["phase"].(string)
+		if strings.HasPrefix(owner, "bot-beam-") || srePhase != "" && (phase == srePhase || strings.HasPrefix(phase, srePhase+":")) {
 			continue
 		}
 		if expires, _ := beam["expires"].(string); newest == "" || expires > newestExpiry {

@@ -71,26 +71,35 @@ func TestChooseBeam(t *testing.T) {
 		{"id": "old", "expires": "2026-10-02T01:00:00Z"},
 		{"id": "new", "expires": "2026-10-02T09:00:00Z"},
 	}
-	name, continued := chooseBeam(beams, "old", "anything")
+	name, continued := chooseBeam(beams, "old", "anything", "")
 	require.Equal(t, "old", name)
 	require.True(t, continued)
 
-	name, continued = chooseBeam(beams, "gone", "do it in old please")
+	name, continued = chooseBeam(beams, "gone", "do it in old please", "")
 	require.Equal(t, "old", name)
 	require.False(t, continued)
 
-	name, _ = chooseBeam(beams, "", "make a page")
+	name, _ = chooseBeam(beams, "", "make a page", "")
 	require.Equal(t, "new", name)
 
-	name, _ = chooseBeam(nil, "", "make a page")
+	name, _ = chooseBeam(nil, "", "make a page", "")
 	require.Empty(t, name)
 
 	// A beam another beam started is used only when named.
 	beams = append(beams, map[string]any{"id": "executor", "owner": "bot-beam-1234", "expires": "2026-10-02T10:00:00Z"})
-	name, _ = chooseBeam(beams, "", "make a page")
+	name, _ = chooseBeam(beams, "", "make a page", "")
 	require.Equal(t, "new", name)
-	name, _ = chooseBeam(beams, "", "look in executor")
+	name, _ = chooseBeam(beams, "", "look in executor", "")
 	require.Equal(t, "executor", name)
+
+	// An alert thread's beam is used only when named, because done deletes it.
+	beams = append(beams, map[string]any{"id": "incident", "phase": "slack-sre", "expires": "2026-10-02T11:00:00Z"}, map[string]any{"id": "outage", "phase": "slack-sre:v2", "expires": "2026-10-02T12:00:00Z"})
+	name, _ = chooseBeam(beams, "", "check the payments pods", "slack-sre")
+	require.Equal(t, "new", name)
+	name, _ = chooseBeam(beams, "", "look in outage", "slack-sre")
+	require.Equal(t, "outage", name)
+	name, _ = chooseBeam(beams, "", "check the payments pods", "")
+	require.Equal(t, "outage", name, "without [beams.sre] a phase means nothing")
 }
 
 const testSessionID = "11111111-2222-3333-4444-555555555555"
