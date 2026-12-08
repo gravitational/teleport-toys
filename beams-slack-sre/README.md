@@ -22,7 +22,7 @@ Between `submit` and `run`, a reviewer clicks **Approve** on the access request 
 - **`run`.** The executor checks the approval, then runs each step and its `verify` command, and rolls back if a step fails. The bot posts the output in the thread.
 - **`done`.** The bot removes the executor, the investigator and the thread's beam, and posts the executor's step summary in the thread as the incident record.
 
-Every command runs as the Slack user who typed it, through that person's delegation session, as all of the bot's work does. The bot matches each command as a fixed word, and no model decides what it runs. A model runs only in the investigator, with read-only access.
+Every command runs as the Slack user who typed it, through that person's delegation session. The bot matches each command as a fixed word, and no model decides what it runs. A model runs only in the investigator, with read-only access.
 
 ## Prerequisites
 
@@ -72,7 +72,7 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
 
 ## 3. Configure the bot
 
-1. Give the Teleport bot the `access-plugin-with-review` role, which lets it submit reviews on behalf of the person who clicks a button:
+1. Give the Teleport bot the `access-plugin-with-review` role, which lets it submit reviews in the name of any Teleport user. The bot uses it for the person who clicks a button:
 
    **Teleport administrator terminal**
 
@@ -80,7 +80,7 @@ The image holds the `beams-oncall` folder as it was when you ran the command, ru
    tctl bots update teleport-beams-bot --add-roles=access-plugin-with-review
    ```
 
-2. The updated `beams-slack-plugin/config.toml.example` holds the `[review]` and SRE settings, commented out. Copy them into your `config.toml`, uncomment them, and send `oncall-writer` requests to the approvals channel:
+2. Edit `beams-slack-plugin/config.toml` so the sections below read as shown. In a file made from the current `config.toml.example`, uncomment `enabled` and `allow_email_username_match` under `[review]`, the `[beams.sre]` and `[beams.sre.env]` lines, and the `oncall-writer` line under `[role_to_recipients]`. Each section can appear only once in the file, or the bot won't start:
 
    ```toml
    [review]
@@ -218,7 +218,7 @@ The approval gives `oncall-writer` to the executor for at most 30 minutes.
 
 Approvers are people who hold `oncall-reviewer` and neither `oncall-reader` nor `oncall-writer`, such as team leads or a second rotation. Teleport blocks people from reviewing their own requests, but the executor beam files this one, so that block doesn't stop the engineer who submitted it. `oncall-reviewer` refuses anyone who could have submitted. To change who can approve, see [Who can approve a change](../beams-oncall/README.md#who-can-approve-a-change) in the on-call guide.
 
-**Warning:** A review from Slack is tied to the reviewer's Slack account. It skips Teleport sign-in and MFA, so anyone who takes over a reviewer's Slack account can approve requests. A reviewer can still review with their own Teleport login: `tsh request review --approve REQUEST_ID`, or the request's page.
+**Warning:** A review from Slack is tied to the reviewer's Slack account. It skips Teleport sign-in and MFA, so anyone who takes over a reviewer's Slack account can approve requests. A Slack admin who changes a member's email address changes whose name that member's clicks carry. Whoever holds the bot's identity can approve any `oncall-writer` request in any reviewer's name, so protect the bot's Docker volumes, which hold its identity and everyone's saved sessions, like an approver's credentials. A reviewer can still review with their own Teleport login: `tsh request review --approve REQUEST_ID`, or the request's page.
 
 ## 8. Run the change
 
@@ -291,7 +291,8 @@ To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follo
 
 ## Troubleshooting
 
-- **The request has no Approve or Deny buttons.** `enabled = true` is missing from `[review]`, or interactivity is off in the Slack app.
+- **The request has no Approve or Deny buttons.** `enabled = true` is missing from `[review]`.
+- **A click shows an error, and the bot logs nothing.** Interactivity is off in the Slack app. Update the manifest as in step 2.
 - **Every click gets `Request has already been resolved or expired`.** The reviewer's Slack email isn't a Teleport username. The buttons ignore `[beams.users]`.
 - **A click gets the reply `Insufficient permissions to review request`.** The reviewer lacks `oncall-reviewer` or holds `oncall-reader`, or the Teleport bot lacks `access-plugin-with-review`.
 - **The request never appears in `#sre-approvals`.** Invite the bot to the channel, and check that `[role_to_recipients]` maps `oncall-writer` to it.
@@ -312,7 +313,7 @@ To remove the roles, the `oncall-tools` phase and the Kubernetes bindings, follo
 - **A cluster or role with `disconnect_expired_cert: true` cuts off long commands,** such as an investigation that runs past the bot's per-command certificate, `identity_ttl` (15 minutes by default).
 - **The summary in the thread is the only incident record.** The executor's full log and journal go away with its beam, and a summary longer than 2,800 bytes is cut off. Slack shows the summary's `#` headings as typed.
 - **The alert's title links to Alertmanager's address inside the cluster,** such as `http://monitoring-kube-prometheus-alertmanager.monitoring:9093`, which doesn't open from Slack.
-- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. After it expires, `done` can't tear down the change request or post its summary, and the executor beam stays until it expires on its own.
+- **The thread's beam expires after 11 hours, like any beam.** Type `done` before then. After it expires, `done` can't save the change request's log or post its summary, but it still deletes the executor and the investigator.
 - **The on-call app's limitations apply.** Approval gives `oncall-writer` to whoever asked, and a beam's owners can open a shell in it. See [Limitations in the on-call guide](../beams-oncall/README.md#limitations).
 
 ## What's next?
