@@ -26,7 +26,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/go-resty/resty/v2"
@@ -103,9 +105,12 @@ func TestThreadParentText(t *testing.T) {
 
 // writeFakeOncallTSH fakes tsh, with the on-call CLI in the thread's beam.
 // Fingerprint ffffffffffffffff fails the investigation after it started its
-// beam, eeeeeeeeeeeeeeee isn't firing, and dddddddddddddddd loses the
-// connection before any result. A fail-submit, fail-teardown or fail-rm file
-// in dir fails the next such command.
+// beam, eeeeeeeeeeeeeeee isn't firing, dddddddddddddddd loses the connection
+// before any result, and cccccccccccccccc right after the agent's own output.
+// A file in dir changes the next such command: fail-add, fail-submit (nothing
+// filed), fail-setup (filed, then failed), fail-run, fail-teardown, fail-rm,
+// and gone-rm (the beam was already deleted). A file named ls replaces the
+// beam list.
 func writeFakeOncallTSH(t *testing.T) (tshPath, logPath, dir string) {
 	dir = t.TempDir()
 	logPath = filepath.Join(dir, "calls")
@@ -113,10 +118,15 @@ func writeFakeOncallTSH(t *testing.T) (tshPath, logPath, dir string) {
 	script := `#!/bin/sh
 echo "$@" >> ` + logPath + `
 case "$3 $4" in
-"beams ls") echo '[{"id":"sre-beam","uuid":"beam-uuid","owner":"alice@example.com"},{"id":"inv","uuid":"inv-uuid","owner":"bot-beam-beam-uuid"},{"id":"lost","uuid":"lost-uuid","owner":"bot-beam-beam-uuid"},{"id":"exec","uuid":"exec-uuid","owner":"bot-beam-inv-uuid"}]' ;;
-"beams add") echo '{"id":"sre-beam"}' ;;
+"beams ls")
+  if [ -e ` + dir + `/ls ]; then cat ` + dir + `/ls; exit; fi
+  echo '[{"id":"sre-beam","uuid":"beam-uuid","owner":"alice@example.com"},{"id":"inv","uuid":"inv-uuid","owner":"bot-beam-beam-uuid"},{"id":"lost","uuid":"lost-uuid","owner":"bot-beam-beam-uuid"},{"id":"exec","uuid":"exec-uuid","owner":"bot-beam-inv-uuid"}]' ;;
+"beams add")
+  if [ -e ` + dir + `/fail-add ]; then rm ` + dir + `/fail-add; echo 'ERROR: no capacity' >&2; exit 1; fi
+  echo '{"id":"sre-beam"}' ;;
 "beams rm")
   if [ -e ` + dir + `/fail-rm ]; then rm ` + dir + `/fail-rm; echo 'ERROR: proxy unavailable' >&2; exit 1; fi
+  if [ -e ` + dir + `/gone-rm ]; then rm ` + dir + `/gone-rm; echo "ERROR: \"beam\" \"$5\" does not exist" >&2; exit 1; fi
   echo ok ;;
 "beams exec")
   case "$6" in
@@ -127,21 +137,38 @@ case "$3 $4" in
   *"'dddddddddddddddd'"*)
     echo 'ERROR: connection lost' >&2
     exit 1 ;;
+  *"'cccccccccccccccc'"*)
+    echo '{"type":"assistant","text":"<!channel> checking the pods"}'
+    echo 'ERROR: connection lost' >&2
+    exit 1 ;;
   *"'eeeeeeeeeeeeeeee'"*)
     echo '{"outcome":"failed","summary":null,"draft":null,"conclusion":null,"investigator":null,"error":"no firing alert with fingerprint eeeeeeeeeeeeeeee"}'
     echo 'error: no firing alert with fingerprint eeeeeeeeeeeeeeee' >&2
     exit 1 ;;
   *"'oncall' 'investigate'"*)
     echo 'starting investigator beam'
-    echo '{"outcome":"drafted","summary":"web is out of memory.","draft":"/home/beams/cr.yaml","conclusion":null,"investigator":"inv-uuid","error":null}' ;;
+    echo '{"outcome":"drafted","summary":"web is out of memory. <!channel>","draft":"/home/beams/cr.yaml","conclusion":null,"investigator":"inv-uuid","error":null}' ;;
   *"'cat' '/home/beams/cr.yaml'"*) printf 'summary: raise the memory limit\nsteps:\n  - run: kubectl set resources\n' ;;
   *"'oncall' 'submit'"*)
     if [ -e ` + dir + `/fail-submit ]; then rm ` + dir + `/fail-submit; echo 'error: oncall-writer is not requestable' >&2; exit 1; fi
+    if [ -e ` + dir + `/fail-setup ]; then
+      rm ` + dir + `/fail-setup
+      echo '{"requestId":"req-1","executor":"exec-uuid","error":"executor setup failed"}'
+      echo 'error: executor setup failed' >&2
+      exit 1
+    fi
     echo '{"requestId":"req-1","executor":"exec-uuid"}' ;;
-  *"'oncall' 'run'"*) printf 'waiting for approval: req-1 is PENDING, needs 1 approval\nchange request req-1: COMPLETE\n' ;;
+  *"'oncall' 'run'"*)
+    if [ -e ` + dir + `/fail-run ]; then
+      rm ` + dir + `/fail-run
+      printf 'phase=IN_PROGRESS\nwaiting for approval: req-1 is PENDING, needs 1 approval\n'
+      echo 'error: stopped waiting for approval of request req-1 after 15 minutes (PENDING, needs 1 approval). After a reviewer approves it, run npm run oncall -- run req-1 again.' >&2
+      exit 1
+    fi
+    printf 'waiting for approval: req-1 is PENDING, needs 1 approval\nchange request req-1: COMPLETE\n' ;;
   *"'oncall' 'teardown'"*)
     if [ -e ` + dir + `/fail-teardown ]; then rm ` + dir + `/fail-teardown; echo 'error: executor unreachable' >&2; exit 1; fi
-    printf 'executor log saved: /x/req-1.exec.log\nexecution summary: /x/req-1.summary.md\n# Change request req-1: execution summary\n\n- final phase: COMPLETE\nexecution journal saved: /x/req-1.exec-state.json\ntorn down req-1\n' ;;
+    printf 'executor log saved: /x/req-1.exec.log\nexecution summary: /x/req-1.summary.md\n# Change request req-1: execution summary <!here>\n\n- final phase: COMPLETE\nexecution journal saved: /x/req-1.exec-state.json\ntorn down req-1\n' ;;
   *) exit 3 ;;
   esac ;;
 *) exit 3 ;;
@@ -197,7 +224,7 @@ func TestSREThreadCommands(t *testing.T) {
 
 	reply := ask("investigate")
 	require.Equal(t, []string{thread}, *parents, "the fingerprint comes from the thread's first message")
-	require.Equal(t, "web is out of memory.\n```summary: raise the memory limit\nsteps:\n  - run: kubectl set resources```\nSay `submit` to file it for approval, or `done` to drop it.", reply)
+	require.Equal(t, "web is out of memory. &lt;!channel>\n```summary: raise the memory limit\nsteps:\n  - run: kubectl set resources```\nSay `submit` to file it for approval, or `done` to drop it.", reply)
 	require.False(t, runner.FollowsThread("T1", "UALICE", thread), "talk in the alert thread stays between people")
 	require.Contains(t, ask("investigate"), "already has an investigation")
 
@@ -214,6 +241,8 @@ func TestSREThreadCommands(t *testing.T) {
 	_, err := runner.Ask(ctx, "T1", "UALICE", thread, "submit")
 	require.ErrorContains(t, err, "oncall-writer is not requestable")
 	require.Equal(t, "Filed change request `req-1` for approval. Once a reviewer approves it, say `run`.", ask("submit"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "fail-run"), nil, 0o600))
+	require.Equal(t, "Change request `req-1` didn't finish: stopped waiting for approval of request req-1 after 15 minutes (PENDING, needs 1 approval).\n\nSay `run` after a reviewer approves it.", ask("run"))
 	require.Equal(t, "```waiting for approval: req-1 is PENDING, needs 1 approval\nchange request req-1: COMPLETE```\n\nSay `done` to clean up.", ask("run"))
 
 	// A failed teardown keeps everything, so done can be said again.
@@ -222,7 +251,7 @@ func TestSREThreadCommands(t *testing.T) {
 	require.ErrorContains(t, err, "executor unreachable")
 	st, err := readSREState(threadPath + ".sre")
 	require.NoError(t, err)
-	require.Equal(t, sreState{Beam: "sre-beam", Fingerprint: "1a2b3c4d5e6f7a8b", Outcome: "drafted", Investigator: "inv-uuid", Draft: "/home/beams/cr.yaml", RequestID: "req-1"}, st)
+	require.Equal(t, sreState{Beam: "sre-beam", Fingerprint: "1a2b3c4d5e6f7a8b", Outcome: "drafted", Investigator: "inv-uuid", Draft: "/home/beams/cr.yaml", RequestID: "req-1", Executor: "exec-uuid"}, st)
 
 	// The step summary is posted as soon as teardown prints it, even when
 	// deleting a beam fails next.
@@ -230,7 +259,7 @@ func TestSREThreadCommands(t *testing.T) {
 	progress = nil
 	_, err = runner.Ask(ctx, "T1", "UALICE", thread, "done")
 	require.ErrorContains(t, err, "proxy unavailable")
-	require.Equal(t, []string{"executor log saved: /x/req-1.exec.log\nexecution summary: /x/req-1.summary.md\n# Change request req-1: execution summary\n\n- final phase: COMPLETE\nexecution journal saved: /x/req-1.exec-state.json\ntorn down req-1"}, progress)
+	require.Equal(t, []string{"executor log saved: /x/req-1.exec.log\nexecution summary: /x/req-1.summary.md\n# Change request req-1: execution summary &lt;!here>\n\n- final phase: COMPLETE\nexecution journal saved: /x/req-1.exec-state.json\ntorn down req-1"}, progress)
 
 	// The next done skips the finished teardown. It also deletes a beam the
 	// thread's beam started that the bot never heard of, but not the
@@ -259,7 +288,7 @@ func TestSREThreadCommands(t *testing.T) {
 }
 
 func TestSREFingerprintChoice(t *testing.T) {
-	tshPath, logPath, _ := writeFakeOncallTSH(t)
+	tshPath, logPath, dir := writeFakeOncallTSH(t)
 	parent := "Fingerprint: 1a2b3c4d5e6f7a8b\nFingerprint: 0f0f0f0f0f0f0f0f"
 	runner, parents := sreRunner(t, tshPath, func() string { return parent })
 	ctx := t.Context()
@@ -297,6 +326,120 @@ func TestSREFingerprintChoice(t *testing.T) {
 	_, err = runner.Ask(ctx, "T1", "UALICE", "C1-4.4", "investigate dddddddddddddddd")
 	require.ErrorContains(t, err, "connection lost")
 	require.Contains(t, ask("C1-4.4", "investigate dddddddddddddddd"), "already has an investigation")
+
+	// The agent's own last line isn't a result, and its text can't ping.
+	_, err = runner.Ask(ctx, "T1", "UALICE", "C1-5.5", "investigate cccccccccccccccc")
+	require.ErrorContains(t, err, "connection lost")
+	require.ErrorContains(t, err, "&lt;!channel>")
+	require.NotContains(t, err.Error(), "<!channel>")
+
+	// A thread whose beam couldn't be created isn't claimed.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "fail-add"), nil, 0o600))
+	_, err = runner.Ask(ctx, "T1", "UALICE", "C1-6.6", "investigate 0123456789abcdef")
+	require.ErrorContains(t, err, "no capacity")
+	_, err = os.Stat(filepath.Join(runner.Config.ProfilesDir, "T1", "UALICE", "threads", "C1-6.6.sre"))
+	require.True(t, os.IsNotExist(err))
+	require.NotContains(t, ask("C1-6.6", "investigate 0123456789abcdef"), "already has an investigation")
+}
+
+// TestSREOneInvestigationPerThread starts two people's investigate at once in
+// one thread. Only one starts.
+func TestSREOneInvestigationPerThread(t *testing.T) {
+	tshPath, logPath, _ := writeFakeOncallTSH(t)
+	runner, _ := sreRunner(t, tshPath, nil)
+	var both sync.WaitGroup
+	both.Add(2)
+	runner.ThreadParent = func(context.Context, string, string) (string, error) {
+		// Both are past the first check for someone else's investigation.
+		both.Done()
+		both.Wait()
+		return "Fingerprint: 1a2b3c4d5e6f7a8b", nil
+	}
+	replies := make(chan string, 2)
+	for _, user := range []string{"UALICE", "UBOB"} {
+		go func() {
+			reply, err := runner.Ask(t.Context(), "T1", user, "C1-1.1", "investigate")
+			if err != nil {
+				reply = "error: " + err.Error()
+			}
+			replies <- reply
+		}()
+	}
+	got := []string{<-replies, <-replies}
+	slices.Sort(got)
+	require.Regexp(t, "^<@U(ALICE|BOB)> already has an investigation in this thread", got[0])
+	require.True(t, strings.HasPrefix(got[1], "web is out of memory."), got[1])
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(calls), "beams add"))
+}
+
+// TestSREDoneWithBeamsGone runs done after beams were deleted by hand or
+// expired.
+func TestSREDoneWithBeamsGone(t *testing.T) {
+	tshPath, logPath, dir := writeFakeOncallTSH(t)
+	runner, _ := sreRunner(t, tshPath, nil)
+	threads := filepath.Join(runner.Config.ProfilesDir, "T1", "UALICE", "threads")
+	require.NoError(t, os.MkdirAll(threads, 0o700))
+	filed := sreState{Beam: "sre-beam", Fingerprint: "1a2b3c4d5e6f7a8b", Outcome: "drafted", Investigator: "inv-uuid", Draft: "/home/beams/cr.yaml", RequestID: "req-1", Executor: "exec-uuid"}
+	done := func(thread string, st sreState, beams string) string {
+		t.Helper()
+		require.NoError(t, writeSREState(filepath.Join(threads, thread+".sre"), st))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "ls"), []byte(beams), 0o600))
+		reply, err := runner.Ask(t.Context(), "T1", "UALICE", thread, "done")
+		require.NoError(t, err)
+		_, err = os.Stat(filepath.Join(threads, thread+".sre"))
+		require.True(t, os.IsNotExist(err), "the thread is clean")
+		return reply
+	}
+
+	// The thread's beam expired first, so the bot deletes the executor itself.
+	require.Equal(t, "This thread's beam is gone, so the log of change request `req-1` couldn't be saved.\n\nDeleted the beam that ran change request `req-1` and the investigation's beam `inv`.",
+		done("C1-1.1", filed, `[{"id":"inv","uuid":"inv-uuid"},{"id":"exec","uuid":"exec-uuid"}]`))
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(calls), "beams rm exec-uuid\n")
+	require.NotContains(t, string(calls), "beams rm sre-beam\n", "the thread's beam is already gone")
+
+	// The executor was deleted by hand, so there's nothing to tear down, and
+	// a beam that's already gone counts as deleted.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gone-rm"), nil, 0o600))
+	require.Equal(t, "The beam that ran change request `req-1` was already gone, so there's no log or step summary.\n\nDeleted the investigation's beam `inv` and this thread's beam `sre-beam`.",
+		done("C1-2.2", filed, `[{"id":"sre-beam","uuid":"beam-uuid"},{"id":"inv","uuid":"inv-uuid"}]`))
+
+	// The bot stopped while it created the thread's beam.
+	require.Equal(t, "Nothing left to clean up.", done("C1-3.3", sreState{Fingerprint: "1a2b3c4d5e6f7a8b"}, `[]`))
+
+	calls, err = os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.NotContains(t, string(calls), "'oncall' 'teardown'")
+}
+
+// TestSRESubmitFiledThenFailed covers a submit that files the request and
+// then fails to set up the beam that runs it.
+func TestSRESubmitFiledThenFailed(t *testing.T) {
+	tshPath, logPath, dir := writeFakeOncallTSH(t)
+	runner, _ := sreRunner(t, tshPath, nil)
+	statePath := filepath.Join(runner.Config.ProfilesDir, "T1", "UALICE", "threads", "C1-1.1.sre")
+	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
+	require.NoError(t, writeSREState(statePath, sreState{Beam: "sre-beam", Fingerprint: "1a2b3c4d5e6f7a8b", Outcome: "drafted", Investigator: "inv-uuid", Draft: "/home/beams/cr.yaml"}))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "fail-setup"), nil, 0o600))
+	ask := func(text string) string {
+		t.Helper()
+		reply, err := runner.Ask(t.Context(), "T1", "UALICE", "C1-1.1", text)
+		require.NoError(t, err)
+		return reply
+	}
+
+	require.Equal(t, "Filed change request `req-1`, but setting up the beam that runs it failed: executor setup failed\n\nSay `done` to clean up.", ask("submit"))
+	st, err := readSREState(statePath)
+	require.NoError(t, err)
+	require.Equal(t, "req-1", st.RequestID)
+	require.Equal(t, "exec-uuid", st.Executor)
+	require.Equal(t, "Change request `req-1` is already filed. Once a reviewer approves it, say `run`, or say `done` to drop it.", ask("submit"))
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(calls), "'oncall' 'submit'"), "no second request")
 }
 
 func TestSREOff(t *testing.T) {

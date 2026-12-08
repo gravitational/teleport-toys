@@ -331,7 +331,7 @@ exit 1
 	require.Contains(t, trace.UserMessage(err), "API Error: 403 invalid session")
 	require.Contains(t, trace.UserMessage(err), "Process exited with status 1")
 
-	require.Equal(t, "…"+strings.Repeat("b", maxFailureOutput-1)+"c", outputTail(strings.Repeat("a", 50)+strings.Repeat("b", maxFailureOutput-1)+"c\n"))
+	require.Equal(t, "…"+strings.Repeat("b", maxFailureOutput-1)+"c", outputTail(strings.Repeat("a", 50)+strings.Repeat("b", maxFailureOutput-1)+"c\n", maxFailureOutput))
 
 	// A failed Codex run reports Codex's last error, not its JSON events.
 	script = `#!/bin/sh

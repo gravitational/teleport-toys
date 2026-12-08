@@ -611,7 +611,7 @@ func (s beamsSession) tshOnce(ctx context.Context, identityPath string, args ...
 		// A command that fails in a beam, such as a coding agent hitting a
 		// model error, explains why on stdout, so keep the end of it.
 		detail := stderr
-		if tail := outputTail(outBuf.String()); tail != "" {
+		if tail := outputTail(outBuf.String(), maxFailureOutput); tail != "" {
 			detail = tail + "\n" + stderr
 		}
 		// stdout too: a failed on-call command still ends it with its JSON result.
@@ -744,11 +744,11 @@ func cleanTSHError(stderr string) string {
 // maxFailureOutput bounds how much of a failed command's output is reported.
 const maxFailureOutput = 1000
 
-// outputTail returns the end of a failed command's output.
-func outputTail(stdout string) string {
-	tail := strings.TrimSpace(stripANSI(stdout))
-	if len(tail) > maxFailureOutput {
-		tail = "…" + strings.ToValidUTF8(tail[len(tail)-maxFailureOutput:], "")
+// outputTail returns the last max bytes of a command's output.
+func outputTail(out string, max int) string {
+	tail := strings.TrimSpace(stripANSI(out))
+	if len(tail) > max {
+		tail = "…" + strings.ToValidUTF8(tail[len(tail)-max:], "")
 	}
 	return tail
 }

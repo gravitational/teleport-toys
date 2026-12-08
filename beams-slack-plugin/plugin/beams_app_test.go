@@ -141,14 +141,21 @@ func TestBotOneRequestPerThread(t *testing.T) {
 	followUp.TS = "1.3"
 	app.handleMessage(ctx, followUp, "is it ready yet?")
 
+	// Someone else in the thread works in their own beams, so doesn't wait.
+	other := followUp
+	other.User, other.TS = "U2", "1.5"
+	app.handleMessage(ctx, other, "my question")
+
 	close(runner.release)
 	<-done
 
-	require.Equal(t, []string{"first", "is it ready yet?"}, runner.asks)
+	require.Equal(t, []string{"first", "my question", "is it ready yet?"}, runner.asks)
 	require.Equal(t, []string{
 		"On it. Working in your beam; this can take a few minutes.",
 		botBusyReply,
 		botBusyReply,
+		"On it. Working in your beam; this can take a few minutes.",
+		"answer to my question",
 		"answer to first",
 		"answer to is it ready yet?",
 	}, bot.replies)

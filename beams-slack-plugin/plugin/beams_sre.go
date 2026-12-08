@@ -29,6 +29,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gravitational/trace"
@@ -44,7 +45,13 @@ var (
 	// as "Fingerprint: <16 hex digits>".
 	alertFingerprint = regexp.MustCompile(`(?i)\bfingerprint\b\W*([0-9a-f]{16})\b`)
 	fingerprintArg   = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	// beamGone matches tsh beams rm's error for a beam that's already deleted.
+	beamGone = regexp.MustCompile(`(?i)does not exist|not found`)
 )
+
+// sreClaims makes checking for someone else's investigation in a thread and
+// claiming the thread one step. The bot is one process.
+var sreClaims sync.Mutex
 
 // sreTimeout bounds one on-call command. investigate can take 20 minutes, and
 // run waits up to 15 for approval before it runs any steps. A tsh beams exec
@@ -92,6 +99,8 @@ type sreState struct {
 	// Draft is the draft change request's path in the thread's beam.
 	Draft     string `json:"draft,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
+	// Executor is the UUID of the beam that runs the change request.
+	Executor string `json:"executor,omitempty"`
 }
 
 func readSREState(path string) (sreState, error) {
@@ -122,14 +131,12 @@ func (s beamsSession) sre(ctx context.Context, command, fingerprint, channel, th
 		return "", trace.Wrap(err)
 	}
 	if st.Beam == "" {
-		// State is per user, so someone else's investigation here is in their beam.
-		others, _ := filepath.Glob(filepath.Join(s.runner.Config.ProfilesDir, s.teamID, "*", "threads", filepath.Base(statePath)))
-		for _, other := range others {
-			if user := filepath.Base(filepath.Dir(filepath.Dir(other))); user != s.slackUserID {
-				return fmt.Sprintf("<@%s> already has an investigation in this thread. It runs in their beam, so only they can `submit`, `run` or `done` it.", user), nil
-			}
+		if reply := s.otherInvestigation(statePath); reply != "" {
+			return reply, nil
 		}
-		if command != "investigate" {
+		// A state with a fingerprint and no beam is left by a crash while the
+		// beam was being created, and done clears it.
+		if command != "investigate" && st.Fingerprint == "" {
 			return "There's no investigation in this thread yet. Start one with `investigate`.", nil
 		}
 	}
@@ -143,6 +150,19 @@ func (s beamsSession) sre(ctx context.Context, command, fingerprint, channel, th
 	default:
 		return s.sreDone(ctx, beams, statePath, st)
 	}
+}
+
+// otherInvestigation returns the reply for someone else's investigation in
+// the thread, or "" when there is none. State is per user, so their
+// investigation runs in their beam.
+func (s beamsSession) otherInvestigation(statePath string) string {
+	others, _ := filepath.Glob(filepath.Join(s.runner.Config.ProfilesDir, s.teamID, "*", "threads", filepath.Base(statePath)))
+	for _, other := range others {
+		if user := filepath.Base(filepath.Dir(filepath.Dir(other))); user != s.slackUserID {
+			return fmt.Sprintf("<@%s> already has an investigation in this thread. It runs in their beam, so only they can `submit`, `run` or `done` it.", user)
+		}
+	}
+	return ""
 }
 
 func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, threadTS string, beams []map[string]any, statePath string, st sreState) (string, error) {
@@ -169,6 +189,22 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 		return "That isn't an alert fingerprint. A fingerprint is 16 hexadecimal characters, as in the alert's `Fingerprint:` line.", nil
 	}
 
+	// Claim the thread before creating its beam, which takes a minute or more.
+	st = sreState{Beam: st.Beam, Fingerprint: fingerprint}
+	sreClaims.Lock()
+	other := s.otherInvestigation(statePath)
+	var err error
+	if other == "" {
+		err = writeSREState(statePath, st)
+	}
+	sreClaims.Unlock()
+	if other != "" {
+		return other, nil
+	}
+	if err != nil {
+		return "", trace.Wrap(err)
+	}
+
 	reportProgress(ctx, fmt.Sprintf("Investigating alert `%s`. This can take 20 minutes or more.", fingerprint))
 	if !slices.ContainsFunc(beams, func(b map[string]any) bool { return b["id"] == st.Beam }) {
 		args := []string{"--phase=" + s.runner.Config.SRE.Phase}
@@ -177,13 +213,13 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 		}
 		_, beam, err := s.createBeam(ctx, args)
 		if err != nil {
+			os.Remove(statePath)
 			return "", trace.Wrap(err, "creating a beam for this thread")
 		}
 		st.Beam = beam
-	}
-	st = sreState{Beam: st.Beam, Fingerprint: fingerprint}
-	if err := writeSREState(statePath, st); err != nil {
-		return "", trace.Wrap(err)
+		if err := writeSREState(statePath, st); err != nil {
+			return "", trace.Wrap(err)
+		}
 	}
 
 	out, runErr := s.oncall(ctx, st.Beam, "investigate", "--fingerprint", fingerprint, "--json")
@@ -195,7 +231,8 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 		Investigator string `json:"investigator"`
 		Error        string `json:"error"`
 	}
-	if err := json.Unmarshal([]byte(lastLine(out)), &result); err != nil {
+	// A line without an outcome is the agent's own output, cut off.
+	if json.Unmarshal([]byte(lastLine(out)), &result) != nil || result.Outcome == "" {
 		if runErr != nil {
 			return "", trace.Wrap(runErr, "investigating alert %s", fingerprint)
 		}
@@ -234,25 +271,31 @@ func (s beamsSession) sreInvestigate(ctx context.Context, fingerprint, channel, 
 
 func (s beamsSession) sreSubmit(ctx context.Context, statePath string, st sreState) (string, error) {
 	if st.RequestID != "" {
-		return fmt.Sprintf("Change request `%s` is already filed. Once a reviewer approves it, say `run`.", st.RequestID), nil
+		return fmt.Sprintf("Change request `%s` is already filed. Once a reviewer approves it, say `run`, or say `done` to drop it.", st.RequestID), nil
 	}
 	if st.Draft == "" {
 		return "There's no draft change request in this thread to submit.", nil
 	}
 	reportProgress(ctx, "Filing the change request. Starting the beam that will run it takes a few minutes.")
-	out, err := s.oncall(ctx, st.Beam, "submit", st.Draft, "--parent", st.Investigator, "--json")
-	if err != nil {
-		return "", trace.Wrap(err, "submitting the change request")
-	}
+	out, runErr := s.oncall(ctx, st.Beam, "submit", st.Draft, "--parent", st.Investigator, "--json")
 	var result struct {
 		RequestID string `json:"requestId"`
+		Executor  string `json:"executor"`
+		Error     string `json:"error"`
 	}
+	// A failure after the request is filed still prints the request.
 	if json.Unmarshal([]byte(lastLine(out)), &result) != nil || result.RequestID == "" {
+		if runErr != nil {
+			return "", trace.Wrap(runErr, "submitting the change request")
+		}
 		return "", trace.BadParameter("oncall submit printed no request ID")
 	}
-	st.RequestID = result.RequestID
+	st.RequestID, st.Executor = result.RequestID, result.Executor
 	if err := writeSREState(statePath, st); err != nil {
 		return "", trace.Wrap(err)
+	}
+	if runErr != nil {
+		return fmt.Sprintf("Filed change request `%s`, but setting up the beam that runs it failed: %s\n\nSay `done` to clean up.", st.RequestID, result.Error), nil
 	}
 	return fmt.Sprintf("Filed change request `%s` for approval. Once a reviewer approves it, say `run`.", st.RequestID), nil
 }
@@ -264,9 +307,18 @@ func (s beamsSession) sreRun(ctx context.Context, st sreState) (string, error) {
 	reportProgress(ctx, fmt.Sprintf("Running change request `%s`. If it isn't approved yet, I'll wait up to 15 minutes for a reviewer.", st.RequestID))
 	out, err := s.oncall(ctx, st.Beam, "run", st.RequestID)
 	if err != nil {
+		// The CLI's last error line says why. Its retry hint is for a terminal.
+		lines := strings.Split(trace.UserMessage(err), "\n")
+		for i := len(lines) - 1; i >= 0; i-- {
+			if why, ok := strings.CutPrefix(strings.TrimSpace(lines[i]), "error: "); ok {
+				why, _, _ = strings.Cut(why, " After a reviewer approves it")
+				return fmt.Sprintf("Change request `%s` didn't finish: %s\n\nSay `run` after a reviewer approves it.", st.RequestID, why), nil
+			}
+		}
 		return "", trace.Wrap(err, "running change request %s", st.RequestID)
 	}
-	return codeBlock(outputEnd(out)) + "\n\nSay `done` to clean up.", nil
+	// The end of the output, where the result is, to truncateSlackOutput's limit.
+	return codeBlock(outputTail(out, 2800)) + "\n\nSay `done` to clean up.", nil
 }
 
 // sreDone tears down the change request's executor, then deletes the
@@ -282,17 +334,26 @@ func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, state
 	}
 	var notes, deleted []string
 	if st.RequestID != "" {
-		if threadBeamUUID == "" {
-			notes = append(notes, fmt.Sprintf("This thread's beam is gone, so I couldn't tear down change request `%s`. The beam that runs it expires on its own.", st.RequestID))
-		} else {
+		executorUp := st.Executor != "" && slices.ContainsFunc(beams, func(b map[string]any) bool { return b["uuid"] == st.Executor })
+		switch {
+		case threadBeamUUID != "" && (executorUp || st.Executor == ""):
+			// teardown saves the executor's log in the thread's beam, then deletes it.
 			out, err := s.oncall(ctx, st.Beam, "teardown", st.RequestID)
 			if err != nil {
 				return "", trace.Wrap(err, "tearing down change request %s", st.RequestID)
 			}
 			// The step summary, posted now so a later failure here can't lose it.
-			reportProgress(ctx, truncateSlackOutput(out))
+			reportProgress(ctx, noSlackPings(truncateSlackOutput(out)))
+		case threadBeamUUID != "":
+			notes = append(notes, fmt.Sprintf("The beam that ran change request `%s` was already gone, so there's no log or step summary.", st.RequestID))
+		case executorUp:
+			if err := s.removeBeam(ctx, st.Executor); err != nil {
+				return "", trace.Wrap(err, "deleting the beam that runs change request %s", st.RequestID)
+			}
+			notes = append(notes, fmt.Sprintf("This thread's beam is gone, so the log of change request `%s` couldn't be saved.", st.RequestID))
+			deleted = append(deleted, fmt.Sprintf("the beam that ran change request `%s`", st.RequestID))
 		}
-		st.RequestID = ""
+		st.RequestID, st.Executor = "", ""
 		if err := writeSREState(statePath, st); err != nil {
 			return "", trace.Wrap(err)
 		}
@@ -301,7 +362,7 @@ func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, state
 	// track of, have owner bot-beam-<its UUID>.
 	for _, b := range beams {
 		if uuid, _ := b["uuid"].(string); uuid != "" && (uuid == st.Investigator || threadBeamUUID != "" && b["owner"] == "bot-beam-"+threadBeamUUID) {
-			if _, err := s.target(ctx, []string{"rm", uuid}); err != nil {
+			if err := s.removeBeam(ctx, uuid); err != nil {
 				return "", trace.Wrap(err, "deleting the investigation's beam")
 			}
 			deleted = append(deleted, fmt.Sprintf("the investigation's beam `%s`", b["id"]))
@@ -312,7 +373,7 @@ func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, state
 		return "", trace.Wrap(err)
 	}
 	if threadBeamUUID != "" {
-		if _, err := s.target(ctx, []string{"rm", st.Beam}); err != nil {
+		if err := s.removeBeam(ctx, st.Beam); err != nil {
 			return "", trace.Wrap(err, "deleting beam %s", st.Beam)
 		}
 		deleted = append(deleted, fmt.Sprintf("this thread's beam `%s`", st.Beam))
@@ -324,6 +385,21 @@ func (s beamsSession) sreDone(ctx context.Context, beams []map[string]any, state
 		notes = append(notes, "Deleted "+strings.Join(deleted, " and ")+".")
 	}
 	return cmp.Or(strings.Join(notes, "\n\n"), "Nothing left to clean up."), nil
+}
+
+// removeBeam deletes a beam. One that's already gone counts as deleted:
+// tsh beams ls can list a beam for a moment after it's deleted.
+func (s beamsSession) removeBeam(ctx context.Context, beam string) error {
+	if _, err := s.target(ctx, []string{"rm", beam}); err != nil && !beamGone.MatchString(trace.UserMessage(err)) {
+		return trace.Wrap(err)
+	}
+	return nil
+}
+
+// noSlackPings stops model text from pinging a channel with <!channel>,
+// <!here> or <!everyone>.
+func noSlackPings(text string) string {
+	return strings.ReplaceAll(text, "<!", "&lt;!")
 }
 
 // oncall runs the on-call CLI in the thread's beam with the configured CR_*
@@ -347,14 +423,4 @@ func (s beamsSession) oncall(ctx context.Context, beam string, args ...string) (
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	return lines[len(lines)-1]
-}
-
-// outputEnd keeps the end of a long run output, where its result is, to the
-// same 2,800 bytes as truncateSlackOutput.
-func outputEnd(out string) string {
-	out = strings.TrimSpace(out)
-	if len(out) > 2800 {
-		out = "…" + strings.ToValidUTF8(out[len(out)-2800:], "")
-	}
-	return out
 }

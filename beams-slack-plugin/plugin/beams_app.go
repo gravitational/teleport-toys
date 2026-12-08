@@ -64,7 +64,7 @@ type BeamsApp struct {
 	job              lib.ServiceJob
 	// seen drops duplicate deliveries of the same Slack message.
 	seen *recentSet
-	// threads runs one bot request at a time per Slack thread.
+	// threads runs one bot request at a time per Slack thread and user.
 	threads *threadQueue
 	// botUserID is the bot's Slack user, whose mentions are dropped from
 	// requests.
@@ -241,10 +241,12 @@ const botBusyReply = "Still working on your earlier request; I'll pick this up w
 
 func (a *BeamsApp) handleMessage(ctx context.Context, event BeamsMessageEvent, request string) {
 	threadTS := cmp.Or(event.ThreadTS, event.TS)
-	key := event.Channel + "-" + threadTS
-	// Only one Claude run per thread: concurrent runs in the same beam would
-	// each start without the other's context. Messages that arrive meanwhile
-	// are answered right away and the newest one runs next.
+	key := event.Channel + "-" + threadTS + "-" + event.User
+	// Only one run per thread and person: concurrent runs in the same beam
+	// would each start without the other's context. Each person works in their
+	// own beams, so people in one thread don't wait for each other. Messages
+	// that arrive meanwhile are answered right away and the newest one runs
+	// next.
 	if !a.threads.start(key, queuedMessage{event: event, request: request}) {
 		a.reply(ctx, event, threadTS, botBusyReply)
 		return
