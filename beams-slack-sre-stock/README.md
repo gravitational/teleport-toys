@@ -51,7 +51,7 @@ cd teleport-toys
 | --- | --- | --- |
 | `sre-reader` | Every engineer. Both beams carry it. | Read what Kubernetes' built-in `view` role allows in every namespace (no Secrets), and Alertmanager's API through service `alertmanager-operated` in namespace `monitoring`, as group `sre-readers`. Claude Code in the beam sends what it reads to your cluster's LLM Gateway. |
 | `sre-requester` | Every engineer. Only the fix beam carries it. | Ask for `sre-patch` for up to 30 minutes, with a reason. The pasted line asks for one deployment. Teleport also accepts other deployments, several at once, or the whole Kubernetes cluster, so the reviewer checks Resource(s). |
-| `sre-patch` | Nobody. Teleport grants it only through an approved request. | Read and patch deployments in namespace `sre-example`, as group `sre-patchers`. The request narrows it to one deployment, and Kubernetes RBAC narrows the patch to a scale. |
+| `sre-patch` | Nobody. Teleport grants it only through an approved request. | Read and patch deployments in namespace `sre-example`, as group `sre-patchers`. The request narrows it to the resources it names, and Kubernetes RBAC narrows the patch to a scale. |
 | `sre-reviewer` | The reviewers. | Review requests for `sre-patch`, unless the reviewer holds `sre-reader` or `sre-requester`, or is a beam. |
 | `sre-limits` | Every engineer. Every beam carries it. | Nothing. It keeps `access`, `editor` and `auditor` out of every beam the engineer starts. |
 
@@ -586,7 +586,7 @@ Teleport's audit log keeps the request and review events according to your clust
 - **The request's `Roles` lists another role besides `sre-patch`.** The request was filed without `--roles=sre-patch`. A reviewer can approve it only if their roles cover every role in it. You can't withdraw it, so it stays pending until it expires, 30 minutes after it was filed. File a new one with `--roles=sre-patch`.
 - **The request never appears in `#sre-approvals`.** Invite the plugin's app to the channel, and check that `[role_to_recipients]` maps `sre-patch` to it.
 - **The request has no Approve or Deny buttons.** `enabled = true` is missing from `[review]`, or you use Teleport's hosted plugin, which has no buttons.
-- **A click gets `Insufficient permissions to review request`.** The reviewer's Slack email isn't a Teleport username, the app lacks `users:read.email`, the reviewer lacks `sre-reviewer` or holds `sre-reader` or `sre-requester`, or the plugin lacks `access-plugin-with-review`.
+- **A click gets `Insufficient permissions to review request`.** The reviewer lacks `sre-reviewer` or holds `sre-reader` or `sre-requester`, or the plugin lacks `access-plugin-with-review`. If a click gets any other error, check that the reviewer's Slack email is a Teleport username and that the app has `users:read.email`.
 - **The plugin logs `Failed to post one or more messages` with `channel_not_found` when a request is filed, and `user was not found, cant directly notify` after each review.** The plugin also tries to message whoever filed a request, and here that's the fix beam, which has no Slack account. The request still reaches `#sre-approvals`, so you can ignore these lines.
 - **No alerts appear in `#sre-alerts`.** Read Alertmanager's log with `kubectl -n monitoring logs -l app.kubernetes.io/name=alertmanager -c alertmanager`. A `Notify failed` line ends with Slack's error: `invalid_auth` means the token in the secret is wrong. Invite the Alertmanager app to the channel if it isn't there.
 
