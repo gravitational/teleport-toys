@@ -61,7 +61,7 @@ spec:
       - sre-patchers
     kubernetes_resources:
       # The request picks one deployment. kubectl scale is checked as patch, and
-      # kubectl rollout status needs get.
+      # kubectl rollout status needs get. kubernetes-rbac.yaml narrows patch to a scale.
       - kind: deployments
         api_group: apps
         namespace: sre-example
@@ -79,9 +79,9 @@ spec:
     review_requests:
       roles:
         - sre-patch
-      # Engineers hold both roles below, and every beam holds sre-reader, so none of
-      # them can approve a request, their own included.
-      where: '!contains(reviewer.roles, "sre-reader") && !contains(reviewer.roles, "sre-requester")'
+      # Engineers hold sre-reader and sre-requester. Every beam carries the system role
+      # beam, so no beam can approve, not even one a reviewer starts.
+      where: '!contains(reviewer.roles, "sre-reader") && !contains(reviewer.roles, "sre-requester") && !contains(reviewer.roles, "beam")'
 ---
 kind: role
 version: v8
