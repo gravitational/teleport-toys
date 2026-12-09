@@ -1,0 +1,21 @@
+# Build once: tsh phase apply -f beams-slack-sre-stock/phase.yaml --no-console
+# Every beam in this guide starts from this phase. It adds kubectl to the default
+# image, which already has tsh, beamctl, claude and jq.
+version: v1
+metadata:
+  name: sre-stock-tools
+commands:
+  - comment: Install kubectl
+    shell: |
+      set -eu
+      # kubectl must be within one minor version of your cluster; change this pin to match.
+      version=v1.37.3
+      url="https://dl.k8s.io/release/${version}/bin/linux/$(dpkg --print-architecture)/kubectl"
+      download="$(mktemp -d)"
+      trap 'rm -rf "$download"' EXIT
+      curl -fsSL "$url" -o "$download/kubectl"
+      printf '%s  %s\n' "$(curl -fsSL "$url.sha256")" "$download/kubectl" | sha256sum --check --status
+      install -m 755 "$download/kubectl" /usr/local/bin/kubectl
+      kubectl version --client
+      # The pasted commands also need jq. Fail the build if the default image lost it.
+      jq --version

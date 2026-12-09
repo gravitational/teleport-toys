@@ -1,0 +1,71 @@
+# Kubernetes bindings for the groups in roles.yaml.
+# Apply with: kubectl apply -f beams-slack-sre-stock/kubernetes-rbac.yaml
+# - sre-readers: the built-in view role everywhere (no secrets), plus read access
+#   to the Alertmanager API, which view does not cover.
+# - sre-patchers: patch deployments in the sre-example namespace, nothing else.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sre-example
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sre-readers
+subjects:
+  - kind: Group
+    name: sre-readers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: view
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-alertmanager
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["alertmanager-operated:9093"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-alertmanager
+  namespace: monitoring
+subjects:
+  - kind: Group
+    name: sre-readers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: sre-alertmanager
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-patchers
+  namespace: sre-example
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-patchers
+  namespace: sre-example
+subjects:
+  - kind: Group
+    name: sre-patchers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: sre-patchers
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,98 @@
+# Teleport roles for this guide. Create them with: tctl create -f beams-slack-sre-stock/roles.yaml
+# - sre-reader: read access for engineers and their beams. No request section.
+# - sre-requester: lets an engineer's fix beam ask for sre-patch on one deployment.
+# - sre-patch: granted only through an approved request. Nobody holds it.
+# - sre-reviewer: approves those requests.
+# - sre-limits: keeps an engineer's broad roles out of their beams.
+# Engineers hold sre-reader, sre-requester and sre-limits. sre-limits has a deny rule,
+# so every tsh beams add --roles=... an engineer runs must name it.
+# kubernetes_labels must match a label on your enrolled cluster, for example
+# --set labels.beams-access=example-k8s on the Teleport agent's Helm chart.
+kind: role
+version: v8
+metadata:
+  name: sre-reader
+spec:
+  allow:
+    kubernetes_labels:
+      beams-access: example-k8s
+    kubernetes_groups:
+      - sre-readers
+    kubernetes_resources:
+      - kind: "*"
+        api_group: "*"
+        namespace: "*"
+        name: "*"
+        verbs:
+          - get
+          - list
+          - watch
+      # Alertmanager's API through the Kubernetes service proxy.
+      - kind: services
+        api_group: ""
+        namespace: monitoring
+        name: alertmanager-operated
+        verbs:
+          - proxy
+---
+kind: role
+version: v8
+metadata:
+  name: sre-requester
+spec:
+  allow:
+    request:
+      # Resource requests only: the beam names one deployment and this role.
+      search_as_roles:
+        - sre-patch
+      max_duration: 30m
+      reason:
+        mode: required
+---
+kind: role
+version: v8
+metadata:
+  name: sre-patch
+spec:
+  allow:
+    kubernetes_labels:
+      beams-access: example-k8s
+    kubernetes_groups:
+      - sre-patchers
+    kubernetes_resources:
+      # The request picks one deployment. kubectl scale is checked as patch, and
+      # kubectl rollout status needs get.
+      - kind: deployments
+        api_group: apps
+        namespace: sre-example
+        name: "*"
+        verbs:
+          - get
+          - patch
+---
+kind: role
+version: v8
+metadata:
+  name: sre-reviewer
+spec:
+  allow:
+    review_requests:
+      roles:
+        - sre-patch
+      # Engineers hold both roles below, and every beam holds sre-reader, so none of
+      # them can approve a request, their own included.
+      where: '!contains(reviewer.roles, "sre-reader") && !contains(reviewer.roles, "sre-requester")'
+---
+kind: role
+version: v8
+metadata:
+  name: sre-limits
+spec:
+  deny:
+    delegation:
+      # Every role a beam must never carry. List each broad role your engineers hold.
+      # This also keeps these roles out of the requests a beam can file.
+      roles:
+        - access
+        - editor
+        - auditor

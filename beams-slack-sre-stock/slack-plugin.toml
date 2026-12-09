@@ -1,0 +1,24 @@
+# Sections this guide needs in the stock Teleport Slack access plugin's config,
+# teleport-slack.toml. Keep [teleport] and [slack] as Teleport's Slack plugin guide
+# sets them up. Each section can appear only once in the file.
+
+[review]
+# Approve and Deny buttons on each request. Needs Socket Mode and Interactivity
+# turned on in the Slack app, and the access-plugin-with-review role on the
+# plugin's Teleport identity.
+enabled = true
+# App-level token (xapp-...) with the connections:write scope. A value that starts
+# with "/" is read as a file path.
+app_token = "/var/lib/teleport/plugins/slack/app-token"
+# A click counts for the Teleport user whose username equals the clicker's Slack
+# email address. Needs the users:read.email bot scope. To match by Slack user ID
+# instead, delete this line and set slack_user_id_trait to the name of a Teleport
+# user trait that holds each reviewer's Slack user ID.
+allow_email_username_match = true
+
+[role_to_recipients]
+# Required. If your file already has a "*" line, keep yours: requests for every
+# other role go there.
+"*" = ["access-requests"]
+# Requests from the fix beams.
+"sre-patch" = ["sre-approvals"]
