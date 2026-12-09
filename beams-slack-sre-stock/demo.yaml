@@ -1,0 +1,62 @@
+# A demo alert for this guide. Create it with: kubectl apply -f beams-slack-sre-stock/demo.yaml
+# - Deployment web in sre-example, with two replicas.
+# - A Prometheus rule that fires SreExampleWebUnavailable 30 seconds after web has
+#   fewer than two available replicas.
+# kubernetes-rbac.yaml creates the sre-example namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: sre-example
+  annotations:
+    operating-policy: Keep two web replicas available. Zero replicas is an injected fault, not maintenance.
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sre-example-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sre-example-web
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          image: nginx:1.28-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: sre-example-web
+  namespace: monitoring
+  labels:
+    # kube-prometheus-stack loads only rules labeled with its Helm release name.
+    release: monitoring
+spec:
+  groups:
+    - name: sre-example
+      interval: 15s
+      rules:
+        - alert: SreExampleWebUnavailable
+          expr: max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="sre-example", deployment="web"}) < 2
+          for: 30s
+          labels:
+            severity: warning
+          annotations:
+            summary: Example web service has fewer than two available replicas

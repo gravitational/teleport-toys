@@ -9,3 +9,4 @@ Small projects and experiments from the Teleport team. (not officially supported
 - [`beams-data-clean-room`](beams-data-clean-room/) — People-data clean room on Teleport Beams: computes org-health metrics and Claude-written insights in a disposable Beam, and releases only what passes a privacy gate.
 - [`beambot`](beambot/) — Let an AI agent drive a real PiCar-X robot car from a Teleport Beam, through Teleport-protected MCP tools, with RBAC on every tool, an emergency stop that latches on the robot, and an audit log. Simulator included.
 - [`beams-oncall`](beams-oncall/) — Investigate Kubernetes alerts with Beams and review proposed fixes through Teleport Access Requests.
+- [`beams-slack-sre-stock`](beams-slack-sre-stock/) — Handle a Kubernetes alert with no custom code: Alertmanager posts it to Slack with commands to paste, Claude Code investigates in a read-only beam, and the fix runs after a reviewer approves it with Teleport's Slack access plugin.

@@ -1,0 +1,74 @@
+# Kubernetes bindings for the groups in roles.yaml.
+# Apply with: kubectl apply -f beams-slack-sre-stock/kubernetes-rbac.yaml
+# - sre-readers: the built-in view role everywhere (no secrets), plus read access
+#   to the Alertmanager API, which view does not cover.
+# - sre-patchers: scale deployments in the sre-example namespace, nothing else.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sre-example
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sre-readers
+subjects:
+  - kind: Group
+    name: sre-readers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: view
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-alertmanager
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["alertmanager-operated:9093"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-alertmanager
+  namespace: monitoring
+subjects:
+  - kind: Group
+    name: sre-readers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: sre-alertmanager
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-patchers
+  namespace: sre-example
+rules:
+  # Only the scale subresource, so Kubernetes refuses a patch to the pod template.
+  # A fix that needs more takes "deployments" here, which lets the fix beam run any
+  # image or command in this namespace while an approval lasts. See README.md.
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-patchers
+  namespace: sre-example
+subjects:
+  - kind: Group
+    name: sre-patchers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: sre-patchers
+  apiGroup: rbac.authorization.k8s.io

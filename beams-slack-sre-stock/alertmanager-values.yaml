@@ -1,0 +1,54 @@
+# Helm values for kube-prometheus-stack. Alertmanager posts each alert to Slack as its
+# own message, with the alert's fingerprint and the commands to paste. See README.md.
+# Before you apply it, replace C0123456789 with your alerts channel's ID. If your names
+# differ, also replace example-k8s (your Kubernetes cluster's name in Teleport) and
+# example.beams.run (your Teleport cluster's name, as tsh status shows it).
+alertmanager:
+  alertmanagerSpec:
+    # Mounts Secret alertmanager-slack at /etc/alertmanager/secrets/alertmanager-slack/.
+    secrets:
+      - alertmanager-slack
+  config:
+    route:
+      receiver: slack-sre
+      # One message per alert, so each message holds one fingerprint.
+      group_by: ['...']
+    receivers:
+      # This list replaces the chart's list and any receivers you added. Its default routes
+      # still send Watchdog to "null".
+      - name: "null"
+      - name: slack-sre
+        slack_configs:
+          - api_url: https://slack.com/api/chat.postMessage
+            channel: C0123456789
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/secrets/alertmanager-slack/token
+            title: '{{ .CommonLabels.alertname }}'
+            # The commands hold the fingerprint, 16 hex characters, and the namespace and
+            # deployment labels, each only if it is a valid Kubernetes name. The summary
+            # and namespace shown above the commands come from alert rules and metric labels,
+            # so the template removes backticks, <, >, & and line breaks from them. They can't
+            # open a code block or mention a channel. tsh beams exec sends its command to the
+            # beam's shell as text, so each one is a single-quoted string. "${B:?}" stops a
+            # line when tsh beams add failed and left B empty.
+            text: |-
+              {{ range .Alerts }}{{ .Annotations.summary | reReplaceAll "[`<>&\r\n]+" " " }}
+              Namespace: {{ .Labels.namespace | reReplaceAll "[`<>&\r\n]+" " " }}
+              Fingerprint: {{ .Fingerprint }}
+              Investigate in a read-only beam:
+              ```
+              B=$(tsh beams add --phase=sre-stock-tools --roles=beam-user,sre-reader,sre-limits --no-share-connected-accounts --no-console -f json | jq -r .id)
+              until tsh beams exec "${B:?}" -- true; do sleep 2; done
+              tsh beams exec "${B:?}" -- 'beamctl start --name kube -- tsh proxy kube example-k8s --port 18443; timeout 30 sh -c "until beamctl logs kube | grep -q ^export.KUBECONFIG=; do sleep 1; done" || beamctl logs kube'
+              tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: {{ .Fingerprint }}" --settings /etc/sre/claude-settings.json'
+              tsh beams rm "${B:?}"
+              ```
+              Fix it in a second beam. Write the plan in reason.txt first:
+              ```
+              F=$(tsh beams add --phase=sre-stock-tools --roles=beam-user,sre-reader,sre-requester,sre-limits --no-share-connected-accounts --no-console -f json | jq -r .id)
+              until tsh beams exec "${F:?}" -- true; do sleep 2; done
+              tsh beams scp reason.txt "${F:?}":/home/beams/reason.txt
+              tsh beams exec "${F:?}" -- 'tsh request create --resource=/example.beams.run/kube:ns:deployments.apps/example-k8s/{{ if match "^[a-z0-9.-]+$" .Labels.namespace }}{{ .Labels.namespace }}{{ end }}/{{ if match "^[a-z0-9.-]+$" .Labels.deployment }}{{ .Labels.deployment }}{{ end }} --roles=sre-patch --reason="$(cat /home/beams/reason.txt)" --nowait'
+              ```
+              {{ end }}
