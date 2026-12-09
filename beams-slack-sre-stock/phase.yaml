@@ -36,8 +36,8 @@ commands:
       2. Plan: the kubectl commands that fix it, one per line, then one kubectl rollout status command that verifies the fix, then one command that rolls it back.
       The fix may only scale one deployment.
       EOF
-      # claude -p loads this with --settings. Beams keeps /etc/claude-code to the base
-      # image, so a managed settings file written here wouldn't reach the beam.
+      # claude -p loads this with --settings. /etc/claude-code is read-only during a phase
+      # build, so a managed settings file can't go there.
       cat > /etc/sre/claude-settings.json <<'EOF'
       {
         "permissions": {

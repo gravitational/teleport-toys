@@ -205,7 +205,7 @@ The commands hold the alert's fingerprint and its `namespace` and `deployment` l
 
 ## 5. Investigate the alert
 
-Copy the first block from the alert and paste it into a terminal. Each line is explained below, with `FINGERPRINT` in place of the alert's 16-character fingerprint.
+Copy the first block from the alert and paste it into a terminal. Paste it in one go into a shell with bracketed paste, such as bash 5.2 or zsh 5.8, which runs a multi-line paste as one block. In a shell or terminal without bracketed paste, `tsh beams exec` reads the rest of the pasted text as its own input, so only the first two lines run. Paste the lines one at a time there, and run `tsh beams rm "$B"` at the end. Each line is explained below, with `FINGERPRINT` in place of the alert's 16-character fingerprint.
 
 The first line starts the investigation beam from the phase, with `beam-user`, `sre-reader` and `sre-limits`, and keeps its name in `B`. `--no-share-connected-accounts` keeps your GitHub and other connected accounts out of it. The second line waits until the beam accepts commands. A new beam can refuse them for a few seconds with `is not ready to accept SSH connections`, and the loop prints that error until it's ready:
 
@@ -234,12 +234,12 @@ Teleport prints a few lines about the local proxy it starts and stops, then the 
 {"fingerprint":"FINGERPRINT","state":"active","startsAt":"2026-12-09T14:58:56.380Z","labels":{"alertname":"SreExampleWebUnavailable",...},"summary":"Example web service has fewer than two available replicas"}
 ```
 
-The third line of the block uses `beamctl` to run `tsh proxy kube` in the background in the beam, under the name `kube`, so plain `kubectl` works there. It uses port 18443, because 8443 is taken in a beam. `beamctl wait` returns when the service is running, and gives up after 30 seconds:
+The third line of the block uses `beamctl` to run `tsh proxy kube` in the background in the beam, under the name `kube`, so plain `kubectl` works there. It uses port 18443, because 8443 is taken in a beam. The rest of the line waits up to 30 seconds for the proxy to print its `export KUBECONFIG=` line. If the proxy fails, the line prints its log instead:
 
 **Local terminal**
 
 ```sh
-tsh beams exec "${B:?}" -- 'beamctl start --name kube -- tsh proxy kube example-k8s --port 18443; beamctl wait --state running --timeout 30 kube'
+tsh beams exec "${B:?}" -- 'beamctl start --name kube -- tsh proxy kube example-k8s --port 18443; timeout 30 sh -c "until beamctl logs kube | grep -q ^export.KUBECONFIG=; do sleep 1; done" || beamctl logs kube'
 ```
 
 It prints `Started service kube`.
@@ -249,7 +249,7 @@ The fourth line points `kubectl` at that proxy and runs Claude Code. The prompt 
 **Local terminal**
 
 ```sh
-tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: FINGERPRINT" --settings /etc/sre/claude-settings.json'
+tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: FINGERPRINT" --settings /etc/sre/claude-settings.json < /dev/null'
 ```
 
 `--settings` loads the phase's `/etc/sre/claude-settings.json`, which decides which commands the model may run:
@@ -258,11 +258,11 @@ tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^e
 - `deny` refuses every `tsh` command, including one chained after an allowed command with `&&` or `;`.
 - `"defaultMode": "dontAsk"` refuses every other command instead of asking, such as `kubectl scale` or `bash -c "tsh status"`.
 
-`--allowedTools` added to the line can't undo the `deny` rule. Claude Code's [permissions page](https://code.claude.com/docs/en/permissions) says: "If a tool is denied at any level, no other level can allow it." Other changes to the line can still loosen the rules for one run, such as dropping `--settings` or adding `--permission-mode`, so the rules hold only when the engineer runs the line as written. They aren't in Claude Code's managed settings file, `/etc/claude-code/managed-settings.json`, because a phase can't change `/etc/claude-code`. Beams leaves that folder out of what a phase saves, according to its [phase reference](https://www.beams.run/docs/api/phase/).
+`--allowedTools` added to the line can't undo the `deny` rule. Claude Code's [permissions page](https://code.claude.com/docs/en/permissions) says: "If a tool is denied at any level, no other level can allow it." Other changes to the line can still loosen the rules for one run, such as dropping `--settings` or adding `--permission-mode`, so the rules hold only when the engineer runs the line as written. They aren't in Claude Code's managed settings file, `/etc/claude-code/managed-settings.json`, because a phase can't change `/etc/claude-code`. The folder is read-only while a phase builds, so a write to it fails the build. The [phase reference](https://www.beams.run/docs/api/phase/) lists it among the files a phase never saves.
 
 With `tsh` allowed, the model could file a request for `sre-patch` itself. `Bash(kubectl get *)` also allows `kubectl get --server=...`, which sends a request to any host the beam can reach, and text the model reads in the cluster, such as logs and annotations, can steer its plan. Teleport still keeps the investigation beam read-only until a reviewer approves a request.
 
-`claude -p` prints the answer when it finishes, 25 to 50 seconds later for the demo alert. The answer has a diagnosis with the evidence the model saw, then a plan. For the demo alert, the plan should look like this:
+`claude -p` prints the answer when it finishes, 20 to 50 seconds later for the demo alert. The answer has a diagnosis with the evidence the model saw, then a plan. For the demo alert, the plan should look like this:
 
 ```text
 kubectl -n sre-example scale deployment/web --replicas=2
@@ -328,7 +328,7 @@ Check that `Roles` reads `sre-patch` and nothing else. Without `--roles`, Telepo
 
 Check that `Resources` names the deployment your plan scales, because the alert's labels chose it.
 
-If the alert has no `namespace` or `deployment` label, that part of the resource ID is empty, and `tsh request create` refuses the ID. Find the deployment's resource ID from the fix beam:
+If the alert has no `namespace` or `deployment` label, that part of the resource ID is empty, and `tsh request create` refuses the ID with `subresource "sre-example/" must include a non-empty name: <namespace>/<name>`, or `must include a non-empty namespace` for a missing namespace. Find the deployment's resource ID from the fix beam:
 
 **Local terminal**
 
@@ -574,7 +574,7 @@ Teleport's audit log keeps the request and review events according to your clust
 - **`tsh beams exec` fails with `is not ready to accept SSH connections`, or `tsh beams scp` with `unable to locate node`.** The beam is still starting. Run the `until` line from step 5 or 6, then the command again.
 - **`You must delegate the following roles: [sre-limits]`.** The `--roles` list doesn't name `sre-limits`. Add it.
 - **`B: parameter null or not set` in bash, or `B: parameter not set` in zsh.** `tsh beams add` failed, so the lines after it didn't run. Its error is above them. Fix the cause and paste the block again. The same goes for `F` in step 6.
-- **`beamctl wait` gives up, or Claude Code can't reach the cluster.** Run `tsh beams exec "$B" -- beamctl list`. If it shows `kube (failed with exit status: 1)`, run `tsh beams exec "$B" -- beamctl logs kube`. If that says `bind: address already in use`, the port is taken. Use another one, such as 18444, in the third line of step 5.
+- **The third line of step 5 prints the proxy's log after 30 seconds, or Claude Code can't reach the cluster.** If the log ends with `bind: address already in use`, the port is taken. Use another one, such as 18444, in the third line of step 5. Otherwise run `tsh beams exec "$B" -- beamctl list`. If it shows `kube (failed with exit status: 1)`, the proxy stopped, and `tsh beams exec "$B" -- beamctl logs kube` shows why.
 - **`kubernetes cluster "kubectl" not found`.** The command used `tsh proxy kube example-k8s --exec -- kubectl ...`. Pass `kubectl` with `--exec-cmd=kubectl` and each of its arguments with `--exec-arg=`.
 - **`expected argument for flag '--exec-arg'`.** Write each one as `--exec-arg=VALUE`, with `=`, so values that start with `--` stay values.
 - **`cannot get software key PEM for private key of type *hardwarekey.Signer`.** `kubectl` in a beam doesn't work with a kubeconfig from `tsh kube login`. Use `tsh proxy kube`.
