@@ -163,10 +163,13 @@ The robot also fails safe when hardware misbehaves:
 
 - Every `drive` stops at its own deadline, and the 20 Hz control loop survives a failed I2C write and keeps
   retrying the stop until it works.
-- Forward motion needs a **valid, fresh** ultrasonic reading (`SENSOR_MAX_AGE_S`, 0.5 s). A `-1`/`None` reading (no echo,
-  or a dead sensor) counts as "unknown", so forward drives are refused and a forward move in progress stops. Reverse is
-  unaffected. The sensor only hears something within about 3 m, so in a large empty space set `ALLOW_BLIND_FORWARD=1`
-  if you accept driving without it.
+- Forward motion needs a **valid, fresh** ultrasonic reading (`SENSOR_MAX_AGE_S`, 0.5 s). A `-1`/`None` reading (a dead,
+  unplugged or stuck sensor) counts as "unknown", so forward drives are refused and a forward move in progress stops.
+  Reverse is unaffected. The sensor only hears something within about 3 m. With `HW=hat`, nothing in range reads as
+  343 cm and counts as clear. So does a sensor that pings but hears nothing, and a surface that sends no echo back (soft
+  fabric, a wall met at a shallow angle); only the first scan of an auto-map run catches a deaf sensor. An echo under
+  the sensor's 2 cm minimum reads as `-1`. The SunFounder driver reports nothing in range as `-1`, so on that path set
+  `ALLOW_BLIND_FORWARD=1` in a large empty space if you accept driving without the sensor.
 - The motors are zeroed at startup, on SIGTERM and at exit.
 
 **STOP** is a latch on the robot, not just a message from the dashboard. The dashboard's STOP button, the MCP `stop` tool

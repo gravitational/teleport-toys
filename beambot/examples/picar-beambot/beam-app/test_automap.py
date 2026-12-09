@@ -227,15 +227,23 @@ def test_frozen_robot_is_detected_as_stuck(fast):
 
 
 class DeafRobot(SimRobot):
-    """Ultrasonic never gets an echo (unplugged sensor): the robot reports -1 like robot_mcp.py does."""
+    """Ultrasonic never raises echo (unplugged sensor): the robot reports -1 like robot_mcp.py does."""
 
     def distance(self):
         return -1.0
 
 
-def test_dead_ultrasonic_aborts_the_run(fast):
+class CeilingRobot(SimRobot):
+    """Ultrasonic pings but hears nothing (broken transducer, aimed at the ceiling): robot_hat_lite reads 343 cm."""
+
+    def distance(self):
+        return 343.0
+
+
+@pytest.mark.parametrize("robot", [DeafRobot, CeilingRobot])
+def test_dead_ultrasonic_aborts_the_run(fast, robot):
     m = OfficeMap()
-    bot = DeafRobot(m)
+    bot = robot(m)
     mapper = AutoMapper(lambda: m.score, lambda: m.telemetry, GEO)
 
     async def go():

@@ -84,8 +84,12 @@ HALT_SAVE_WAIT_S = float(os.environ.get("HALT_SAVE_WAIT_S", "0.3"))
 
 class StopFailed(RuntimeError):
     """The latch is set but the hardware stop call failed (it keeps being retried)."""
-# Forward motion needs a valid ultrasonic echo no older than this. A -1 / None reading (no echo, or a dead
-# sensor) is "unknown", not "clear". Set ALLOW_BLIND_FORWARD=1 only if you accept driving without the sensor.
+# Forward motion needs a valid ultrasonic reading no older than this. A -1 / None reading (a dead, unplugged or stuck
+# sensor) is "unknown", not "clear". With HW=hat, nothing in range reads as the 343 cm ceiling and counts as clear, and
+# so do a sensor that pings but hears nothing and a surface that sends no echo back (soft fabric, a wall met at a
+# shallow angle); only the first scan of an auto-map run catches a deaf sensor. An echo under 2 cm reads -1. The
+# SunFounder driver reports nothing in range as -1. Set ALLOW_BLIND_FORWARD=1 only if you accept driving without the
+# sensor.
 SENSOR_MAX_AGE_S = float(os.environ.get("SENSOR_MAX_AGE_S", "0.5"))
 ALLOW_BLIND_FORWARD = os.environ.get("ALLOW_BLIND_FORWARD") == "1"
 # Speaker: text is appended as the last argument, after "--" so text starting with "-" is never read as an option.

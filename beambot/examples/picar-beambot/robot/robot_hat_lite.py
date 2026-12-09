@@ -108,6 +108,10 @@ class Hat:
         self.drive(0)
 
     def ultrasonic_cm(self, timeout=0.02):
+        """Distance in cm. Nothing in range reads as the ceiling, timeout * 34300 / 2 (343 cm). -1 = no reading:
+        echo already high before the ping, no echo pulse at all, or under the sensor's 2 cm minimum."""
+        if self.gpio.get_value(US_ECHO) == self._on:    # stuck high (or an old pulse): this ping can't be timed
+            return -1
         self.gpio.set_value(US_TRIG, self._off)
         time.sleep(0.00002)
         self.gpio.set_value(US_TRIG, self._on)
@@ -115,13 +119,14 @@ class Hat:
         self.gpio.set_value(US_TRIG, self._off)
         t0 = time.perf_counter()
         while self.gpio.get_value(US_ECHO) == self._off:
-            if time.perf_counter() - t0 > timeout:
+            if time.perf_counter() - t0 > 0.005:        # a working module answers within ~1 ms: dead sensor
                 return -1
         start = time.perf_counter()
-        while self.gpio.get_value(US_ECHO) == self._on:
-            if time.perf_counter() - start > timeout:
-                return -1
-        return round((time.perf_counter() - start) * 34300 / 2, 1)
+        # HC-SR04-style modules hold echo ~38 ms when nothing echoes: still high when the window ends = clear
+        while self.gpio.get_value(US_ECHO) == self._on and time.perf_counter() - start < timeout:
+            pass
+        cm = round(min(time.perf_counter() - start, timeout) * 34300 / 2, 1)
+        return cm if cm >= 2 else -1
 
     def adc(self, chn):
         self.bus.write_i2c_block_data(HAT_ADDR, 0x10 | (7 - chn), [0, 0])
