@@ -42,7 +42,7 @@ metadata:
 spec:
   allow:
     request:
-      # Resource requests only: the beam names one deployment and this role.
+      # Resource requests only. The pasted line names one deployment; the reviewer checks that.
       search_as_roles:
         - sre-patch
       max_duration: 30m

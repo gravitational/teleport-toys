@@ -41,7 +41,7 @@ alertmanager:
               B=$(tsh beams add --phase=sre-stock-tools --roles=beam-user,sre-reader,sre-limits --no-share-connected-accounts --no-console -f json | jq -r .id)
               until tsh beams exec "${B:?}" -- true; do sleep 2; done
               tsh beams exec "${B:?}" -- 'beamctl start --name kube -- tsh proxy kube example-k8s --port 18443; timeout 30 sh -c "until beamctl logs kube | grep -q ^export.KUBECONFIG=; do sleep 1; done" || beamctl logs kube'
-              tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: {{ .Fingerprint }}" --settings /etc/sre/claude-settings.json < /dev/null'
+              tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: {{ .Fingerprint }}" --settings /etc/sre/claude-settings.json'
               tsh beams rm "${B:?}"
               ```
               Fix it in a second beam. Write the plan in reason.txt first:

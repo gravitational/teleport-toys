@@ -50,7 +50,7 @@ cd teleport-toys
 | Role | Give it to | It allows |
 | --- | --- | --- |
 | `sre-reader` | Every engineer. Both beams carry it. | Read what Kubernetes' built-in `view` role allows in every namespace (no Secrets), and Alertmanager's API through service `alertmanager-operated` in namespace `monitoring`, as group `sre-readers`. Claude Code in the beam sends what it reads to your cluster's LLM Gateway. |
-| `sre-requester` | Every engineer. Only the fix beam carries it. | Ask for `sre-patch` on one deployment for up to 30 minutes, with a reason. |
+| `sre-requester` | Every engineer. Only the fix beam carries it. | Ask for `sre-patch` for up to 30 minutes, with a reason. The pasted line asks for one deployment. Teleport also accepts other deployments, several at once, or the whole Kubernetes cluster, so the reviewer checks Resource(s). |
 | `sre-patch` | Nobody. Teleport grants it only through an approved request. | Read and patch deployments in namespace `sre-example`, as group `sre-patchers`. The request narrows it to one deployment, and Kubernetes RBAC narrows the patch to a scale. |
 | `sre-reviewer` | The reviewers. | Review requests for `sre-patch`, unless the reviewer holds `sre-reader` or `sre-requester`, or is a beam. |
 | `sre-limits` | Every engineer. Every beam carries it. | Nothing. It keeps `access`, `editor` and `auditor` out of every beam the engineer starts. |
@@ -76,6 +76,8 @@ tctl create -f beams-slack-sre-stock/roles.yaml
 ```sh
 kubectl apply -f beams-slack-sre-stock/kubernetes-rbac.yaml
 ```
+
+`sre-reader` lets a login read every kind of object as far as Teleport is concerned. Kubernetes' `view` role, through group `sre-readers`, is what keeps Secrets out. Teleport combines the Kubernetes groups of every role a login holds, so if another role gives an engineer a broader group on this cluster, such as `system:masters`, and limits it to a few objects, a login that holds both roles can read everything that group can, Secrets included. Check each engineer's other roles for this cluster before you add `sre-reader`.
 
 A beam can carry only roles you hold. Add `sre-reader`, `sre-requester` and `sre-limits` to every engineer, keeping their existing roles. Set `user=` to each engineer's username in turn:
 
@@ -121,7 +123,7 @@ Install the plugin with Teleport's [Slack plugin guide](https://goteleport.com/d
 
 1. At <https://api.slack.com/apps>, open the plugin's Slack app:
    - Under **Socket Mode**, turn it on. Create an app-level token with the `connections:write` scope, and save the token (`xapp-...`) in a file that only the plugin's user can read (`chmod 600`).
-   - Under **Interactivity & Shortcuts**, turn Interactivity on. Without it, a click on **Approve** shows an error in Slack and never reaches the plugin.
+   - Under **Interactivity & Shortcuts**, turn Interactivity on, so that clicks on **Approve** and **Deny** reach the plugin.
    - Under **OAuth & Permissions**, check that the bot token has `chat:write`, `users:read` and `users:read.email`, the scope that matches a reviewer's Slack email to their Teleport user. Reinstall the app if you added a scope.
 2. Invite the app to `#sre-approvals`:
 
@@ -129,7 +131,7 @@ Install the plugin with Teleport's [Slack plugin guide](https://goteleport.com/d
    /invite @your-plugin-app
    ```
 
-3. Give the plugin's Teleport identity the preset role `access-plugin-with-review`. It lets the plugin submit a review in the name of the person who clicks. If the plugin runs as a Machine ID bot, replace `slack-plugin` with its name:
+3. Give the plugin's Teleport identity the preset role `access-plugin-with-review`. It lets the plugin submit a review in the name of the person who clicks. The command is for a plugin that runs as a Machine ID bot. Replace `slack-plugin` with the bot's name:
 
    **Teleport administrator terminal**
 
@@ -249,7 +251,7 @@ The fourth line points `kubectl` at that proxy and runs Claude Code. The prompt 
 **Local terminal**
 
 ```sh
-tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: FINGERPRINT" --settings /etc/sre/claude-settings.json < /dev/null'
+tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: FINGERPRINT" --settings /etc/sre/claude-settings.json'
 ```
 
 `--settings` loads the phase's `/etc/sre/claude-settings.json`, which decides which commands the model may run:
@@ -262,7 +264,7 @@ tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^e
 
 With `tsh` allowed, the model could file a request for `sre-patch` itself. `Bash(kubectl get *)` also allows `kubectl get --server=...`, which sends a request to any host the beam can reach, and text the model reads in the cluster, such as logs and annotations, can steer its plan. Teleport still keeps the investigation beam read-only until a reviewer approves a request.
 
-`claude -p` prints the answer when it finishes, 20 to 50 seconds later for the demo alert. The answer has a diagnosis with the evidence the model saw, then a plan. For the demo alert, the plan should look like this:
+`claude -p` prints the answer when it finishes, 20 to 50 seconds later for the demo alert. In a terminal, Claude Code first prints `Warning: no stdin data received in 3s, proceeding without it.` You can ignore it. The answer has a diagnosis with the evidence the model saw, then a plan. For the demo alert, the plan should look like this:
 
 ```text
 kubectl -n sre-example scale deployment/web --replicas=2
@@ -295,7 +297,7 @@ rollback: kubectl -n sre-example scale deployment/web --replicas=0
 
 Slack shows only the first 400 bytes of a reason. Keep the plan shorter, or tell the reviewer to open the full request.
 
-The second block in the alert starts the fix beam with `sre-requester` added, keeps its name in `F`, waits until it accepts commands, and copies `reason.txt` into it. As in step 5, `"${F:?}"` skips each line if `tsh beams add` failed:
+The second block in the alert starts the fix beam with `sre-requester` added, keeps its name in `F`, waits until it accepts commands, and copies `reason.txt` into it. Paste it the same way as the first block. As in step 5, `"${F:?}"` skips each line if `tsh beams add` failed:
 
 **Local terminal**
 
@@ -352,11 +354,11 @@ The 30 minutes start now, not at approval, so a slow review leaves less time to 
 
 ## 7. Review the request
 
-The request appears in `#sre-approvals` within seconds, with **Approve** and **Deny** buttons. The reviewer checks it before clicking anything:
+The request appears in `#sre-approvals` within seconds, with **Approve** and **Deny** buttons. The reviewer checks it before approving:
 
 - **ID** matches the one the engineer posted in the alert's thread.
 - **Role** is `sre-patch`, and nothing else.
-- **Resource(s)** is the one deployment the reason names, in `sre-example`. Teleport also accepts a request for a deployment in another namespace, so this check is the reviewer's. Deny a request for a deployment anywhere else.
+- **Resource(s)** is the one deployment the reason names, in `sre-example`. Teleport also accepts a request for a deployment in another namespace, for several resources, or for the whole Kubernetes cluster, so this check is the reviewer's. Deny a request that names anything else.
 - **Reason** is the plan, and the plan fixes what the alert says.
 
 A request from another of the engineer's beams looks the same in Slack: same role, same resource, and a different `bot-beam-…` user. The beam's name shows only in the request's JSON. Before approving, the reviewer checks it against the fix beam the engineer named:
@@ -369,7 +371,7 @@ tsh request show REQUEST_ID -f json | jq -r '.spec.delegation.chain[1].bot.beam.
 
 It prints the beam's name. Deny the request if the name doesn't match.
 
-The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles. The message's status changes to APPROVED or DENIED, the buttons go away, and a reply under the message names the reviewer. Teleport's audit log records the review under the reviewer's name, submitted by the plugin.
+The reviewer clicks **Approve** or **Deny**. As Teleport's [Slack native reviews](https://goteleport.com/docs/identity-governance/access-requests/plugins/slack-review/) guide describes, the plugin submits the review for the Teleport user bound to the reviewer's Slack account, and Teleport checks that user's roles. The message's status changes to APPROVED or DENIED, the buttons go away, and a reply under the message names the reviewer. Teleport's audit log records the review under the reviewer's name, submitted by the plugin.
 
 A reviewer can also review from their own Teleport login:
 
@@ -584,9 +586,7 @@ Teleport's audit log keeps the request and review events according to your clust
 - **The request's `Roles` lists another role besides `sre-patch`.** The request was filed without `--roles=sre-patch`. A reviewer can approve it only if their roles cover every role in it. You can't withdraw it, so it stays pending until it expires, 30 minutes after it was filed. File a new one with `--roles=sre-patch`.
 - **The request never appears in `#sre-approvals`.** Invite the plugin's app to the channel, and check that `[role_to_recipients]` maps `sre-patch` to it.
 - **The request has no Approve or Deny buttons.** `enabled = true` is missing from `[review]`, or you use Teleport's hosted plugin, which has no buttons.
-- **A click shows an error, and the plugin logs nothing.** Interactivity is off in the plugin's Slack app.
-- **Every click gets `Request has already been resolved or expired`.** The reviewer's Slack email isn't a Teleport username, or the app lacks `users:read.email`.
-- **A click gets `Insufficient permissions to review request`.** The reviewer lacks `sre-reviewer` or holds `sre-reader` or `sre-requester`, or the plugin lacks `access-plugin-with-review`.
+- **A click gets `Insufficient permissions to review request`.** The reviewer's Slack email isn't a Teleport username, the app lacks `users:read.email`, the reviewer lacks `sre-reviewer` or holds `sre-reader` or `sre-requester`, or the plugin lacks `access-plugin-with-review`.
 - **The plugin logs `Failed to post one or more messages` with `channel_not_found` when a request is filed, and `user was not found, cant directly notify` after each review.** The plugin also tries to message whoever filed a request, and here that's the fix beam, which has no Slack account. The request still reaches `#sre-approvals`, so you can ignore these lines.
 - **No alerts appear in `#sre-alerts`.** Read Alertmanager's log with `kubectl -n monitoring logs -l app.kubernetes.io/name=alertmanager -c alertmanager`. A `Notify failed` line ends with Slack's error: `invalid_auth` means the token in the secret is wrong. Invite the Alertmanager app to the channel if it isn't there.
 
@@ -599,7 +599,7 @@ Teleport's audit log keeps the request and review events according to your clust
 - **Every beam an engineer starts must name `sre-limits`.** That holds for any beam, not only this guide's, and the engineer can't give the roles it lists to any beam.
 - **Nothing in this flow revokes an approval.** Removing the fix beam removes its `bot-beam-…` user, so no login can use the approval after that. To cut it off sooner, an administrator locks the request, as step 8 shows. The audit log keeps the request and its review.
 - **Role changes apply within seconds, with no new login.** Whoever can edit `sre-patch` can widen an approval after a reviewer approved it.
-- **A review from Slack carries no reason.** The button records only who approved or denied, and when.
+- **A review from Slack carries no reason.** The message has only **Approve** and **Deny** buttons, with no field for one.
 
 ## What's next?
 
