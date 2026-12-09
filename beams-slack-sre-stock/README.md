@@ -201,7 +201,7 @@ Fingerprint: FINGERPRINT
 Investigate in a read-only beam:
 ```
 
-The commands hold the alert's fingerprint and its `namespace` and `deployment` labels. From each label, the template keeps only lowercase letters, digits, `.` and `-`, the characters of a Kubernetes name, so a label can't add shell text to a pasted command. The template also removes backticks, `<`, `>`, `&` and line breaks from the summary and namespace it shows above the commands, so an alert's text can't add a block of its own.
+The commands hold the alert's fingerprint and its `namespace` and `deployment` labels. The template uses a label only if it holds nothing but lowercase letters, digits, `.` and `-`, the characters of a Kubernetes name, and leaves it out otherwise, so a label can't add shell text to a pasted command. The template also removes backticks, `<`, `>`, `&` and line breaks from the summary and namespace it shows above the commands, so an alert's text can't add a block of its own.
 
 ## 5. Investigate the alert
 

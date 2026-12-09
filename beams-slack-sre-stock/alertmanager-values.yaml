@@ -26,7 +26,7 @@ alertmanager:
                 credentials_file: /etc/alertmanager/secrets/alertmanager-slack/token
             title: '{{ .CommonLabels.alertname }}'
             # The commands hold the fingerprint, 16 hex characters, and the namespace and
-            # deployment labels cut down to the characters of a Kubernetes name. The summary
+            # deployment labels, each only if it is a valid Kubernetes name. The summary
             # and namespace shown above the commands come from alert rules and metric labels,
             # so the template removes backticks, <, >, & and line breaks from them. They can't
             # open a code block or mention a channel. tsh beams exec sends its command to the
@@ -49,6 +49,6 @@ alertmanager:
               F=$(tsh beams add --phase=sre-stock-tools --roles=beam-user,sre-reader,sre-requester,sre-limits --no-share-connected-accounts --no-console -f json | jq -r .id)
               until tsh beams exec "${F:?}" -- true; do sleep 2; done
               tsh beams scp reason.txt "${F:?}":/home/beams/reason.txt
-              tsh beams exec "${F:?}" -- 'tsh request create --resource=/example.beams.run/kube:ns:deployments.apps/example-k8s/{{ .Labels.namespace | reReplaceAll "[^a-z0-9.-]" "" }}/{{ .Labels.deployment | reReplaceAll "[^a-z0-9.-]" "" }} --roles=sre-patch --reason="$(cat /home/beams/reason.txt)" --nowait'
+              tsh beams exec "${F:?}" -- 'tsh request create --resource=/example.beams.run/kube:ns:deployments.apps/example-k8s/{{ if match "^[a-z0-9.-]+$" .Labels.namespace }}{{ .Labels.namespace }}{{ end }}/{{ if match "^[a-z0-9.-]+$" .Labels.deployment }}{{ .Labels.deployment }}{{ end }} --roles=sre-patch --reason="$(cat /home/beams/reason.txt)" --nowait'
               ```
               {{ end }}
