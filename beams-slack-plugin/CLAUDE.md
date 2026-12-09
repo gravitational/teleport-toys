@@ -73,15 +73,19 @@ make image    # docker build -t beams-slack-plugin:local .
 6. In a beam: `claude -p --permission-mode plan` (or `codex exec`) over
    `tsh beams exec`, as one shell-quoted string ending in `< /dev/null`.
    The agent ends its reply with `BEAMS_BOT_ACTION: publish|unpublish|create_beam|approve|tell ...`
-   lines, which the plugin strips and executes.
+   lines, which the plugin strips and executes. Each thread has its own
+   conversation: Claude gets `--session-id <uuid>` then `--resume <uuid>`,
+   Codex runs with `--json` and its `thread.started` ID feeds
+   `codex exec resume <id>`. Never `--continue` or `resume --last`: they pick
+   the beam's newest conversation, which may be another thread's.
 7. Plan approval: `approve` writes `threads/<key>.approval`; a whole-message
-   yes (`yesReply`) reruns with `--dangerously-skip-permissions --continue`,
+   yes (`yesReply`) reruns with `--dangerously-skip-permissions --resume <id>`,
    no (`noReply`) cancels, anything else revises the plan.
 
 Per-user state lives in `profiles_dir/<team>/<user>/`: `delegation-session`,
-`pending-request`, `threads/<channel>-<ts>` (beam + agent for the thread, `-`
-for chat-only), and `.chat`, `.approval`, `.incident-fix`, `.incident-owner`
-sidecars.
+`pending-request`, `threads/<channel>-<ts>` (beam + agent + conversation ID
+for the thread, `-` for chat-only), and `.chat`, `.approval`, `.incident-fix`,
+`.incident-owner` sidecars.
 
 ## Teleport facts the design depends on
 
@@ -134,7 +138,7 @@ Confirmed in Teleport v18 source. Don't "simplify" around them.
 - Bot copy is plain, friendly, and short. Call a beam an "ephemeral runtime",
   not a "sandbox".
 - No tenant names, hostnames, Slack IDs, emails, or tokens in code, tests,
-  docs, or screenshots. Use `example-beams-tenant.beams.sh` and made-up
+  docs, or screenshots. Use `example-beams-tenant.beams.run` and made-up
   people.
 - Update `README.md` when behaviour or config keys change, and `beamsIntro`
   (`beams_bot.go`) if the Beams product docs change.

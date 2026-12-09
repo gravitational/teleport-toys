@@ -1,0 +1,43 @@
+# Dependencies and generated output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local configuration and runtime records
+.env
+.env.*
+!.env.example
+.oncallrc
+.oncall/
+logs/
+*.log
+
+# Local Teleport/Kubernetes profiles and generated enrollment files
+.tsh/
+.tsh-reviewer/
+.kube/
+kubeconfig
+kubeconfig.yaml
+kubeconfig.yml
+*.kubeconfig
+agent-values.yaml
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Keep historical infrastructure state and local inputs private
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# OS and editor temporary files
+.DS_Store
+*.swp
+*.swo
+*~

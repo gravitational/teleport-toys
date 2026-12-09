@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gravitational/trace"
 
 	"github.com/gravitational/teleport/integrations/lib/logger"
@@ -144,7 +145,7 @@ Here's what you can do, right here in Slack:
 `)
 	}
 	b.WriteString(`• *Get work done.* "@Teleport Beams Bot build a status page for our API and publish it." I'll show you my plan, and once you say yes, do the work in one of your beams and reply with a link.
-• *Loop people in.* "tell Anna the website is down" and I'll message her right away.
+• *Loop people in.* "tell Priya the website is down" and I'll message her right away.
 • *Keep going in the same thread* to make changes, like "make the title bigger."
 • *Manage your beams*: "how many beams do I have?", "create a new beam", or "delete this beam".
 
@@ -301,9 +302,18 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 	}
 
 	name, continued := chooseBeam(beams, thread.beam, text)
-	// Only continue a conversation the same agent already has in this beam.
-	if name != thread.beam || thread.fresh || agent != thread.agent {
+	// Only continue a conversation the same agent already has in this beam
+	// for this thread. Threads saved without a conversation ID start fresh.
+	if name != thread.beam || thread.fresh || agent != thread.agent || thread.session == "" {
 		continued = false
+	}
+	// Claude takes a new conversation's ID up front; Codex reports its own.
+	session := thread.session
+	if !continued {
+		session = ""
+		if agent == agentClaude {
+			session = uuid.NewString()
+		}
 	}
 
 	created := false
@@ -316,8 +326,8 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		notes = append(notes, fmt.Sprintf("Created beam `%s`.", name))
 	}
 	// Mark the beam fresh until an agent run succeeds there, so a failed first
-	// run is not followed by --continue.
-	if err := writeThreadState(threadPath, threadState{beam: name, fresh: !continued, agent: agent}); err != nil {
+	// run is not resumed.
+	if err := writeThreadState(threadPath, threadState{beam: name, fresh: !continued, agent: agent, session: session}); err != nil {
 		return AskResult{}, trace.Wrap(err)
 	}
 
@@ -355,17 +365,16 @@ func (r BeamsCommandRunner) Handle(ctx context.Context, teamID, userID, threadKe
 		agentArgs = append(agentArgs, "--continue")
 	}
 	agentArgs = append(agentArgs, prompt)
-	run := func(ctx context.Context, args []string) (string, error) {
-		return s.claudeForBot(ctx, args, planning)
-	}
+	var output string
 	if agent == agentCodex {
-		run = s.codex
+		output, session, err = s.codexForBot(ctx, name, session, prompt)
+	} else {
+		output, err = s.claudeForBot(ctx, agentArgs, planning, session)
 	}
-	output, err := run(ctx, agentArgs)
 	if err != nil {
 		return AskResult{}, trace.Wrap(err, "running %s in beam %q", agentDisplayName(agent), name)
 	}
-	if err := writeThreadState(threadPath, threadState{beam: name, agent: agent}); err != nil {
+	if err := writeThreadState(threadPath, threadState{beam: name, agent: agent, session: session}); err != nil {
 		return AskResult{}, trace.Wrap(err)
 	}
 
@@ -440,15 +449,18 @@ func agentDisplayName(agent string) string {
 }
 
 // threadState is what the bot remembers about a Slack thread: its beam, which
-// agent it uses, and whether that agent has no conversation there yet.
+// agent it uses, whether that agent has no conversation there yet, and the ID
+// of the thread's own agent conversation.
 type threadState struct {
-	beam  string
-	fresh bool
-	agent string
+	beam    string
+	fresh   bool
+	agent   string
+	session string
 }
 
-// readThreadState parses "<beam> [new] [claude|codex]", where beam "-" means
-// a chat thread with no beam yet. The agent defaults to Claude.
+// readThreadState parses "<beam> [new] [claude|codex] [<conversation ID>]",
+// where beam "-" means a chat thread with no beam yet. The agent defaults to
+// Claude.
 func readThreadState(path string) threadState {
 	state := threadState{agent: agentClaude}
 	data, err := os.ReadFile(path)
@@ -465,6 +477,8 @@ func readThreadState(path string) threadState {
 			state.fresh = true
 		case agentClaude, agentCodex:
 			state.agent = field
+		default:
+			state.session = field
 		}
 	}
 	return state
@@ -478,6 +492,9 @@ func writeThreadState(path string, state threadState) error {
 		fields = append(fields, "new")
 	}
 	fields = append(fields, cmp.Or(state.agent, agentClaude))
+	if state.session != "" {
+		fields = append(fields, state.session)
+	}
 	return trace.Wrap(os.WriteFile(path, []byte(strings.Join(fields, " ")), 0o600))
 }
 
@@ -509,8 +526,6 @@ func removeTargets(text string, beams []map[string]any, threadBeam string) (name
 		switch lower := strings.ToLower(word); {
 		case known[word]:
 			names = append(names, word)
-		case lower == "this" || lower == "that" || lower == "it":
-			thisBeam = true
 		case lower == "beam":
 			beamWord = true
 			thisBeam = true
@@ -518,11 +533,11 @@ func removeTargets(text string, beams []map[string]any, threadBeam string) (name
 			beamWord = true
 		case lower == "all" || lower == "every":
 			allWord = true
-		case lower == "the" || lower == "my" || lower == "of" || lower == "and" || lower == "both" || lower == "please" || lower == "":
+		// "this", "that" and "it" alone don't name the beam: "remove it" after "I added a banner" means the banner.
+		case lower == "the" || lower == "my" || lower == "this" || lower == "that" || lower == "it" || lower == "of" || lower == "and" || lower == "both" || lower == "please" || lower == "now" || lower == "thanks" || lower == "too" || lower == "":
 		default:
-			if len(names) == 0 && !beamWord && !thisBeam {
-				return nil, false
-			}
+			// Any other word, even after a beam name ("delete curious-shield cache"), means the request is about something else.
+			return nil, false
 		}
 	}
 	// "delete all my beams" deletes every beam the user owns.

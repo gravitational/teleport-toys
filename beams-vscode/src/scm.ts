@@ -17,7 +17,7 @@ export class BeamGitScmProvider implements PollConsumer, vscode.QuickDiffProvide
         private beamId: string,
         private repoRoot: string,
     ) {
-        const rootUri = vscode.Uri.parse(`beam://${beamId}${repoRoot}`);
+        const rootUri = vscode.Uri.from({ scheme: 'beam', authority: beamId, path: repoRoot });
         this.sourceControl = vscode.scm.createSourceControl('beam-git', 'Beam Git', rootUri);
         this.sourceControl.quickDiffProvider = this;
         // No commit command exists, so the message box would be a dead end.
@@ -61,8 +61,8 @@ export class BeamGitScmProvider implements PollConsumer, vscode.QuickDiffProvide
             const absPath = filePath.startsWith('/')
                 ? filePath
                 : `${this.repoRoot}/${filePath}`;
-            const workingUri = vscode.Uri.parse(`beam://${this.beamId}${absPath}`);
-            const originalUri = vscode.Uri.parse(`beam-git://${this.beamId}${absPath}`);
+            const workingUri = vscode.Uri.from({ scheme: 'beam', authority: this.beamId, path: absPath });
+            const originalUri = vscode.Uri.from({ scheme: 'beam-git', authority: this.beamId, path: absPath });
 
             if (x === '?' && y === '?') {
                 untracked.push({

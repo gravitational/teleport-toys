@@ -1,0 +1,9 @@
+# Adapt the namespace, deployment, and previous replica count to your workload.
+kind: change-request
+summary: scale api from one to three replicas and wait for availability
+risk: low
+steps:
+  - name: scale-up
+    run: kubectl -n workload scale deploy/api --replicas=3
+    rollback: kubectl -n workload scale deploy/api --replicas=1
+    verify: kubectl -n workload wait --for=jsonpath='{.status.availableReplicas}'=3 deploy/api --timeout=90s

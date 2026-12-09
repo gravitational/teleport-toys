@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { execOnBeam, classifyTshError } from './tsh';
+import { execOnBeam, classifyTshError, shellSingleQuote } from './tsh';
 import { beamStillExists, reportDisconnected, resetBeamNotice } from './notify';
 
 // Consecutive failed polls tolerated before treating the beam as gone. A single failure is
@@ -153,7 +153,7 @@ export class BeamPoller implements vscode.Disposable {
         this.gitBusy = true;
         try {
             const output = await execOnBeam(this.currentBeamId, [
-                `cd "${this.repoRoot}" && git rev-parse HEAD 2>/dev/null && echo "---SEP---" && git status --porcelain=v1 2>/dev/null`,
+                `cd ${shellSingleQuote(this.repoRoot)} && git rev-parse HEAD 2>/dev/null && echo "---SEP---" && git status --porcelain=v1 2>/dev/null`,
             ], 15000);
 
             const sepIdx = output.indexOf('---SEP---');
@@ -181,7 +181,7 @@ export class BeamPoller implements vscode.Disposable {
         try {
             const files = [...this.trackedFiles];
             const output = await execOnBeam(this.currentBeamId, [
-                `stat --format='%n %Y' ${files.map(f => `"${f}"`).join(' ')} 2>/dev/null || true`,
+                `stat --format='%n %Y' ${files.map(shellSingleQuote).join(' ')} 2>/dev/null || true`,
             ], 10000);
 
             const stats = new Map<string, number>();

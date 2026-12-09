@@ -12,7 +12,7 @@ npm run install-local  # install the built .vsix into VS Code
 npm test                # compile + run test/*.test.js (node:test)
 ```
 
-There is no linter configured. The test suite covers SSH config repair (`test/ssh.test.js`) and tsh error classification (`test/tshError.test.js`) — TypeScript compilation (`tsc`) remains the primary correctness check for everything else.
+There is no linter configured. The test suite covers SSH config repair (`test/ssh.test.js`), tsh error classification (`test/tshError.test.js`), shell quoting for `tsh beams exec` (`test/shellQuote.test.js`), and the delete, upload, export and container-sync call sites against a local stand-in beam (`test/beamExec.test.js`) — TypeScript compilation (`tsc`) remains the primary correctness check for everything else.
 
 ### Error reporting
 
@@ -64,7 +64,7 @@ The `BeamGitScmProvider` implements `QuickDiffProvider.provideOriginalResource()
 ### SSH config management
 
 `ensureBeamSshConfig()` in `ssh.ts` writes per-beam entries into `~/.ssh/config`. It:
-1. Uses the `.beams.sh` cluster domain reported by `tsh status`
+1. Uses the cluster name that `tsh status` reports
 2. Patches the `ProxyCommand` in any existing `tsh config` output to use `tsh proxy ssh` with the beam alias
 3. Inserts specific `vscode--<beamId>.<cluster>` `Host` entries before wildcard entries so they match first
 

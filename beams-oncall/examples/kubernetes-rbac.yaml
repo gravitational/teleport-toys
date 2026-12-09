@@ -1,0 +1,39 @@
+# Optional bindings reference. Replace every YOUR_* placeholder.
+# Existing workload RBAC can be used instead.
+# Investigation uses Kubernetes' built-in read-only view role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: YOUR_READ_GROUP
+subjects:
+  - kind: Group
+    name: YOUR_READ_GROUP
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: view
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: YOUR_WRITE_GROUP
+  namespace: YOUR_NAMESPACE
+rules:
+  - apiGroups: ["", "apps", "batch", "autoscaling", "networking.k8s.io", "policy"]
+    resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "deployments", "deployments/scale", "replicasets", "replicasets/scale", "statefulsets", "statefulsets/scale", "daemonsets", "jobs", "cronjobs", "horizontalpodautoscalers", "ingresses", "networkpolicies", "poddisruptionbudgets", "events"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: YOUR_WRITE_GROUP
+  namespace: YOUR_NAMESPACE
+subjects:
+  - kind: Group
+    name: YOUR_WRITE_GROUP
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: YOUR_WRITE_GROUP
+  apiGroup: rbac.authorization.k8s.io

@@ -34,7 +34,7 @@ function readSshConfig(): string {
     return fs.readFileSync(configPath, 'utf-8');
 }
 
-/** Backs up the current config, then atomically replaces it via a sibling file. */
+/** Backs up the config once, so the backup keeps the user's original, then atomically replaces it via a sibling file. */
 function writeSshConfig(content: string): void {
     const configPath = getSshConfigPath();
     const sshDir = path.dirname(configPath);
@@ -44,7 +44,7 @@ function writeSshConfig(content: string): void {
 
     const backupPath = `${configPath}.teleport-beams.bak`;
     const tempPath = `${configPath}.teleport-beams.${process.pid}.tmp`;
-    if (fs.existsSync(configPath)) {
+    if (fs.existsSync(configPath) && !fs.existsSync(backupPath)) {
         fs.copyFileSync(configPath, backupPath);
         fs.chmodSync(backupPath, 0o600);
     }
@@ -88,11 +88,11 @@ function patchTshConfigForBeams(tshConfig: string, cluster: string): string {
     let inClusterBlock = false;
 
     for (const line of lines) {
-        if (line.startsWith('Host ') && line.includes(cluster)) {
+        if (hostPatterns(line)?.includes(`*.${cluster}`)) {
             inClusterBlock = true;
             result.push(line);
             continue;
-        } else if (line.startsWith('Host ') && inClusterBlock) {
+        } else if (inClusterBlock && /^\s*(host|match)[\s=]/i.test(line)) {
             inClusterBlock = false;
         }
 
@@ -185,53 +185,20 @@ function hoistBeamEntry(config: string, host: string, cluster: string): string {
 }
 
 /**
- * Migrates aliases created by older extension versions from `vscode+` and
- * `.beams.run` to the current host name.
+ * Renames the `vscode+<beam>.<cluster>` alias older extension versions created
+ * to the current host name. Only that exact Host pattern is rewritten.
  *
- * Rewrites are limited to exact Beam/cluster Host patterns and directives in
- * those blocks so unrelated `.beams.run` values in the user's config survive.
+ * Entries for another domain are left alone: they point at that domain's
+ * `~/.tsh/keys` certificate, so the caller adds a fresh block from `tsh config`.
  */
 function migrateLegacyConfig(config: string, cluster: string, beamId: string, host: string): string {
-    const legacyCluster = cluster.replace(/\.beams\.sh$/, '.beams.run');
-    const legacyHosts = new Set([
-        `vscode+${beamId}.${cluster}`,
-        `vscode+${beamId}.${legacyCluster}`,
-        `vscode--${beamId}.${legacyCluster}`,
-    ]);
-    const relevantHosts = new Set([
-        host,
-        ...legacyHosts,
-        cluster,
-        legacyCluster,
-        `!${cluster}`,
-        `!${legacyCluster}`,
-        `*.${cluster}`,
-        `*.${legacyCluster}`,
-    ]);
-    let inRelevantBlock = false;
+    const legacyHost = `vscode+${beamId}.${cluster}`;
 
     return config.split('\n').map(line => {
         const hostMatch = line.match(/^(\s*Host\s+)(.+)$/i);
         if (hostMatch) {
             const patterns = hostMatch[2].trim().split(/\s+/);
-            inRelevantBlock = patterns.some(pattern => relevantHosts.has(pattern));
-            const migrated = patterns.map(pattern => {
-                if (legacyHosts.has(pattern)) {
-                    return host;
-                }
-                if (legacyCluster !== cluster && pattern.endsWith(legacyCluster)) {
-                    const prefix = pattern.slice(0, -legacyCluster.length);
-                    if (prefix === '' || prefix === '!' || prefix === '*.') {
-                        return `${prefix}${cluster}`;
-                    }
-                }
-                return pattern;
-            });
-            return hostMatch[1] + migrated.join(' ');
-        }
-
-        if (inRelevantBlock && legacyCluster !== cluster && /^\s*(?:HostName|ProxyCommand)\s+/i.test(line)) {
-            return line.split(legacyCluster).join(cluster);
+            return hostMatch[1] + patterns.map(pattern => pattern === legacyHost ? host : pattern).join(' ');
         }
         return line;
     }).join('\n');

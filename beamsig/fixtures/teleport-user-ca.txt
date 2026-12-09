@@ -1,0 +1,1 @@
+cert-authority ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBI8Cxn5pZbdAwSUlf6pyAztXH80uW7gkBB7rKur8ZscKnKv4nZlQnnPFVFHnBFaTM8+acJ0FSw4gM9RHaZv8+6g= clustername=example.beams.run&type=user

@@ -1,0 +1,68 @@
+# Optional policy reference, not an installation prerequisite.
+# Replace every YOUR_* placeholder and adapt the scope to your tenant.
+# Existing roles and review policies can be used without creating these roles.
+# Human holders of YOUR_READ_ROLE can request YOUR_WRITE_ROLE directly; approval
+# grants that role without any plan-runner enforcement. Adapt policy accordingly.
+kind: role
+version: v8
+metadata:
+  name: YOUR_READ_ROLE
+spec:
+  allow:
+    request:
+      roles:
+        - YOUR_WRITE_ROLE
+      max_duration: 30m
+    kubernetes_labels:
+      YOUR_CLUSTER_LABEL:
+        - YOUR_CLUSTER_LABEL_VALUE
+    kubernetes_groups:
+      - YOUR_READ_GROUP
+    kubernetes_resources:
+      - kind: "*"
+        namespace: "*"
+        name: "*"
+        verbs:
+          - get
+          - list
+          - watch
+        api_group: "*"
+    rules:
+      - resources:
+          - audit_query
+        verbs:
+          - use
+---
+kind: role
+version: v8
+metadata:
+  name: YOUR_WRITE_ROLE
+spec:
+  allow:
+    kubernetes_labels:
+      YOUR_CLUSTER_LABEL:
+        - YOUR_CLUSTER_LABEL_VALUE
+    kubernetes_groups:
+      - YOUR_WRITE_GROUP
+    kubernetes_resources:
+      - kind: "*"
+        namespace: YOUR_NAMESPACE
+        name: "*"
+        verbs:
+          - "*"
+        api_group: "*"
+---
+kind: role
+version: v8
+metadata:
+  name: YOUR_REVIEWER_ROLE
+spec:
+  allow:
+    review_requests:
+      roles:
+        - YOUR_WRITE_ROLE
+      # Separate the human who investigates/submits from the human who reviews,
+      # including requests filed by that operator's delegated executor identity.
+      where: '!contains(reviewer.roles, "YOUR_READ_ROLE") && !contains(reviewer.roles, "YOUR_WRITE_ROLE")'
+# Teleport supplies own-request and authorized-review visibility implicitly.
+# Do not add blanket access_request list/read grants: reasons contain full plans.

@@ -4,9 +4,9 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { execOnBeam, scpFromBeam } from './tsh';
+import { execOnBeam, scpFromBeam, shellSingleQuote } from './tsh';
 import { PollConsumer } from './polling';
-import { getLocalContainerRecord, updateLastSyncSignature, getWorkspaceDir } from './localContainer';
+import { getLocalContainerRecord, updateLastSyncSignature, updateWrittenLocalMtimes, getWorkspaceDir } from './localContainer';
 
 const exec = promisify(execFile);
 
@@ -15,7 +15,12 @@ const exec = promisify(execFile);
 // (~33%) — fall back to the scp-based transport instead.
 const MAX_INLINE_ARCHIVE_BYTES = 30 * 1024 * 1024;
 
+// The beam gets each command as one `bash -c` argument, and Linux caps one argument at 128 KiB.
+// shortcut: one round trip per ~100 KB of paths (a 100k-file first sync is ~100 calls), pass the list on stdin if execOnBeam gains it.
+const MAX_COMMAND_PATH_BYTES = 100 * 1024;
+
 interface BeamSyncState {
+    createdAt?: string;
     remoteMtimes: Map<string, number>;
     writtenLocalMtimes: Map<string, number>;
     busy: boolean;
@@ -28,6 +33,32 @@ function hashString(s: string): number {
         h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
     }
     return h;
+}
+
+// Shell-quoted paths, joined into groups that each fit in one beam command.
+function quotedPathChunks(paths: string[]): string[] {
+    const chunks: string[] = [];
+    let chunk: string[] = [];
+    let bytes = 0;
+    for (const p of paths) {
+        const quoted = shellSingleQuote(p);
+        const size = Buffer.byteLength(quoted) + 1;
+        if (chunk.length > 0 && bytes + size > MAX_COMMAND_PATH_BYTES) {
+            chunks.push(chunk.join(' '));
+            chunk = [];
+            bytes = 0;
+        }
+        chunk.push(quoted);
+        bytes += size;
+    }
+    if (chunk.length > 0) chunks.push(chunk.join(' '));
+    return chunks;
+}
+
+// The developer edited a synced file inside the container if its mtime moved since our last write.
+function editedLocally(localPath: string, lastWritten: number | undefined): boolean {
+    return lastWritten !== undefined && fs.existsSync(localPath)
+        && Math.floor(fs.statSync(localPath).mtimeMs / 1000) !== lastWritten;
 }
 
 // Beam -> local container, one-directional pull only. This engine only ever
@@ -71,9 +102,12 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
     }
 
     private getState(beamId: string): BeamSyncState {
+        const record = getLocalContainerRecord(beamId);
         let st = this.state.get(beamId);
-        if (!st) {
-            st = { remoteMtimes: new Map(), writtenLocalMtimes: new Map(), busy: false, lastRunAt: 0 };
+        // A container deleted and replicated again is a new record with an empty workspace: start over.
+        if (!st || (record && st.createdAt !== record.createdAt)) {  // a failed read keeps the saved write times
+            const written = record?.writtenLocalMtimes ?? {};
+            st = { createdAt: record?.createdAt, remoteMtimes: new Map(), writtenLocalMtimes: new Map(Object.entries(written)), busy: false, lastRunAt: 0 };
             this.state.set(beamId, st);
         }
         return st;
@@ -101,25 +135,32 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
 
             // 1. Enumerate tracked + untracked-but-not-gitignored files (one round trip).
             const listOutput = await execOnBeam(beamId, [
-                `cd "${repoRoot}" && git ls-files --cached --others --exclude-standard`,
+                `cd ${shellSingleQuote(repoRoot)} && git ls-files -z --cached --others --exclude-standard`,
             ], 15000);
-            const paths = listOutput.split('\n').map(l => l.trim()).filter(Boolean);
+            // -z: without it git C-quotes names with non-ASCII, `"` or `\` and those files never sync.
+            const paths = listOutput.split('\0').filter(Boolean);
             const pathSet = new Set(paths);
 
             let deletedCount = 0;
-            for (const known of [...st.remoteMtimes.keys()]) {
+            // remoteMtimes is empty after a reload; writtenLocalMtimes is on disk and covers it.
+            for (const known of new Set([...st.remoteMtimes.keys(), ...st.writtenLocalMtimes.keys()])) {
                 if (!pathSet.has(known)) {
                     const localPath = path.join(workspaceDir, known);
-                    if (fs.existsSync(localPath)) {
+                    if (fs.existsSync(localPath) && !editedLocally(localPath, st.writtenLocalMtimes.get(known))) {
                         fs.rmSync(localPath, { force: true });
+                        deletedCount++;
                     }
                     st.remoteMtimes.delete(known);
-                    st.writtenLocalMtimes.delete(known);
-                    deletedCount++;
                 }
             }
             if (deletedCount > 0) {
                 this.log(beamId, `removed ${deletedCount} file(s) no longer present on beam`);
+            }
+            // Keep the entry for a kept local edit, so it still counts as edited if the beam brings the file back.
+            const gone = [...st.writtenLocalMtimes.keys()].filter(p => !pathSet.has(p) && !fs.existsSync(path.join(workspaceDir, p)));
+            if (gone.length > 0) {
+                gone.forEach(p => st.writtenLocalMtimes.delete(p));
+                updateWrittenLocalMtimes(beamId, Object.fromEntries(st.writtenLocalMtimes));
             }
 
             if (paths.length === 0) {
@@ -127,13 +168,16 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
                 return;
             }
 
-            // 2. Stat-diff (one round trip, batched — mirrors polling.ts's pollFileStats idiom).
-            const statOutput = await execOnBeam(beamId, [
-                `cd "${repoRoot}" && stat --format='%n %Y' ${paths.map(p => `"${p}"`).join(' ')} 2>/dev/null || true`,
-            ], 20000);
+            // 2. Stat-diff (batched like polling.ts's pollFileStats, one round trip per command-sized chunk).
+            let statOutput = '';
+            for (const chunk of quotedPathChunks(paths)) {
+                statOutput += await execOnBeam(beamId, [
+                    `cd ${shellSingleQuote(repoRoot)} && stat --printf='%n %Y\\0' ${chunk} 2>/dev/null || true`,
+                ], 20000);
+            }
 
             const changed: string[] = [];
-            for (const line of statOutput.split('\n')) {
+            for (const line of statOutput.split('\0')) {
                 const lastSpace = line.lastIndexOf(' ');
                 if (lastSpace === -1) continue;
                 const p = line.slice(0, lastSpace);
@@ -171,14 +215,15 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
         force: boolean,
     ): Promise<void> {
         const tmpArchive = path.join(os.tmpdir(), `beam-local-sync-${beamId}-${Date.now()}.tar.gz`);
-        const remoteArchive = `/tmp/beam-local-sync-${Date.now()}.tar.gz`;
+        const remoteTar = `/tmp/beam-local-sync-${Date.now()}.tar`;
+        const remoteArchive = `${remoteTar}.gz`;
         try {
-            // 3. Fetch content for changed files only (one round trip).
-            await execOnBeam(beamId, [
-                `cd "${repoRoot}" && tar -czf ${remoteArchive} ${changed.map(p => `"${p}"`).join(' ')}`,
-            ], 60000);
+            // 3. Fetch content for changed files only, appended to one archive a command-sized chunk at a time.
+            for (const chunk of quotedPathChunks(changed)) {
+                await execOnBeam(beamId, [`cd ${shellSingleQuote(repoRoot)} && tar -rf ${remoteTar} ${chunk}`], 60000);
+            }
 
-            const sizeOutput = await execOnBeam(beamId, [`stat --format='%s' ${remoteArchive}`], 10000);
+            const sizeOutput = await execOnBeam(beamId, [`gzip -f ${remoteTar} && stat --format='%s' ${remoteArchive}`], 60000);
             const remoteSize = parseInt(sizeOutput.trim(), 10) || 0;
 
             if (remoteSize > MAX_INLINE_ARCHIVE_BYTES) {
@@ -198,14 +243,9 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
                 const applied: string[] = [];
                 const skipped: string[] = [];
                 for (const p of changed) {
-                    const localPath = path.join(workspaceDir, p);
-                    if (!forceApply && fs.existsSync(localPath)) {
-                        const localMtime = Math.floor(fs.statSync(localPath).mtimeMs / 1000);
-                        const lastWritten = st.writtenLocalMtimes.get(p);
-                        if (lastWritten !== undefined && localMtime !== lastWritten) {
-                            skipped.push(p);
-                            continue;
-                        }
+                    if (!forceApply && editedLocally(path.join(workspaceDir, p), st.writtenLocalMtimes.get(p))) {
+                        skipped.push(p);
+                        continue;
                     }
                     applied.push(p);
                 }
@@ -235,6 +275,7 @@ export class ContainerSyncEngine implements PollConsumer, vscode.Disposable {
                             st.writtenLocalMtimes.set(p, Math.floor(fs.statSync(localPath).mtimeMs / 1000));
                         }
                     }
+                    updateWrittenLocalMtimes(beamId, Object.fromEntries(st.writtenLocalMtimes));
                 }
                 return skipped;
             };

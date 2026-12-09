@@ -3,8 +3,8 @@ import { BeamItem, setBeamLabel } from './beamItem';
 import { BeamsProvider } from './beamsProvider';
 import { PhasesProvider } from './phasesProvider';
 import { PhaseItem } from './phaseItem';
-import { BeamFileExplorer, FileItem } from './fileExplorer';
-import { addBeam, removeBeam, publishBeam, unpublishBeam, execOnBeam, scpFromBeam, checkStatus, listBeams, waitForBeamReady, detectRepoRoot, tshErrorMessage, tshBinary, listClusterProfiles, Phase, listPhases, listFailedPhaseSnapshots, removePhase } from './tsh';
+import { BeamFileExplorer, FileItem, copyAskingToReplace } from './fileExplorer';
+import { addBeam, removeBeam, publishBeam, unpublishBeam, execOnBeam, shellQuotePath, scpFromBeam, checkStatus, listBeams, waitForBeamReady, detectRepoRoot, tshErrorMessage, tshBinary, listClusterProfiles, Phase, listPhases, listFailedPhaseSnapshots, removePhase } from './tsh';
 import { openBeamTerminal, openPhaseAddTerminal, openPhaseAddForkTerminal, openPhaseEditTerminal, openPhaseSnapshotTerminal, openPhaseApplyTerminal, closeBeamTerminals, untrackBeamTerminal } from './terminal';
 import { reportTshError } from './notify';
 import { setupGithubOnBeam, autoSetupGithub, SECRET_KEY } from './github';
@@ -497,7 +497,7 @@ export function registerCommands(
                 if (config.inspect<boolean>('enableRemoteCommand') && !config.get<boolean>('enableRemoteCommand')) {
                     await config.update('enableRemoteCommand', true, vscode.ConfigurationTarget.Global);
                 }
-                const remoteUri = vscode.Uri.parse(`vscode-remote://ssh-remote+${host}${folder}`);
+                const remoteUri = vscode.Uri.from({ scheme: 'vscode-remote', authority: `ssh-remote+${host}`, path: folder });
                 await vscode.commands.executeCommand('vscode.openFolder', remoteUri, { forceNewWindow: true });
             } catch (err: unknown) {
                 reportTshError(err, { beamId: item.beam.id, action: 'connect', refresh: () => provider.refresh() });
@@ -527,7 +527,7 @@ export function registerCommands(
             if (!entry) {
                 return;
             }
-            const uri = vscode.Uri.parse(`beam://${entry.beamId}${entry.path}`);
+            const uri = vscode.Uri.from({ scheme: 'beam', authority: entry.beamId, path: entry.path });
             try {
                 await vscode.commands.executeCommand('vscode.open', uri);
             } catch (err: unknown) {
@@ -561,7 +561,7 @@ export function registerCommands(
             if (!item?.entry) {
                 return;
             }
-            const beamUri = vscode.Uri.parse(`beam://${item.entry.beamId}${item.entry.path}`);
+            const beamUri = vscode.Uri.from({ scheme: 'beam', authority: item.entry.beamId, path: item.entry.path });
             const homeDir = process.env.HOME || process.env.USERPROFILE || '';
 
             if (item.entry.isDirectory) {
@@ -576,11 +576,13 @@ export function registerCommands(
                 }
                 const destUri = vscode.Uri.joinPath(destFolder[0], item.entry.name);
                 try {
-                    await vscode.window.withProgress(
+                    const copied = await vscode.window.withProgress(
                         { location: vscode.ProgressLocation.Notification, title: `Downloading "${item.entry.name}"...` },
-                        () => vscode.workspace.fs.copy(beamUri, destUri, { overwrite: true })
+                        () => copyAskingToReplace(beamUri, destUri, destUri.fsPath)
                     );
-                    vscode.window.showInformationMessage(`Downloaded to ${destUri.fsPath}.`);
+                    if (copied) {
+                        vscode.window.showInformationMessage(`Downloaded to ${destUri.fsPath}.`);
+                    }
                 } catch (err: unknown) {
                     reportTshError(err, { beamId: item.entry.beamId, action: 'download folder' });
                 }
@@ -895,7 +897,7 @@ export function registerCommands(
                             '--exclude=./node_modules',
                             '--exclude=./.git',
                             '--exclude=./.claude',
-                            '-C', remotePath, '.'
+                            '-C', shellQuotePath(remotePath), '.'
                         ]);
                         await scpFromBeam(item.beam.id, remoteArchive, saveUri.fsPath);
                         await execOnBeam(item.beam.id, ['rm', '-f', remoteArchive]);

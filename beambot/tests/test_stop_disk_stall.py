@@ -1,4 +1,4 @@
-"""STOP on a stalled SD card, and STOP with both robot routes hung (review round 5 follow-ups).
+"""STOP on a stalled SD card, and STOP with both robot routes hung.
 
 The motors already stopped before the disk write. These cover what was left:
 - the STOP *answer* waited for the write (twice: both routes saved the file, one after the other),
@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from conftest import ROOT, ROBOT_DIR, _clean_env, free_port, wait_robot_ready
-from test_review_findings import SlowProxy, new_robot, own_robot, rm, MCP_HEADERS  # noqa: F401  (fixtures)
+from test_safety_regressions import SlowProxy, new_robot, own_robot, rm, MCP_HEADERS  # noqa: F401  (fixtures)
 
 SLOW_ROBOT = ROOT / "tests/helpers/slow_disk_robot.py"
 
@@ -172,7 +172,7 @@ def test_a_save_request_handled_after_a_resume_writes_nothing(rm, monkeypatch, t
 
 
 def test_stop_pressed_again_while_resume_clears_the_file_stays_latched(rm, monkeypatch, tmp_path):
-    """The reviewer's untested race: STOP lands while resume() is removing the saved latch."""
+    """STOP lands while resume() is removing the saved latch."""
     f = tmp_path / "halted"
     monkeypatch.setattr(rm, "HALT_FILE", str(f))
     r = new_robot(rm)

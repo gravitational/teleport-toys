@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from test_live_check_scripts import KILL_SCRIPT, kill_check  # noqa: F401  (kill_check is a fixture)
-from test_review_findings import new_robot, own_robot, rm  # noqa: F401  (own_robot and rm are fixtures)
+from test_safety_regressions import new_robot, own_robot, rm  # noqa: F401  (own_robot and rm are fixtures)
 
 
 def wait_for_writer(r, timeout=5):

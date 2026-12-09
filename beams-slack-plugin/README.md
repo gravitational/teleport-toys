@@ -36,7 +36,7 @@ Teleport's audit log under their name.
   owner, locates the server behind the site through Teleport, diagnoses the
   problem, and offers a fix. Reply **yes** and the bot applies and verifies it.
   Optional; see [Incident response](#incident-response).
-- **Notify people.** "Tell Anna the site is down" posts to Anna in the thread,
+- **Notify people.** "Tell Priya the site is down" posts to Priya in the thread,
   or sends her a direct message, immediately.
 - **Quick answers.** Questions that don't need a computer ("what's the curl
   command to check a site?") are answered in seconds through Teleport's model
@@ -111,7 +111,7 @@ actions run as each user, not as the bot.
 
 ```sh
 cp config.toml.example config.toml
-# In config.toml and tbot.yaml, replace example-beams-tenant.beams.sh
+# In config.toml and tbot.yaml, replace example-beams-tenant.beams.run
 # with your tenant's address.
 
 mkdir -p secrets
@@ -145,7 +145,7 @@ SSH. It builds the plugin image on the Docker host unless you set
 `plugin_image`.
 
 ```sh
-tsh login --proxy=<your-tenant>.beams.sh:443
+tsh login --proxy=<your-tenant>.beams.run:443
 eval "$(tctl terraform env)"
 cd terraform
 cp terraform.tfvars.example terraform.tfvars   # set your tenant and Slack tokens
@@ -190,7 +190,7 @@ through Teleport. It is off by default; enable it with
 the bot:
 
 1. Sends `service_owner` (or a person named in the message, as in "...tell
-   Alex") a direct message about the issue, and posts an incident number for
+   Sam") a direct message about the issue, and posts an incident number for
    the thread. (The number is a reference within Slack; the flow does not
    create tickets in another system.)
 2. From one of the reporter's beams, and as the reporter, runs `tsh apps ls`,
@@ -212,13 +212,13 @@ runbooks.
 /beams claude <name> [--continue] <prompt...>
 /beams codex <name> [--continue] <prompt...>
 /beams publish <name> [--tcp]  |  unpublish <name>  |  rm <name>
-/beams scp <src> <dst>                   # remote side is <name>:<path>
 /beams connect [<session-id>]  |  disconnect
 ```
 
 Replies are visible only to you. `exec` runs a single shell string, so quote
-commands that use `&&` or pipes. A new beam can take a moment to accept
-connections; commands retry for up to 3 minutes.
+commands that use `&&` or pipes, and put a command's flags after `--`
+(`/beams exec <name> -- ls -la`). Other tsh flags are refused. A new beam can
+take a moment to accept connections; commands retry for up to 3 minutes.
 
 <img src="assets/screenshots/beams-ls.png" alt="/beams ls lists your beams with region, time remaining, and published URL" width="640">
 

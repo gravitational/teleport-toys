@@ -23,7 +23,7 @@ import httpx
 import pytest
 
 from conftest import ROOT, BEAM_APP, _clean_env, free_port, wait_http
-from test_review_findings import own_robot  # noqa: F401  (a fixture: a private simulated robot)
+from test_safety_regressions import own_robot  # noqa: F401  (a fixture: a private simulated robot)
 
 
 def tele(r):
