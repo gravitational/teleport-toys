@@ -1,6 +1,7 @@
 # Build once: tsh phase apply -f beams-slack-sre-stock/phase.yaml --no-console
 # Every beam in this guide starts from this phase. It adds kubectl to the default
-# image, which already has tsh, beamctl, claude and jq.
+# image, which already has tsh, beamctl, claude and jq, and the investigation's
+# prompt and Claude Code settings.
 version: v1
 metadata:
   name: sre-stock-tools
@@ -19,3 +20,32 @@ commands:
       kubectl version --client
       # The pasted commands also need jq. Fail the build if the default image lost it.
       jq --version
+  - comment: Add the investigation prompt and Claude Code's permission rules
+    shell: |
+      mkdir -p /etc/sre
+      # The pasted claude -p line adds the alert's fingerprint after this text. If your
+      # Kubernetes cluster's name in Teleport isn't example-k8s, change it here too.
+      cat > /etc/sre/prompt.txt <<'EOF'
+      Investigate the firing Alertmanager alert with the fingerprint at the end of this prompt, on Kubernetes cluster example-k8s.
+      kubectl is already configured, with read-only access, so do not try to change anything.
+      You may run only kubectl get, kubectl describe and kubectl logs, with the subcommand right after kubectl, such as kubectl get pods -n monitoring.
+      If a command is refused, use one of those instead.
+      Read the alert with kubectl get --raw /api/v1/namespaces/monitoring/services/alertmanager-operated:9093/proxy/api/v2/alerts.
+      Answer in two parts.
+      1. Diagnosis: what is wrong, and the evidence you saw.
+      2. Plan: the kubectl commands that fix it, one per line, then one kubectl rollout status command that verifies the fix, then one command that rolls it back.
+      The fix may only scale one deployment.
+      EOF
+      # claude -p loads this with --settings. Beams keeps /etc/claude-code to the base
+      # image, so a managed settings file written here wouldn't reach the beam.
+      cat > /etc/sre/claude-settings.json <<'EOF'
+      {
+        "permissions": {
+          "allow": ["Bash(kubectl get *)", "Bash(kubectl describe *)", "Bash(kubectl logs *)"],
+          "deny": ["Bash(tsh:*)"],
+          "defaultMode": "dontAsk"
+        }
+      }
+      EOF
+      # claude -p silently ignores a settings file that fails validation, so check the JSON.
+      jq -e .permissions /etc/sre/claude-settings.json

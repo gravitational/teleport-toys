@@ -25,11 +25,13 @@ alertmanager:
               authorization:
                 credentials_file: /etc/alertmanager/secrets/alertmanager-slack/token
             title: '{{ .CommonLabels.alertname }}'
-            # Only the fingerprint, 16 hex characters, goes into a command. The summary and
-            # namespace come from alert rules and metric labels, so the template removes
-            # backticks, <, >, & and line breaks from them. They can't open a code block or
-            # mention a channel. tsh beams exec sends its command to the beam's shell as
-            # text, so each one is a single-quoted string.
+            # The commands hold the fingerprint, 16 hex characters, and the namespace and
+            # deployment labels cut down to the characters of a Kubernetes name. The summary
+            # and namespace shown above the commands come from alert rules and metric labels,
+            # so the template removes backticks, <, >, & and line breaks from them. They can't
+            # open a code block or mention a channel. tsh beams exec sends its command to the
+            # beam's shell as text, so each one is a single-quoted string. "${B:?}" stops a
+            # line when tsh beams add failed and left B empty.
             text: |-
               {{ range .Alerts }}{{ .Annotations.summary | reReplaceAll "[`<>&\r\n]+" " " }}
               Namespace: {{ .Labels.namespace | reReplaceAll "[`<>&\r\n]+" " " }}
@@ -37,17 +39,16 @@ alertmanager:
               Investigate in a read-only beam:
               ```
               B=$(tsh beams add --phase=sre-stock-tools --roles=beam-user,sre-reader,sre-limits --no-share-connected-accounts --no-console -f json | jq -r .id)
-              until tsh beams exec "$B" -- true; do sleep 2; done
-              tsh beams exec "$B" -- 'tsh proxy kube example-k8s --exec-cmd=kubectl --exec-arg=get --exec-arg=--raw --exec-arg=/api/v1/namespaces/monitoring/services/alertmanager-operated:9093/proxy/api/v2/alerts | jq -c ".[] | select(.fingerprint == \"{{ .Fingerprint }}\") | {fingerprint, state: .status.state, startsAt, labels, summary: .annotations.summary}"'
-              tsh beams exec "$B" -- 'beamctl start --name kube -- tsh proxy kube example-k8s --port 18443; sleep 6; beamctl list'
-              tsh beams exec "$B" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "Investigate the firing Alertmanager alert with fingerprint {{ .Fingerprint }} on Kubernetes cluster example-k8s. kubectl is already configured, with read-only access, so do not try to change anything. You may run only kubectl get, kubectl describe and kubectl logs, with the subcommand right after kubectl, such as kubectl get pods -n monitoring. If a command is refused, use one of those instead. Read the alert with kubectl get --raw /api/v1/namespaces/monitoring/services/alertmanager-operated:9093/proxy/api/v2/alerts. Answer in two parts. 1. Diagnosis: what is wrong, and the evidence you saw. 2. Plan: the kubectl commands that fix it, one per line, then one kubectl rollout status command that verifies the fix, then one command that rolls it back. The fix may only scale one deployment." --permission-mode dontAsk --allowedTools "Bash(kubectl get *)" "Bash(kubectl describe *)" "Bash(kubectl logs *)" --disallowedTools "Bash(tsh:*)"'
-              tsh beams rm "$B"
+              until tsh beams exec "${B:?}" -- true; do sleep 2; done
+              tsh beams exec "${B:?}" -- 'beamctl start --name kube -- tsh proxy kube example-k8s --port 18443; beamctl wait --state running --timeout 30 kube'
+              tsh beams exec "${B:?}" -- 'export KUBECONFIG=$(beamctl logs kube | sed -n "s/^export KUBECONFIG=\"\(.*\)\"\$/\1/p"); claude -p "$(cat /etc/sre/prompt.txt) Fingerprint: {{ .Fingerprint }}" --settings /etc/sre/claude-settings.json'
+              tsh beams rm "${B:?}"
               ```
-              Fix it in a second beam. Write the plan in reason.txt, and replace NAMESPACE and DEPLOYMENT:
+              Fix it in a second beam. Write the plan in reason.txt first:
               ```
               F=$(tsh beams add --phase=sre-stock-tools --roles=beam-user,sre-reader,sre-requester,sre-limits --no-share-connected-accounts --no-console -f json | jq -r .id)
-              until tsh beams exec "$F" -- true; do sleep 2; done
-              tsh beams scp reason.txt "$F":/home/beams/reason.txt
-              tsh beams exec "$F" -- 'tsh request create --resource=/example.beams.run/kube:ns:deployments.apps/example-k8s/NAMESPACE/DEPLOYMENT --roles=sre-patch --reason="$(cat /home/beams/reason.txt)" --nowait'
+              until tsh beams exec "${F:?}" -- true; do sleep 2; done
+              tsh beams scp reason.txt "${F:?}":/home/beams/reason.txt
+              tsh beams exec "${F:?}" -- 'tsh request create --resource=/example.beams.run/kube:ns:deployments.apps/example-k8s/{{ .Labels.namespace | reReplaceAll "[^a-z0-9.-]" "" }}/{{ .Labels.deployment | reReplaceAll "[^a-z0-9.-]" "" }} --roles=sre-patch --reason="$(cat /home/beams/reason.txt)" --nowait'
               ```
               {{ end }}
