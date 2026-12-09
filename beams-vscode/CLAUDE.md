@@ -26,7 +26,7 @@ This is a VS Code extension that manages Teleport Beams — ephemeral sandbox VM
 
 ### Core data flow
 
-`tsh.ts` is the only file that shells out to the `tsh` CLI. Everything goes through two primitives:
+`tsh.ts` holds the `tsh` wrappers most code uses. `ssh.ts` (`tsh config`) and `github.ts` (`tsh beams exec … bash -s`) also call `tsh` directly, and terminals in `terminal.ts` and `commands.ts` run it as their shell (`tsh beams ssh`, `tsh phase …`, `tsh login`). The two primitives in `tsh.ts`:
 - `execOnBeam(id, cmd[])` → runs `tsh beams exec <id> -- <cmd>` and returns stdout
 - Direct `tsh` subcommands (`listBeams`, `addBeam`, `removeBeam`, etc.)
 
@@ -41,7 +41,7 @@ It notifies registered `PollConsumer` implementors. Polling pauses when VS Code 
 | File | Role |
 |------|------|
 | `extension.ts` | Activation entry point — wires all providers together and registers the `beam://` and `beam-git://` filesystem schemes |
-| `tsh.ts` | All tsh CLI interactions; defines the `Beam` and `TshStatus` types, plus `classifyTshError` which sorts failures into `disconnected` / `auth` / `other` |
+| `tsh.ts` | Most tsh CLI interactions; defines the `Beam` and `TshStatus` types, plus `classifyTshError` which sorts failures into `disconnected` / `auth` / `other` |
 | `notify.ts` | `reportTshError` — picks notification severity from the error class (a gone beam is info, expired login is a warning with a Login action, anything else is an error). A disconnect notice shows once per beam until it's reselected; an unclassified failure first checks `tsh beams ls` and is reported as a disconnect if the beam is gone; other repeats are deduped within 30s |
 | `beamsProvider.ts` | `TreeDataProvider` for the Beams panel list |
 | `clusters.ts` | `ClustersProvider` — Clusters panel listing logged-in Teleport profiles (`active` + `profiles[]` from `tsh status --format=json`). Note this lists *profiles you have logged into*, not clusters reachable through the proxy — with a single login it renders exactly one row |
@@ -70,4 +70,4 @@ The `BeamGitScmProvider` implements `QuickDiffProvider.provideOriginalResource()
 
 ### GitHub integration
 
-Three auth methods are supported: `pat` (Personal Access Token stored in VS Code secrets), `oauth` (GitHub CLI browser flow), `tsh-git` (Teleport-managed proxy, no token needed). Preferences are stored in VS Code global configuration under `beams.github.*`.
+Three auth methods are supported: `pat` (Personal Access Token stored in VS Code secrets), `oauth` (GitHub CLI browser flow), `tsh-git` (Teleport-managed proxy, no token needed; the `beams.github.authMethod` setting accepts it, but the setup picker doesn't offer it: the option is commented out in `commands.ts`). Preferences are stored in VS Code global configuration under `beams.github.*`.
