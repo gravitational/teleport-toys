@@ -8,8 +8,8 @@ This guide does the job of [Teleport Slack SRE](https://github.com/gravitational
 
 - **Alert.** Alertmanager's Slack receiver posts each alert to `#sre-alerts` as its own message, with the alert's fingerprint and the commands to paste.
 - **Investigation.** The engineer pastes the first block into a terminal. It starts a beam with `beam-user`, `sre-reader` and `sre-limits`, reads the alert from Alertmanager through Teleport, and runs `claude -p` in the beam. The model reads the cluster with `kubectl` and writes a diagnosis and a plan. It can't change anything itself, because `sre-reader` allows only reads, and Claude Code's flags keep it from running `tsh`. The block then removes the beam.
-- **Request.** The engineer starts a second beam, the fix beam, which also holds `sre-requester`. In it, `tsh request create` asks for `sre-patch` on one deployment, with the plan as the reason. The engineer posts the request ID in the alert's thread.
-- **Review.** Teleport's Slack access plugin posts the request to `#sre-approvals` with **Approve** and **Deny** buttons. A reviewer who holds `sre-reviewer`, and none of the engineers' roles, checks that the ID matches and approves it.
+- **Request.** The engineer starts a second beam, the fix beam, which also holds `sre-requester`. In it, `tsh request create` asks for `sre-patch` on one deployment, with the plan as the reason. The engineer posts the request ID and the beam's name in the alert's thread.
+- **Review.** Teleport's Slack access plugin posts the request to `#sre-approvals` with **Approve** and **Deny** buttons. A reviewer who holds `sre-reviewer`, and none of the engineers' roles, checks the ID and the beam's name, and approves it.
 - **Fix.** In the fix beam, `tsh login --request-id` takes the approval. The engineer runs the planned `kubectl` commands through `tsh proxy kube`, gives the approval back, and checks that the alert clears.
 - **Record.** The engineer removes the fix beam. Teleport's audit log keeps the request, the review, the commands sent to each beam, and every Kubernetes call.
 
@@ -67,7 +67,7 @@ cd teleport-toys
 
 The roles apply only to Kubernetes clusters with the Teleport label `beams-access: example-k8s`. To use another label, change `kubernetes_labels` in `sre-reader` and `sre-patch`. To let the fix beam patch another namespace, change `namespace` in `sre-patch` and in [kubernetes-rbac.yaml](https://github.com/gravitational/teleport-toys/blob/main/beams-slack-sre-stock/kubernetes-rbac.yaml).
 
-A beam carries the roles you name with `--roles`, and Beams also gives it a generated role. With that role, the beam can file an access request for a resource, and Teleport fills the request with your other roles that reach it. Without `sre-limits`, a beam with only `sre-reader` could file a request for a deployment that carries your `access` role and lasts 12 hours. Before you create the roles, add every broad role your engineers hold to the list in `sre-limits`, such as admin roles or roles for databases. This has two costs. An engineer can no longer give those roles to any beam. And because `sre-limits` has a deny rule, every `tsh beams add --roles=...` they run, for this guide or any other, must name it, or Teleport refuses to start the beam.
+A beam carries the roles you name with `--roles`, and Beams also gives it a generated role. With that role, the beam can file an access request for a resource, and Teleport fills the request with your other roles that reach it. Without `sre-limits`, a beam with only `sre-reader` could file a request for a deployment that carries your `access` role and lasts 12 hours. Before you create the roles, add every broad role your engineers hold to the list in `sre-limits`, such as admin roles or roles for databases. This has two costs. An engineer can no longer give those roles to any beam. And because `sre-limits` has a deny rule, every `tsh beams add --roles=...` they run, for this guide or any other, must name it. Without it, Teleport refuses to start the beam with `You must delegate the following roles: [sre-limits]`.
 
 `kubernetes-rbac.yaml` sets up the cluster side. It creates namespace `sre-example`, binds `sre-readers` to the built-in `view` role, which can't read secrets, and lets `sre-readers` read Alertmanager through `alertmanager-operated:9093`. It lets `sre-patchers` patch deployments, and their scale, in `sre-example` and nothing else.
 
@@ -350,7 +350,7 @@ Status:         PENDING
 
 Check that `Roles` reads `sre-patch` and nothing else. Without `--roles`, Teleport also adds your other roles that reach the deployment, if `sre-limits` lets them into beams. Nobody can review a request with that mix of roles, and nobody can withdraw it, so it stays pending until it expires 30 minutes later. With `--roles=sre-patch`, the request holds only the narrow role.
 
-Post the `Request ID` and the `Username` in the alert's thread, so the reviewer knows which request to approve. Only the beam and reviewers can see the request, so `tsh request show` from your own login says `no access request matching`.
+Post the `Request ID` and the fix beam's name in the alert's thread, so the reviewer knows which request to approve. `echo "$F"` prints the name. Only the beam and reviewers can see the request, so `tsh request show` from your own login says `no access request matching`.
 
 The 30 minutes start now, not at approval, so a slow review leaves less time to run. File the request when a reviewer is ready. Add `--max-duration=10m` for less than 30 minutes.
 
@@ -358,10 +358,20 @@ The 30 minutes start now, not at approval, so a slow review leaves less time to 
 
 The request appears in `#sre-approvals` within seconds, with **Approve** and **Deny** buttons. The reviewer checks it before clicking anything:
 
-- **ID** and **User** match what the engineer posted in the alert's thread. Deny a request from any other `bot-beam-…` user. Another beam can file the same request, and the message doesn't say which beam a user belongs to.
+- **ID** matches the one the engineer posted in the alert's thread.
 - **Role** is `sre-patch`, and nothing else.
 - **Resource(s)** is the one deployment the reason names, in `sre-example`. Teleport also accepts a request for a deployment in another namespace, so this check is the reviewer's.
 - **Reason** is the plan, and the plan fixes what the alert says.
+
+A request from another of the engineer's beams looks the same in Slack: same role, same resource, and a different `bot-beam-…` user. The beam's name shows only in the request's JSON. Before approving, the reviewer checks it against the fix beam the engineer named:
+
+**Reviewer's terminal**
+
+```sh
+tsh request show REQUEST_ID -f json | jq -r '.spec.delegation.chain[1].bot.beam.alias'
+```
+
+It prints the beam's name. Deny the request if the name doesn't match.
 
 The reviewer clicks **Approve** or **Deny**. Teleport checks the reviewer's own roles. The message's status changes to APPROVED or DENIED, the buttons go away, and a reply under the message names the reviewer. Teleport's audit log records the review under the reviewer's name, submitted by the plugin.
 
@@ -411,7 +421,13 @@ While the fix beam holds the request, it can read only the deployment in the req
 tsh beams exec "$F" -- tsh request drop
 ```
 
-`Roles` no longer lists `sre-patch`, and the beam can read the cluster again. `Valid until` stays at the request's end, so the beam's login now ends when the approval would have, not 12 hours after the beam started.
+`Roles` no longer lists `sre-patch`, and the beam can read the cluster again. `Valid until` stays at the request's end, so the beam's login now ends when the approval would have, not 12 hours after the beam started. To get the beam's read-only login back for the rest of its life, sign it in again:
+
+**Local terminal**
+
+```sh
+tsh beams exec "$F" -- tsh login
+```
 
 Check the alert from the fix beam:
 
@@ -474,7 +490,8 @@ The last command prints `deployment.apps/web scaled`. The alert reaches `#sre-al
 ## Security notes
 
 - **A beam can ask for your other roles.** Every beam started with `--roles` gets a role that Beams generates. With it, the beam can file an access request for a resource, and Teleport fills the request with your standing roles that reach it. In our test without `sre-limits`, a beam with only a read role filed a request that carried the engineer's `access` role and lasted 12 hours, and the engineer could review it alone, with no reviewer role. `sre-limits` keeps the roles it lists out of every beam and out of these requests. A broad role missing from its list can still reach a beam this way.
-- **The investigation beam can file the fix request.** Engineers hold `sre-requester`, so the generated role lets the investigation beam ask for `sre-patch` too. In our test, Teleport accepted the same request from both beams, and a reviewer's approval gave the investigation beam the same write access. Roles can't stop it, so step 5 removes the investigation beam, and the reviewer approves only the request ID the engineer posted from the fix beam.
+- **The investigation beam can file the fix request.** Engineers hold `sre-requester`, so the generated role lets the investigation beam ask for `sre-patch` too. In our test, Teleport accepted the same request from both beams, and a reviewer's approval gave the investigation beam the same write access. Only Claude Code's flags kept the model from filing it, and they blocked all 6 attempts in our test. So step 5 removes the investigation beam, and the reviewer approves only the request ID the engineer posted.
+- **The reviewer can't tell the beams apart in Slack.** The two requests have the same role, resource and owner. Apart from the ID, the user, the time and the reason, they differ only in the beam's name, under `spec.delegation.chain` in `tsh request show REQUEST_ID -f json`. Step 7 checks that name against the fix beam the engineer named.
 - **The model's limits are Claude Code settings.** `--permission-mode dontAsk`, `--allowedTools` and `--disallowedTools` hold only when the engineer runs the line as written. With `tsh` allowed, the model could file the request itself. Teleport still keeps the investigation beam read-only until a reviewer approves a request.
 - **The reviewer checks the namespace.** Teleport accepted a request for `sre-patch` on a deployment in `kube-system`, outside the role's namespace. We didn't test what approving it would give. Deny any request for a deployment outside `sre-example`.
 - **Engineers can't approve their own fix.** Teleport refused the engineer's review of their beam's request, because nobody holds `sre-patch`. Giving anyone `sre-patch` as a standing role would change that.
@@ -572,7 +589,7 @@ Teleport keeps the access requests and audit events according to your cluster's 
 
 ## Limitations
 
-- **An approval covers a deployment, not a plan.** For up to 30 minutes from when the request was filed, the fix beam may patch that deployment in any way, as many times as it likes, and the audit log can't tell the planned call from the others. To approve exact commands, use [beams-oncall](https://github.com/gravitational/teleport-toys/tree/main/beams-oncall).
+- **An approval covers a deployment and a verb, not a plan.** For up to 30 minutes from when the request was filed, the fix beam may patch that deployment in any way, as many times as it likes, and the audit log can't tell the planned call from the others. To approve exact commands, use [beams-oncall](https://github.com/gravitational/teleport-toys/tree/main/beams-oncall).
 - **The plan is free text.** Nothing checks the reason against the commands that run. The audit log shows both, for a person to compare.
 - **Nothing posts results back to Slack.** The plan, the fix's output and the alert's resolution stay out of the thread unless someone posts them.
 - **The audit log keeps command lines, not output.** `tsh beams exec` sessions have no recordings. The commands the model runs inside `claude -p` show up only as the Kubernetes calls they make.
