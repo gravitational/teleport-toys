@@ -81,7 +81,7 @@ def test_a_skipped_stream_check_is_said_out_loud_and_can_be_required(run_check):
 
 
 # --------------------------------------------------------------------------- the check must never clear a STOP
-# (its one call can't run a tool: see test_followups_scripts.py::test_the_probe_call_can_never_run_the_tool)
+# (its one call can't run a tool: see test_scripts_and_docs.py::test_the_probe_call_can_never_run_the_tool)
 def _calls(path):
     return [line.split("\t")[0] for line in path.read_text().splitlines()] if path.exists() else []
 
