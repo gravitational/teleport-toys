@@ -21,7 +21,7 @@ make lint      # bash -n over every shell script (run shellcheck too if you have
 ```
 
 Run the PiCar server with no hardware: `SIMULATE=1 python3 examples/picar-beambot/robot/robot_mcp.py`.
-All tests run without a Teleport cluster, a Pi or an LLM key. Keep it that way.
+`make test` passes without a Teleport cluster, a Pi or an LLM key; keep it that way. The exception is `tests/live` (`make test-live`): opt-in checks against real Teleport that skip unless `BEAMS_LIVE=1`.
 
 ## Rules that matter
 
