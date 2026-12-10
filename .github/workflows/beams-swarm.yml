@@ -27,7 +27,7 @@ concurrency:
 jobs:
   dashboard-build:
     timeout-minutes: 6
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,7 +80,7 @@ jobs:
   dashboard-browser:
     name: dashboard browser smoke
     timeout-minutes: 6
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -104,7 +104,7 @@ jobs:
     name: dashboard full regression
     if: github.event_name != 'pull_request'
     timeout-minutes: 12
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -123,7 +123,7 @@ jobs:
         run: npm test -- --workers=2 --timeout=60000
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
