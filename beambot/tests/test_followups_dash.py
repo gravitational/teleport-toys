@@ -1,4 +1,4 @@
-"""Dashboard (beam-app/app.py) follow-ups from the PR #14 review. Each test reproduces the reviewer's scenario.
+"""Dashboard (beam-app/app.py) regression tests.
 
 1. robot-moving POSTs come only from the dashboard page (the stop routes stay open to any POST)
 2. chat messages and the shared chat history are capped
@@ -124,7 +124,7 @@ def test_the_shared_chat_history_is_capped(start_app, llm):
 
 # =========================================================================== 3. robot calls count toward the step limit
 def test_parallel_robot_calls_count_toward_the_step_limit(start_app, llm, tmp_path):
-    """The reviewer's case: one model turn asked for 8 drives at once and got all 8. Here two turns ask for 15 each."""
+    """One model turn used to ask for 8 drives at once and get all 8. Here two turns ask for 15 each."""
     import app as beam_app
     port, log = free_port(), tmp_path / "calls.txt"
     p = subprocess.Popen([sys.executable, str(ROOT / "tests/helpers/counting_robot.py"), str(port), str(log)],

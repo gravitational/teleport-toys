@@ -422,7 +422,7 @@ class HoldResumeProxy:
 
 @pytest.mark.parametrize("mode", ["stop_again", "other_client_stops", "resume_only", "stop_fails"])
 def test_a_resume_held_up_in_the_tunnel_does_not_lift_the_stop_when_it_lands(own_robot, start_app, mode):
-    """The reviewer's repro: the stream tunnel holds POST /resume 4.5 s, longer than the dashboard waits (3 s). The
+    """The stream tunnel holds POST /resume 4.5 s, longer than the dashboard waits (3 s). The
     robot used to read the STOP count when the Resume arrived, so the late Resume cleared a STOP pressed meanwhile, or
     lifted the latch after the page had said the robot stays stopped. Another client could then drive.
     other_client_stops: held 1.5 s, inside the robot's deadline, and another client's STOP lands first.

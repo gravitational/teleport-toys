@@ -1,4 +1,4 @@
-"""Review follow-ups after PR #14 for the PiCar robot server and its tooling (robot_mcp.py, check_stop_on_kill.sh)."""
+"""Tests for the PiCar robot server and its tooling (robot_mcp.py, check_stop_on_kill.sh)."""
 import asyncio
 import json
 import os

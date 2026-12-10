@@ -1,4 +1,4 @@
-"""Follow-ups from the PR 14 review for the five-Pi simulation (examples/advanced-simulation).
+"""Tests for the five-Pi simulation (examples/advanced-simulation).
 
 Each test starts the real node server (`python -m robot_mcp`) on free ports, or loads the node's package in-process
 under its own name (the PiCar's robot_mcp.py is on the test path, so `import robot_mcp` would find that one)."""

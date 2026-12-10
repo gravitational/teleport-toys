@@ -1,6 +1,6 @@
-"""Follow-ups from the PR 14 review: the beam-mcp-setup scripts, the live bypass check, the k8s example's network
-policy, test_no_tbot's file walk and the docs. Each fix has a test that fails on d2a71d2 (before the fixes); the two
-"does not warn" / "never drops" tests guard against the fixes going too far."""
+"""Tests for the beam-mcp-setup scripts, the live bypass check, the k8s example's network policy, test_no_tbot's file
+walk and the docs. The "does not warn" and "never drops" tests check that a warning shows only when it should and that
+a re-run keeps every earlier deny rule."""
 import http.server
 import json
 import re
@@ -161,7 +161,8 @@ def test_a_port_someone_else_listens_on_is_inconclusive(run_check, squatter, off
 
 
 def test_a_latched_robot_behind_a_list_only_filter_fails_and_stays_latched(run_check, sim):  # noqa: F811
-    """The reviewers' bypass with STOP pressed: the check still proves the call got through, and the STOP holds."""
+    """A proxy hides the forbidden tool from the list but forwards the call, and STOP is pressed: the check still proves
+    the call got through, and the STOP holds."""
     sim.stop()
     assert sim.halted() is True
     rc, out = run_check("forward_hide", FAKE_UPSTREAM=sim.mcp, FAKE_STREAM="missing")
