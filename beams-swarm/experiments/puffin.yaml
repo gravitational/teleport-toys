@@ -1,0 +1,48 @@
+# A short, friendly demo: three researchers look for great puffin photos,
+# share what they find on the board, and one of them writes a final summary.
+id: puffin
+example: true
+goal: >
+  Alongside your team, search for the best photo ever taken of a puffin.
+  Explain why you chose it and link to where it was published.
+
+research:
+  # Estimated spend from the shared price file, not Teleport billing data.
+  # Confirm model availability and rates on your cluster before running.
+  budget:
+    agent_budget_usd: 5
+    pricing_file: ../budget-estimate.yaml
+  summary:
+    enabled: true
+    master: first
+  diversity: soft
+  communication: board
+  artifacts: shared
+  subagents:
+    enabled: true
+    max_concurrent: 3
+    max_total: 12
+    max_depth: 1
+    timeout: 5m
+
+runner:
+  primary:
+    provider: claude
+    model: claude-sonnet-4-6
+  fallback:
+    - provider: codex
+      model: gpt-5.4
+
+completion:
+  confirmations: 1
+  action: continue
+
+limits:
+  # One research pass keeps the demo short; the final summary runs afterwards.
+  deadline: 3m
+  max_rounds: 1
+  agents: 3
+
+# There is no machine-checkable answer, so a human reviews the result.
+review:
+  required: true

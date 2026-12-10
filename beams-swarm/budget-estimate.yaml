@@ -1,0 +1,90 @@
+# Amazon Bedrock estimates in USD per one million tokens.
+# Assumes Standard tier in commercial AWS regions; not reconciled billing data.
+# Confirm the Beams proxy's upstream model and routing before treating these as
+# actual prices. Global Claude routing is cheaper than the regional rates below.
+# Codex estimates assume at most 272K input tokens per request. Larger contexts
+# have higher input/output/cache rates that this fixed table does not model.
+# Experiments reference this file; each run snapshots the rates it started with.
+models:
+  codex/gpt-5.4:
+    # Bedrock commercial In-Region, up to 272K input tokens per request.
+    # Larger contexts have higher rates, which this fixed table does not model.
+    # GPT-5.4 has no separate cache-write surcharge.
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html#model-card-openai-gpt-54-pricing
+    input_usd_per_million: 2.75
+    output_usd_per_million: 16.50
+    cache_read_usd_per_million: 0.275
+  codex/openai.gpt-5.4:
+    # Native Bedrock ID; same rates as the existing gpt-5.4 proxy ID above.
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html#model-card-openai-gpt-54-pricing
+    input_usd_per_million: 2.75
+    output_usd_per_million: 16.50
+    cache_read_usd_per_million: 0.275
+  codex/openai.gpt-5.5:
+    # Bedrock regional Standard tier; no separate cache-write surcharge.
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html#model-card-openai-gpt-55-pricing
+    input_usd_per_million: 5.50
+    output_usd_per_million: 33.00
+    cache_read_usd_per_million: 0.55
+  codex/openai.gpt-5.6-sol:
+    # Bedrock In-Region / Geo CRIS Standard tier, including the 10% premium.
+    # Cache-write rates are for the 30-minute cache.
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html#model-card-openai-gpt-56-sol-pricing
+    input_usd_per_million: 4.40
+    output_usd_per_million: 22.00
+    cache_read_usd_per_million: 0.44
+    cache_write_usd_per_million: 5.50
+  codex/openai.gpt-5.6-terra:
+    # Same regional Standard tier and 30-minute cache-write assumption.
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-terra.html#model-card-openai-gpt-56-terra-pricing
+    input_usd_per_million: 2.20
+    output_usd_per_million: 13.20
+    cache_read_usd_per_million: 0.22
+    cache_write_usd_per_million: 2.75
+  codex/openai.gpt-5.6-luna:
+    # Same regional Standard tier and 30-minute cache-write assumption.
+    # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-luna.html#model-card-openai-gpt-56-luna-pricing
+    input_usd_per_million: 0.22
+    output_usd_per_million: 1.32
+    cache_read_usd_per_million: 0.022
+    cache_write_usd_per_million: 0.275
+  claude/claude-sonnet-4-6:
+    # Bedrock In-Region / Geo Cross-Region estimates, including the 10% premium.
+    # Cache writes conservatively assume 1 hour ($6.60); 5 minutes costs $4.125.
+    # https://www-cdn.anthropic.com/files/4zrzovbb/website/3684c2faafb97418665782cea0001f439f74b1d2.pdf
+    input_usd_per_million: 3.30
+    output_usd_per_million: 16.50
+    cache_read_usd_per_million: 0.33
+    cache_write_usd_per_million: 6.60
+  claude/claude-sonnet-5:
+    # Published base prices with Bedrock's 10% regional premium applied.
+    # Conservatively estimate 1-hour cache writes; 5-minute writes cost $2.75.
+    # https://platform.claude.com/docs/en/models/sonnet-5/overview
+    # https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock#regions
+    input_usd_per_million: 2.20
+    output_usd_per_million: 11.00
+    cache_read_usd_per_million: 0.22
+    cache_write_usd_per_million: 4.40
+  claude/claude-opus-5:
+    # Same regional premium and conservative 1-hour cache-write assumption.
+    # Rates cover the full 1M context; [1m] is a CLI selector, not an API model ID.
+    # https://platform.claude.com/docs/en/about-claude/pricing
+    # https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock#regions
+    input_usd_per_million: 5.50
+    output_usd_per_million: 27.50
+    cache_read_usd_per_million: 0.55
+    cache_write_usd_per_million: 11.00
+  claude/claude-opus-4-6:
+    # Same Bedrock regional Standard tier and conservative 1-hour cache assumption.
+    # https://www-cdn.anthropic.com/files/4zrzovbb/website/3684c2faafb97418665782cea0001f439f74b1d2.pdf
+    input_usd_per_million: 5.50
+    output_usd_per_million: 27.50
+    cache_read_usd_per_million: 0.55
+    cache_write_usd_per_million: 11.00
+  claude/claude-haiku-4-5-20251001:
+    # Bedrock regional Standard tier; 1-hour cache writes conservatively estimated.
+    # https://www-cdn.anthropic.com/files/4zrzovbb/website/3684c2faafb97418665782cea0001f439f74b1d2.pdf
+    input_usd_per_million: 1.10
+    output_usd_per_million: 5.50
+    cache_read_usd_per_million: 0.11
+    cache_write_usd_per_million: 2.20

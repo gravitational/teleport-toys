@@ -1,0 +1,18 @@
+# Local swarm state, keys and run data. Never commit.
+/.swarm/
+/bin/
+*.exe
+*.test
+/vendor/
+.DS_Store
+
+# Operator experiments stay local; only the bundled examples are tracked.
+/experiments/*
+!/experiments/puffin.yaml
+!/experiments/smoke-single.yaml
+!/experiments/smoke-collaboration.yaml
+
+# Dashboard
+node_modules/
+/web/test-results/
+/web/playwright-report/

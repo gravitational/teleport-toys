@@ -1,0 +1,102 @@
+# Role for the user that owns controller and researcher Beams. Every Beam
+# carries all of its owner's roles, so this is also what each researcher can do.
+#
+# Researchers may run and SSH into Beams owned by the same user, reach model
+# endpoints, and connect to published apps on Beams owned by that same user.
+# The Swarms controller admits researcher identity only on its capability-bound
+# transport endpoint; dashboard/operator routes still require an operator role.
+# Researchers cannot edit users, roles or cluster auth, so they cannot grant
+# themselves an operator role.
+#
+# Apply with: tctl create -f deploy/teleport/researcher.yaml
+# (add --force to replace an existing researcher role)
+kind: role
+version: v8
+metadata:
+  name: researcher
+  description: Run and SSH into own Beams, reach model endpoints, and connect to
+    own Beam apps. Cannot edit users, roles, or cluster auth or SSH as root.
+spec:
+  allow:
+    app_labels_expression: |
+      labels["teleport.internal/beams/app-type"] == "llm" ||
+      labels["teleport.internal/beams/owner"] == user.metadata.name
+    beam_labels:
+      teleport.internal/beams/owner: '{{user.metadata.name}}'
+    logins:
+    - beams
+    node_labels:
+      teleport.internal/beams/owner: '{{user.metadata.name}}'
+    rules:
+    - resources:
+      - beam
+      verbs:
+      - '*'
+      where: 'labels["teleport.internal/beams/owner"] == user.metadata.name'
+    - resources:
+      - beams_config
+      verbs:
+      - list
+      - read
+    - resources:
+      - cert_authority
+      verbs:
+      - list
+      - read
+  deny:
+    impersonate:
+      roles:
+      - '*'
+      users:
+      - '*'
+    logins:
+    - root
+    rules:
+    - resources:
+      - user
+      - role
+      - bot
+      - bot_instance
+      - token
+      - lock
+      - cluster_auth_preference
+      - session_recording_config
+      - cluster_networking_config
+      - cluster_audit_config
+      - ui_config
+      - auth_connector
+      - oidc
+      - saml
+      - github
+      - trusted_cluster
+      - remote_cluster
+      - device
+      - inference_secret
+      - inference_policy
+      - inference_model
+      verbs:
+      - '*'
+    - resources:
+      - cert_authority
+      - cluster_name
+      verbs:
+      - create
+      - update
+      - delete
+  options:
+    cert_format: standard
+    create_db_user: false
+    create_desktop_user: false
+    create_host_user_mode: "off"
+    desktop_clipboard: true
+    desktop_directory_sharing: true
+    enhanced_recording:
+    - command
+    - network
+    forward_agent: false
+    max_session_ttl: 12h0m0s
+    pin_source_ip: false
+    record_session:
+      default: best_effort
+      desktop: true
+    ssh_file_copy: true

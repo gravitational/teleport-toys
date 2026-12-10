@@ -1,0 +1,59 @@
+schema_version: 1
+id: runtime-ablation
+experiment: smoke-single
+repeats: 3
+seed: 42
+order: interleaved
+memory_policy: off
+
+# Plumbing fixture: its answer is visible in the verifier. These trials check
+# accounting/transport, not research quality or a collaboration advantage.
+# Population selects primary CLIs; existing infrastructure failover still applies.
+variants:
+  - id: codex-primary
+    agents: 2
+    communication: off
+    population:
+      runners:
+        - provider: codex
+          count: 2
+    subagents:
+      enabled: false
+
+  - id: claude-primary
+    agents: 2
+    communication: off
+    population:
+      runners:
+        - provider: claude
+          count: 2
+    subagents:
+      enabled: false
+
+  - id: mixed-primary
+    agents: 2
+    communication: off
+    population:
+      runners:
+        - provider: codex
+          count: 1
+        - provider: claude
+          count: 1
+    subagents:
+      enabled: false
+
+  - id: mixed-workers
+    agents: 2
+    communication: off
+    population:
+      runners:
+        - provider: codex
+          count: 1
+        - provider: claude
+          count: 1
+    subagents:
+      enabled: true
+      max_concurrent: 1
+      max_total: 2
+      max_depth: 1
+      timeout: 1m

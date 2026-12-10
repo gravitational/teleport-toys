@@ -1,0 +1,18 @@
+schema_version: 1
+id: collaboration-ablation
+experiment: smoke-single
+repeats: 3
+seed: 42
+
+variants:
+  - id: solo
+    agents: 1
+    communication: off
+
+  - id: board-off
+    agents: 2
+    communication: off
+
+  - id: collaborative
+    agents: 2
+    communication: board

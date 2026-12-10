@@ -1,0 +1,28 @@
+id: smoke-single
+goal: >
+  Find the smoke token planted somewhere under /home/beams/lab.
+  Write the exact token to /home/beams/swarm/work/smoke.txt.
+# Isolated researcher: no board. One Beam.
+verifier:
+  scope: guest
+  mode: all
+  checks:
+    - type: file
+      path: /home/beams/swarm/work/smoke.txt
+      contains: beam-swarm-smoke-ok
+completion:
+  confirmations: 1
+  action: stop
+limits:
+  deadline: 5m
+  agents: 1
+  max_rounds: 3
+setup:
+  - type: file
+    beam: any
+    path: /home/beams/lab/smoke-token
+    template: beam-swarm-smoke-ok
+teardown:
+  - type: file
+    beam: any
+    path: /home/beams/lab/smoke-token

@@ -1,0 +1,162 @@
+name: beams-swarm
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "beams-swarm/**"
+      - ".github/workflows/beams-swarm.yml"
+  pull_request:
+    paths:
+      - "beams-swarm/**"
+      - ".github/workflows/beams-swarm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: beams-swarm
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard-build:
+    timeout-minutes: 6
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: beams-swarm/web/package-lock.json
+      - name: Check embedded dashboard source
+        id: source-snapshot
+        continue-on-error: true
+        working-directory: beams-swarm/web
+        run: node scripts/package-source.mjs check
+      - name: Install dashboard dependencies
+        working-directory: beams-swarm/web
+        run: npm ci
+      - name: Verify Teleport source provenance
+        working-directory: beams-swarm/web
+        run: npm run verify-upstream
+      - name: Build dashboard
+        working-directory: beams-swarm/web
+        run: npm run build
+      - name: Verify embedded assets
+        id: verify-assets
+        continue-on-error: true
+        working-directory: beams-swarm/web
+        run: |
+          if git diff --quiet -- ../internal/swarm/dashboard; then
+            echo "Embedded dashboard assets are current."
+            exit 0
+          fi
+          echo "::error title=Embedded dashboard assets are stale::Dashboard source built successfully, but the checked-in embedded assets do not match it."
+          echo
+          echo "Changed generated files:"
+          git diff --name-status -- ../internal/swarm/dashboard
+          echo
+          git diff --stat -- ../internal/swarm/dashboard
+          echo
+          echo "Regenerate and commit them with:"
+          echo "  cd web"
+          echo "  npm ci"
+          echo "  npm run build"
+          echo "  git add ../internal/swarm/dashboard"
+          exit 1
+      - name: Fail on stale embedded dashboard
+        if: ${{ !cancelled() && (steps.source-snapshot.outcome == 'failure' || steps.verify-assets.outcome == 'failure') }}
+        run: |
+          echo "::error title=Dashboard generated files need regeneration::The source and embedded dashboard are out of sync. See the earlier dashboard source/assets step for the exact files and regeneration command."
+          exit 1
+
+  dashboard-browser:
+    name: dashboard browser smoke
+    timeout-minutes: 6
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: beams-swarm/web/package-lock.json
+      - name: Install dashboard dependencies
+        working-directory: beams-swarm/web
+        run: npm ci
+      - name: Install browser
+        working-directory: beams-swarm/web
+        run: npm exec -- playwright install --with-deps chromium
+      - name: Core operator journeys
+        working-directory: beams-swarm/web
+        run: >
+          npm test -- --workers=2 --timeout=30000
+          --grep "home starts a swarm|experiments use rectangular tiles|reruns the completed swarm experiment immediately|budget is visible as a per-researcher allowance|Help, Add New menu|launches a swarm immediately|bundles Teleport fonts and tokens|matches native Beams chrome|creates and launches in one step|creates an experiment directly from the native YAML editor|creator separates providers from models|edits experiment settings|creation budget is opt-in|editing can disable and reenable budgeting"
+
+  dashboard-regression:
+    name: dashboard full regression
+    if: github.event_name != 'pull_request'
+    timeout-minutes: 12
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: beams-swarm/web/package-lock.json
+      - name: Install dashboard dependencies
+        working-directory: beams-swarm/web
+        run: npm ci
+      - name: Install browser
+        working-directory: beams-swarm/web
+        run: npm exec -- playwright install --with-deps chromium
+      - name: Full browser regression suite
+        working-directory: beams-swarm/web
+        run: npm test -- --workers=2 --timeout=60000
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: beams-swarm/go.mod
+          cache-dependency-path: beams-swarm/go.sum
+      - name: Test
+        run: go test -race ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Dead code (Linux and macOS)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOBIN="$RUNNER_TEMP/deadcode" go install golang.org/x/tools/cmd/deadcode@v0.37.0
+          for target_os in linux darwin; do
+            for target_arch in amd64 arm64; do
+              unreachable_functions=$(GOOS="$target_os" GOARCH="$target_arch" "$RUNNER_TEMP/deadcode/deadcode" ./cmd/...)
+              if [ -n "$unreachable_functions" ]; then
+                printf '%s/%s:\n%s\n' "$target_os" "$target_arch" "$unreachable_functions"
+                exit 1
+              fi
+            done
+          done
+      - name: Build CLI
+        run: go build -o bin/swarm ./cmd/swarm
+      - name: Build guest runtime
+        run: go build -o bin/swarm-guest ./cmd/swarm-guest
+      - name: Format
+        if: always()
+        run: |
+          files=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$files" ]; then
+            gofmt -d $files
+            exit 1
+          fi
