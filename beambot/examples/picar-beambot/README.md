@@ -54,7 +54,7 @@ hardware. Pick where the fake robot lives:
 ### A. Your laptop
 
 ```bash
-pip install "mcp>=1.9,<2" uvicorn pillow fastapi httpx anthropic "psycopg[binary]" redis
+pip install "mcp>=1.11,<2" uvicorn pillow fastapi httpx anthropic "psycopg[binary]" redis
 SIMULATE=1 python3 robot/robot_mcp.py &          # a fake car in a 4 m x 3 m room with two desks: MCP on 8765, video/telemetry on 8766
 
 cd beam-app
@@ -80,10 +80,10 @@ tsh beams ssh <beam>
 ```bash
 # in the beam
 tar xzf beambot.tgz 2>/dev/null && cd picar-beambot
-python3 -m pip install --user --break-system-packages -q "mcp>=1.9,<2" uvicorn pillow fastapi httpx anthropic
+python3 -m pip install --user --break-system-packages -q "mcp>=1.11,<2" uvicorn pillow fastapi httpx anthropic
 (cd robot && SIMULATE=1 SAY_CMD=true nohup python3 robot_mcp.py >/tmp/robot.log 2>&1 &)
 cd beam-app && ROBOT_MCP_URL=http://127.0.0.1:8765/mcp ROBOT_STREAM_URL=http://127.0.0.1:8766 \
-  nohup python3 -m uvicorn app:app --host 0.0.0.0 --port 8080 >/tmp/app.log 2>&1 &
+  nohup python3 -m uvicorn app:app --host 127.0.0.1 --port 8080 >/tmp/app.log 2>&1 &
 ```
 ```bash
 # laptop again
@@ -163,10 +163,16 @@ The robot also fails safe when hardware misbehaves:
 
 - Every `drive` stops at its own deadline, and the 20 Hz control loop survives a failed I2C write and keeps
   retrying the stop until it works.
-- Forward motion needs a **valid, fresh** ultrasonic reading (`SENSOR_MAX_AGE_S`, 0.5 s). A `-1`/`None` reading (no echo,
-  or a dead sensor) counts as "unknown", so forward drives are refused and a forward move in progress stops. Reverse is
-  unaffected. The sensor only hears something within about 3 m, so in a large empty space set `ALLOW_BLIND_FORWARD=1`
-  if you accept driving without it.
+- Forward motion needs a **valid, fresh** ultrasonic reading (`SENSOR_MAX_AGE_S`, 0.5 s). A `-1`/`None` reading (a dead,
+  unplugged or stuck sensor) counts as "unknown", so forward drives are refused and a forward move in progress stops.
+  Reverse is unaffected. The sensor only hears something within about 3 m. With `HW=hat`, nothing in range reads as
+  343 cm and counts as clear. So does a sensor that pings but hears nothing, and a surface that sends no echo back (soft
+  fabric, a wall met at a shallow angle); only the first scan of an auto-map run catches a deaf sensor. An echo under
+  the sensor's 2 cm minimum reads as `-1`. With `HW=hat` the sensor pings at most once every 0.15 s, because pinged on
+  every control tick the PiCar-X module missed every other echo. Reads in between reuse the last result, so a reading
+  can be up to about 0.16 s older than `SENSOR_MAX_AGE_S` and an obstacle is seen up to about 0.1 s later: if you raise
+  `MAX_SPEED`, raise `OBSTACLE_STOP_CM` too. The SunFounder driver reports nothing in range as `-1`, so on that path set
+  `ALLOW_BLIND_FORWARD=1` in a large empty space if you accept driving without the sensor.
 - The motors are zeroed at startup, on SIGTERM and at exit.
 
 **STOP** is a latch on the robot, not just a message from the dashboard. The dashboard's STOP button, the MCP `stop` tool
@@ -179,21 +185,36 @@ Resume can't reach it the robot stays stopped.
 Clearing the latch is deliberate. The `resume` tool is not in `picar-driver`, so an agent
 running with that role can't undo a stop. That is **not** true of a beam with the built-in `mcp-user` role, which
 grants every tool including `resume`: Claude Code in such a beam can undo a stop (the dashboard's agent still can't,
-because the app never gives it `resume`). Resume works through the stream app (`picar-stream`) or a role that grants
-`resume`. Give `picar-stream` to the dashboard's beam and not to beams that run Claude Code.
+because the app never gives it `resume`). Resume goes through the stream app (`picar-stream`). Only when nothing
+listens at `ROBOT_STREAM_URL` (no stream tunnel, e.g. `ROBOT_STREAM_APP` empty) does it use the MCP `resume` tool, which
+needs a role that grants it. A running `tsh proxy app` accepts the connection even when the robot's stream server is
+down, so then Resume fails and the robot stays latched. Give `picar-stream` to the dashboard's beam and not to beams
+that run Claude Code.
 
 - **The latch survives a restart.** It is saved to `$STATE_DIRECTORY/halted` (the systemd unit sets
   `StateDirectory=picar-beambot`), so a server that crashed after STOP and was restarted by systemd is still latched.
   The simulator keeps it in memory unless you set `HALT_FILE`; the Kubernetes example saves it on an `emptyDir`, which
-  survives a container restart but not a replaced pod. `HALT_FILE=` (empty) turns it off. A slow SD card never delays
-  a STOP: the motors stop and the robot answers within `HALT_SAVE_WAIT_S` (0.3 s) even if the file isn't written yet,
-  saying "the latch is still being saved to disk" (until then a restart would clear it). Telemetry shows
-  `latch_saved` once it is on disk. Video and telemetry keep flowing during the write.
+  survives a container restart but not a replaced pod. `HALT_FILE=` (empty) turns it off (`latch_saved` then stays
+  false). A slow SD card never delays a STOP: the motors stop at once and the robot answers after waiting at most `HALT_SAVE_WAIT_S` (0.3 s) for the file,
+  saying "the latch is still being saved to disk" if it isn't written yet (until then a restart would clear it). Telemetry shows
+  `latch_saved` once it is on disk, and `latch_error` if saving it failed; the next STOP's answer repeats that error.
+  Video and telemetry keep flowing during the write.
 - **STOP always answers.** The dashboard sends both stops at once and gives up on the stream app after
   `STREAM_STOP_TIMEOUT_S` (2 s) and on the MCP stop after `MCP_STOP_TIMEOUT_S` (5 s). If neither got through, the
-  page shows STOP FAILED, so you know to cut the power.
+  page shows STOP FAILED, so you know to cut the power. Each STOP sends its own MCP stop; while
+  `MAX_MCP_STOPS_IN_FLIGHT` (3) earlier ones are still waiting for the robot, a new STOP skips the MCP route and relies
+  on the stream app. That one is a constant in `app.py`, not an environment variable.
 - **Resume waits.** A drive sent just before STOP can still be on its way. Resume answers 409 until robot calls started
   before STOP have finished, and for `RESUME_SETTLE_S` (5 s) after a STOP that found calls in flight. Press it again.
+  It also waits (up to `MCP_STOP_TIMEOUT_S`) for the slower of the last STOP's two routes to reach the robot, and a
+  second press while one Resume is on its way is turned away (409).
+- **A Resume names the STOP it clears.** Just before it sends Resume, the dashboard reads the robot's `halt_gen` and
+  `mono` (its clock) from telemetry and sends them along. The robot refuses the Resume if any STOP reached it after that
+  reading, or if it arrives more than 2 s later (the dashboard gives up at 3 s; 5 s over MCP). So a Resume held up in a
+  tunnel can't clear a later STOP or lift the latch after the page said it failed. If Resume fails, the dashboard also
+  sends STOP again; when that STOP fails too, the page says the robot may have resumed. `POST /resume` without `gen`,
+  or the `resume` tool called without one, clears whatever is latched when it arrives. Update the robot before the
+  dashboard: a dashboard reading a robot without `halt_gen` can't resume it.
 - **A refused drive is an error.** The robot's latch refuses `drive` as a tool error, so the dashboard answers 423 and
   logs it as failed.
 - **STOP also blocks chat and auto-map** while the robot reports `halted`, even when another client pressed the stop.
@@ -235,12 +256,12 @@ Robot calls appear in the audit log as you plus the beam's workload identity. A 
 **Who can open the published URL?** It is a Teleport-protected app, so a visitor signs in to Teleport first. The Teleport
 docs say a beam is single-user and only its creator can open it, and published apps carry a `teleport.internal/beam/owner`
 label that the built-in `beam-user` role matches against the user's own name. So by default the dashboard is a private
-control panel for whoever created the beam. We checked this in a production beam: only the creator could open the
-published app. Another user can only open it with two grants they don't get by default: the right to view the creator's
-beams, and a role that matches one of Teleport's built-in beam app labels. Most of those labels change from beam to
-beam, but the owner label is the creator's username, so a role that names it (for example
-`teleport.internal/beam/owner: <creator>`) covers all of that user's beams. The docs don't describe sharing it. If you do
-share it that way, remember that the dashboard has no login of its own and acts with the *beam's roles*, not
+control panel for whoever created the beam. We checked this in a production beam: the creator could open the published
+app, and other users could not. We have not tested what lets another user in. The
+[Beams docs](https://goteleport.com/docs/beams/) say "You can even share your app with others by publishing it to the
+Teleport cluster", but not which grants that takes. Our untested guess: the right to view the creator's beams, plus a
+role that matches the beam's app labels. Most of those labels change from beam to beam, but the owner label is the
+creator's username (`teleport.internal/beam/owner: <creator>`). If you do share it, remember that the dashboard has no login of its own and acts with the *beam's roles*, not
 the visitor's: everyone who gets in can drive, stop and resume. Check who can open it on your cluster before you share
 the link.
 
@@ -305,15 +326,18 @@ The Data panel follows the selected task. Add your own by adding one entry to `T
 - Counting is from camera frames; overlapping views can double count. Counts are stored per location so you can review them.
 - The dashboard loads Lato from Google Fonts and Phosphor icons from unpkg. Offline, text falls back to system
   fonts and the icons are blank.
-- `mcp>=1.9,<2` only. The 2.x SDK renamed the APIs used here.
+- `mcp>=1.11,<2` only. The 2.x SDK renamed the APIs used here, and on 1.9 a malformed tool call (the bypass check
+  sends one) broke the robot's MCP endpoint until a restart.
 
 ## Check that the car stops when the server dies
 
 `robot/check_stop_on_kill.sh` runs **on the Pi, as root, car on blocks**. It drives, kills the server with SIGKILL
 (or SIGTERM), and asks whether the wheels stopped, so you see `ExecStopPost` work on real hardware. It drives in reverse,
-confirms from telemetry that the car really moved before it kills anything, and refuses to run (`INVALID`) if the car is
-still latched from an earlier STOP, so a "y" can never pass a test that did not happen. It picks the `robot_hat_lite`
-paths if they exist and the SunFounder `picarx` library otherwise, and warns loudly if it cannot zero the motors at the end. The `control`
+checks from telemetry that the server accepted the drive, asks you whether the wheels are turning before it kills anything
+(it keeps re-sending the 3 s drive while you look), checks that the unit really died, and refuses to run (`INVALID`) if
+the car is still latched from an earlier STOP, so a "y" can never pass a test that did not happen. It picks the
+`robot_hat_lite` paths if the unit sets `HW=hat` and the SunFounder `picarx` library otherwise, and warns loudly if it
+cannot zero the motors at the end. The `control`
 mode disables `ExecStopPost` first: the wheels should keep turning, which proves the check can fail.
 
 **Status: not yet run on hardware.** The units run `ExecStopPost` (zero the motors) after any exit, and systemd

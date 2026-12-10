@@ -253,8 +253,8 @@ class AutoMapper:
             return False
         self.on_view = on_view
         self.speed = max(15, min(40, int(speed or SPEED)))
-        self.max_moves = max(10, int(max_moves or MAX_MOVES))
-        self.max_minutes = max(1.0, float(max_minutes or MAX_MINUTES))
+        self.max_moves = max(10, min(2000, int(max_moves or MAX_MOVES)))     # finite whatever is asked for
+        self.max_minutes = max(1.0, min(60.0, float(max_minutes or MAX_MINUTES)))
         self.no_motion = self.slips = 0
         self.status = {"state": "starting", "moves": 0, "scans": 1, "started": time.time(), "log": [],
                        "speed": self.speed, "max_moves": self.max_moves, "max_minutes": self.max_minutes}
@@ -361,7 +361,8 @@ class AutoMapper:
                 want_fwd = True
             fwd = {"speed": s, "seconds": forward_secs(TURN_S, a, self.cm_per_s), "steer_deg": 30}
             await self._drive(call_tool, fwd if want_fwd else rev)
-            echoes += self._ahead() is not None
+            after = self._ahead()
+            echoes += after is not None and after < 300  # 300+ cm = nothing heard (sim ceiling 300, HAT 343)
             h = self._pose()["heading_deg"]
             turned = abs(wrap_deg(h - last))
             swept += turned
@@ -375,8 +376,9 @@ class AutoMapper:
                 break
         self._note(f"scan done: {swept:.0f}° swept, ~{self.kturn_deg:.0f}° per K-turn")
         if not echoes and not self.status.get("scans_ok"):
-            # Nothing within ~3 m in any direction is not an office; it is a dead or unplugged sensor. Without it
-            # the explorer would be blind, and so would the robot's own 20 cm cutoff.
+            # Nothing within 3 m in any direction is not an office; the sensor is dead, unplugged, or deaf (it pings
+            # but hears nothing: the SunFounder driver reads -1, robot_hat_lite its 343 cm ceiling). Without it the
+            # explorer would be blind, and so would the robot's own 20 cm cutoff.
             raise RuntimeError("the ultrasonic returned no echo in any direction during the scan: check the sensor")
         self.status["scans_ok"] = True
 

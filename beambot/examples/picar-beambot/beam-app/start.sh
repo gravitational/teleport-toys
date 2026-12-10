@@ -72,4 +72,4 @@ python3 -m pip install -q -r requirements.txt 2>/dev/null \
 export BEAM_EXPIRES="${BEAM_EXPIRES:-}"
 export ROBOT_MCP_URL="${ROBOT_MCP_URL:-http://127.0.0.1:8888}"
 export ROBOT_STREAM_URL="${ROBOT_STREAM_URL:-http://127.0.0.1:8001}"
-python3 -m uvicorn app:app --host 0.0.0.0 --port 8080
+python3 -m uvicorn app:app --host 127.0.0.1 --port 8080

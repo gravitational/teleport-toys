@@ -265,6 +265,104 @@ def test_a_stale_reading_is_not_a_clear_path(rm):
     assert r.drive(20, 1, 0).startswith("refused")
 
 
+class FakeEcho:
+    """The HAT's sonar pins and robot_hat_lite's clock in one: simulated time, each GPIO read takes 5 µs.
+    The echo line is high until `high_before`, then high from `rise_s` to `rise_s + high_s` after the ping."""
+
+    def __init__(self, trig, rise_s=None, high_s=0.0, high_before=0.0):
+        self.trig, self.rise_s, self.high_s, self.high_before = trig, rise_s, high_s, high_before
+        self.now, self.trig_on, self.ping = 0.0, False, None
+
+    def perf_counter(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+    def set_value(self, pin, v):
+        if pin == self.trig:
+            if self.trig_on and not v:
+                self.ping = self.now           # the module pings on the trigger's falling edge
+            self.trig_on = bool(v)
+
+    def get_value(self, pin):
+        self.now += 5e-6
+        if self.now < self.high_before:
+            return 1
+        if self.ping is None or self.rise_s is None:
+            return 0
+        return int(self.rise_s <= self.now - self.ping < self.rise_s + self.high_s)
+
+
+@pytest.fixture
+def ping(monkeypatch):
+    """One ultrasonic_cm() against a FakeEcho: (reading, seconds it took)."""
+    spec = importlib.util.spec_from_file_location("hat_lite_sonar", ROBOT_DIR / "robot_hat_lite.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def run(**echo):
+        fake = FakeEcho(mod.US_TRIG, **echo)
+        monkeypatch.setattr(mod, "time", fake)
+        run.hat = hat = mod.Hat.__new__(mod.Hat)
+        hat.gpio, hat._on, hat._off = fake, 1, 0
+        return hat.ultrasonic_cm(), fake.now
+    return run
+
+
+def cm_pulse(cm):
+    return cm * 2 / 34300
+
+
+def test_sonar_reads_its_distance_and_an_empty_room_reads_as_clear(ping):
+    """HC-SR04 modules hold echo ~38 ms when nothing comes back: nothing within the 20 ms window's 343 cm, a valid
+    reading that lets the car drive forward, not a dead sensor."""
+    assert ping(rise_s=0.0005, high_s=cm_pulse(100))[0] == pytest.approx(100, abs=0.5)
+    assert ping(rise_s=0.0005, high_s=0.038)[0] == 343.0
+
+
+def test_sonar_without_an_echo_pulse_is_unknown_and_quick(ping):
+    """A dead or unplugged sensor never raises echo: no reading (forward stays blocked), within 5 ms of the ping."""
+    cm, took = ping(rise_s=None)
+    assert cm == -1 and took < 0.006, (cm, took)
+
+
+def test_sonar_echo_line_high_before_the_ping_is_unknown(ping):
+    """Stuck high would otherwise time as 'nothing in range'; a line that drops after the ping as a made-up distance."""
+    assert ping(high_before=float("inf"), rise_s=0.0005, high_s=0.038)[0] == -1
+    assert ping(high_before=0.005, rise_s=None)[0] == -1      # drops 5 ms in: timed, that is about 85 cm
+
+
+def test_sonar_echo_under_the_2_cm_minimum_is_unknown(ping):
+    assert ping(rise_s=0.0005, high_s=cm_pulse(1.5))[0] == -1
+
+
+def test_sonar_read_time_is_bounded_whatever_the_echo_does(ping):
+    """It runs inside the 50 ms control tick: at most 5 ms waiting for the echo plus the 20 ms range window."""
+    worst = max(ping(rise_s=rise_ms / 1000, high_s=high)[1]
+                for rise_ms in (0.5, 4.9, 10, 19.9) for high in (cm_pulse(100), 0.038, float("inf")))
+    assert worst < 0.026, worst
+
+
+def test_sonar_pings_again_only_after_the_module_has_recovered(ping):
+    """Pinged sooner than MIN_CYCLE_S after the last ping, a PiCar-X module missed about every other echo. A call that
+    soon reuses the last reading; a GPIO error while pinging leaves nothing to reuse."""
+    assert ping(rise_s=0.0005, high_s=cm_pulse(100))[0] == pytest.approx(100, abs=0.5)
+    hat, fake = ping.hat, ping.hat.gpio
+    first, fake.high_s = fake.ping, cm_pulse(50)
+    fake.now = hat.MIN_CYCLE_S - 0.01
+    assert hat.ultrasonic_cm() == pytest.approx(100, abs=0.5) and fake.ping == first
+    fake.now = hat.MIN_CYCLE_S + 0.01
+    assert hat.ultrasonic_cm() == pytest.approx(50, abs=0.5) and fake.ping != first
+
+    def broken(pin):
+        raise OSError("gpio read failed")
+    fake.get_value, fake.now = broken, 2 * hat.MIN_CYCLE_S + 0.02
+    with pytest.raises(OSError):
+        hat.ultrasonic_cm()
+    assert hat.ultrasonic_cm() == -1
+
+
 def test_every_drive_stops_at_its_own_deadline_even_if_the_loop_is_dead(rm):
     r = new_robot(rm)
     r._tick = lambda *a: None          # the loop no longer enforces anything
@@ -989,7 +1087,7 @@ def test_docs_match_the_code():
     assert n_tools == 7 and "same seven MCP tools" in (EXAMPLE / "k8s/README.md").read_text(), n_tools
     assert "can watch, stop and resume the car" in re.sub(r"\s+", " ", (EXAMPLE / "README.md").read_text())
     top = (ROOT / "README.md").read_text()
-    assert "about 5 min, no cluster needed" in top and "~2 min" not in top
+    assert "about 8 min on our test machine, no cluster needed" in top and "~2 min" not in top
     about = top.split("## About BeamBot")[1].split("## What's in the box")[0]
     assert "same `sense_*` and `act_*` convention" not in about, "the PiCar's tools are not named that way"
     for tool in ("drive", "look", "say", "snapshot", "get_telemetry", "stop", "resume"):

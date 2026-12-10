@@ -107,7 +107,22 @@ class Hat:
     def stop(self):
         self.drive(0)
 
+    # HC-SR04-style modules need more recovery time between pings than one 50 ms control tick: triggering again too
+    # soon after the last ping (especially one that used the full window, nothing in range) gets no echo at all.
+    # Measured on this sensor: 0.07 s still left ~40% of pings unanswered; 0.15 s cut that to under 1%.
+    MIN_CYCLE_S = 0.15
+    _last_trigger_at, _last_cm = -1e9, -1.0     # the first call always pings
+
     def ultrasonic_cm(self, timeout=0.02):
+        """Distance in cm. Nothing in range reads as the ceiling, timeout * 34300 / 2 (343 cm). -1 = no reading:
+        echo already high before the ping, no echo pulse at all, or under the sensor's 2 cm minimum. Too soon since
+        the last trigger (see MIN_CYCLE_S): reuses the last reading rather than risk an unanswered ping."""
+        now = time.perf_counter()
+        if now - self._last_trigger_at < self.MIN_CYCLE_S:
+            return self._last_cm
+        self._last_trigger_at, self._last_cm = now, -1   # a GPIO error below must not leave the old reading to reuse
+        if self.gpio.get_value(US_ECHO) == self._on:    # stuck high (or an old pulse): this ping can't be timed
+            return -1
         self.gpio.set_value(US_TRIG, self._off)
         time.sleep(0.00002)
         self.gpio.set_value(US_TRIG, self._on)
@@ -115,13 +130,15 @@ class Hat:
         self.gpio.set_value(US_TRIG, self._off)
         t0 = time.perf_counter()
         while self.gpio.get_value(US_ECHO) == self._off:
-            if time.perf_counter() - t0 > timeout:
+            if time.perf_counter() - t0 > 0.005:        # a working module answers within ~1 ms: dead sensor
                 return -1
         start = time.perf_counter()
-        while self.gpio.get_value(US_ECHO) == self._on:
-            if time.perf_counter() - start > timeout:
-                return -1
-        return round((time.perf_counter() - start) * 34300 / 2, 1)
+        # HC-SR04-style modules hold echo ~38 ms when nothing echoes: still high when the window ends = clear
+        while self.gpio.get_value(US_ECHO) == self._on and time.perf_counter() - start < timeout:
+            pass
+        cm = round(min(time.perf_counter() - start, timeout) * 34300 / 2, 1)
+        self._last_cm = cm if cm >= 2 else -1
+        return self._last_cm
 
     def adc(self, chn):
         self.bus.write_i2c_block_data(HAT_ADDR, 0x10 | (7 - chn), [0, 0])
