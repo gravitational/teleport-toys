@@ -77,8 +77,6 @@ class Hat:
         self._write(REG_ARR + 0, SERVO_PERIOD)
         self._write(REG_PSC + 3, MOTOR_PSC - 1)                          # timer 3: motors
         self._write(REG_ARR + 3, MOTOR_PERIOD - 1)
-        self._last_trigger_at = -1e9   # guarantees the very first call always triggers
-        self._last_cm = -1.0
 
     def _write(self, reg, value):
         self.bus.write_i2c_block_data(HAT_ADDR, reg, [value >> 8 & 0xFF, value & 0xFF])
@@ -113,6 +111,7 @@ class Hat:
     # soon after the last ping (especially one that used the full window, nothing in range) gets no echo at all.
     # Measured on this sensor: 0.07 s still left ~40% of pings unanswered; 0.15 s cut that to under 1%.
     MIN_CYCLE_S = 0.15
+    _last_trigger_at, _last_cm = -1e9, -1.0     # the first call always pings
 
     def ultrasonic_cm(self, timeout=0.02):
         """Distance in cm. Nothing in range reads as the ceiling, timeout * 34300 / 2 (343 cm). -1 = no reading:
@@ -121,9 +120,8 @@ class Hat:
         now = time.perf_counter()
         if now - self._last_trigger_at < self.MIN_CYCLE_S:
             return self._last_cm
-        self._last_trigger_at = now
+        self._last_trigger_at, self._last_cm = now, -1   # a GPIO error below must not leave the old reading to reuse
         if self.gpio.get_value(US_ECHO) == self._on:    # stuck high (or an old pulse): this ping can't be timed
-            self._last_cm = -1
             return -1
         self.gpio.set_value(US_TRIG, self._off)
         time.sleep(0.00002)
@@ -133,7 +131,6 @@ class Hat:
         t0 = time.perf_counter()
         while self.gpio.get_value(US_ECHO) == self._off:
             if time.perf_counter() - t0 > 0.005:        # a working module answers within ~1 ms: dead sensor
-                self._last_cm = -1
                 return -1
         start = time.perf_counter()
         # HC-SR04-style modules hold echo ~38 ms when nothing echoes: still high when the window ends = clear

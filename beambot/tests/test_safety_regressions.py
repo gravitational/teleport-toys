@@ -304,7 +304,7 @@ def ping(monkeypatch):
     def run(**echo):
         fake = FakeEcho(mod.US_TRIG, **echo)
         monkeypatch.setattr(mod, "time", fake)
-        hat = mod.Hat.__new__(mod.Hat)
+        run.hat = hat = mod.Hat.__new__(mod.Hat)
         hat.gpio, hat._on, hat._off = fake, 1, 0
         return hat.ultrasonic_cm(), fake.now
     return run
@@ -342,6 +342,25 @@ def test_sonar_read_time_is_bounded_whatever_the_echo_does(ping):
     worst = max(ping(rise_s=rise_ms / 1000, high_s=high)[1]
                 for rise_ms in (0.5, 4.9, 10, 19.9) for high in (cm_pulse(100), 0.038, float("inf")))
     assert worst < 0.026, worst
+
+
+def test_sonar_pings_again_only_after_the_module_has_recovered(ping):
+    """Pinged sooner than MIN_CYCLE_S after the last ping, a PiCar-X module missed about every other echo. A call that
+    soon reuses the last reading; a GPIO error while pinging leaves nothing to reuse."""
+    assert ping(rise_s=0.0005, high_s=cm_pulse(100))[0] == pytest.approx(100, abs=0.5)
+    hat, fake = ping.hat, ping.hat.gpio
+    first, fake.high_s = fake.ping, cm_pulse(50)
+    fake.now = hat.MIN_CYCLE_S - 0.01
+    assert hat.ultrasonic_cm() == pytest.approx(100, abs=0.5) and fake.ping == first
+    fake.now = hat.MIN_CYCLE_S + 0.01
+    assert hat.ultrasonic_cm() == pytest.approx(50, abs=0.5) and fake.ping != first
+
+    def broken(pin):
+        raise OSError("gpio read failed")
+    fake.get_value, fake.now = broken, 2 * hat.MIN_CYCLE_S + 0.02
+    with pytest.raises(OSError):
+        hat.ultrasonic_cm()
+    assert hat.ultrasonic_cm() == -1
 
 
 def test_every_drive_stops_at_its_own_deadline_even_if_the_loop_is_dead(rm):
