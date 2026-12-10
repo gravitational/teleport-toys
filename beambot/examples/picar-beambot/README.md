@@ -168,7 +168,10 @@ The robot also fails safe when hardware misbehaves:
   Reverse is unaffected. The sensor only hears something within about 3 m. With `HW=hat`, nothing in range reads as
   343 cm and counts as clear. So does a sensor that pings but hears nothing, and a surface that sends no echo back (soft
   fabric, a wall met at a shallow angle); only the first scan of an auto-map run catches a deaf sensor. An echo under
-  the sensor's 2 cm minimum reads as `-1`. The SunFounder driver reports nothing in range as `-1`, so on that path set
+  the sensor's 2 cm minimum reads as `-1`. With `HW=hat` the sensor pings at most once every 0.15 s, because pinged on
+  every control tick the PiCar-X module missed every other echo. Reads in between reuse the last result, so a reading
+  can be up to about 0.16 s older than `SENSOR_MAX_AGE_S` and an obstacle is seen up to about 0.1 s later: if you raise
+  `MAX_SPEED`, raise `OBSTACLE_STOP_CM` too. The SunFounder driver reports nothing in range as `-1`, so on that path set
   `ALLOW_BLIND_FORWARD=1` in a large empty space if you accept driving without the sensor.
 - The motors are zeroed at startup, on SIGTERM and at exit.
 
