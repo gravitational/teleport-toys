@@ -324,7 +324,8 @@ func providerArgv(p ProviderSpec, spec AgentSpec) (string, []string, error) {
 		if base := os.Getenv("BEAM_SWARM_BUDGET_URL"); base != "" {
 			// An explicit provider overrides a configured native/OAuth provider and
 			// disables WebSockets, so managed Codex requests use the HTTP gateway.
-			args = append(args, "-c", `web_search="disabled"`, "-c", `model_provider="swarm_budget"`, "-c", fmt.Sprintf(`model_providers.swarm_budget={name="Beam budget",base_url=%q,env_key="OPENAI_API_KEY",wire_api="responses",supports_websockets=false,request_max_retries=0,stream_max_retries=0}`, base+"/openai/v1"))
+			// The price table holds short-context rates, which end at 272K input tokens.
+			args = append(args, "-c", `web_search="disabled"`, "-c", "model_context_window=272000", "-c", `model_provider="swarm_budget"`, "-c", fmt.Sprintf(`model_providers.swarm_budget={name="Beam budget",base_url=%q,env_key="OPENAI_API_KEY",wire_api="responses",supports_websockets=false,request_max_retries=0,stream_max_retries=0}`, base+"/openai/v1"))
 		}
 		if m := strings.TrimSpace(p.Model); m != "" {
 			args = append(args, "--model", m)

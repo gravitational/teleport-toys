@@ -193,7 +193,8 @@ Hosted tools, premium service tiers, fast mode, background generation, WebSocket
 compaction routes are not forwarded as unmetered requests. Budgeted harnesses
 disable native hosted search; shell-based research and other local CLI tools
 remain available. Codex uses an explicit HTTP model provider pointing at the
-gateway. Claude uses the same shared gateway without a separate native dollar
+gateway, with a 272K context window so prompts stay within the price table's
+short-context rates. Claude uses the same shared gateway without a separate native dollar
 cap. Codex's client-executed `tool_search` is allowed and its surrounding inference
 request is metered normally; server-executed tool search remains unsupported.
 

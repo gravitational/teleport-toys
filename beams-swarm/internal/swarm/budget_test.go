@@ -460,7 +460,7 @@ func TestBudgetNativeCLIFlagsUseSharedGateway(t *testing.T) {
 		t.Fatal("Claude can load conflicting inherited settings")
 	}
 	_, args, err = providerArgv(ProviderSpec{Provider: "codex"}, AgentSpec{})
-	if err != nil || !strings.Contains(strings.Join(args, " "), "supports_websockets=false") || !strings.Contains(strings.Join(args, " "), "/openai/v1") || !slices.Contains(args, `web_search="disabled"`) {
+	if err != nil || !strings.Contains(strings.Join(args, " "), "supports_websockets=false") || !strings.Contains(strings.Join(args, " "), "/openai/v1") || !slices.Contains(args, `web_search="disabled"`) || !slices.Contains(args, "model_context_window=272000") {
 		t.Fatalf("Codex bypasses shared gateway: %v %v", args, err)
 	}
 }
