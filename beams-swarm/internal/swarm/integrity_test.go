@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -627,6 +628,36 @@ func TestStopResearchersKeepsDroppedSessionUnconfirmed(t *testing.T) {
 	defer cancel()
 	if err := c.stopResearchers(ctx); err == nil {
 		t.Fatal("a dropped session released a researcher that may still run")
+	}
+}
+
+func TestStopResearchersAcceptsAConfirmedForcedStop(t *testing.T) {
+	c := fakeSupervisor(t, func(context.Context, string) (Result, error) {
+		t.Fatal("stop probe launched work")
+		return Result{}, nil
+	})
+	rc, err := BeginRun("forced-stop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Run = rc
+	c.Run.Members = []Member{{Beam: core.Beam{Alias: "alpha", UUID: "u-alpha", Owner: "owner@example.test"}}}
+	original := c.Client.transport
+	var pruned atomic.Bool
+	c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
+		if slices.Contains(args, "prune-managed") {
+			pruned.Store(true)
+			return Result{}, nil
+		}
+		if slices.Contains(args, "stopped") && !pruned.Load() {
+			return Result{Code: 1, Stderr: "researcher is still running"}, nil
+		}
+		return original(ctx, args, d)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := c.stopResearchers(ctx); err != nil || !pruned.Load() {
+		t.Fatalf("confirmed forced stop reported as unconfirmed: %v (pruned=%v)", err, pruned.Load())
 	}
 }
 

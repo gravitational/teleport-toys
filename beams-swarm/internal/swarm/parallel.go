@@ -110,11 +110,8 @@ func (c *Supervisor) eachListedAgent(ctx context.Context, members []Member, fail
 		}()
 	}
 	wg.Wait()
-	if failFast && first != nil {
-		return first
-	}
 	if failFast {
-		return ctx.Err()
+		return first
 	}
 	return nil
 }

@@ -122,7 +122,10 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 				return // Automatic cleanup finishes this run once this process exits.
 			}
 		}
-		if err := c.teardownLab(cleanup); err != nil {
+		// A forced stop can use up the cleanup time; teardown gets its own.
+		teardown, cancelTeardown := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancelTeardown()
+		if err := c.teardownLab(teardown); err != nil {
 			retErr = errors.Join(retErr, err)
 			_ = c.Run.quarantine("teardown_failed")
 			return
