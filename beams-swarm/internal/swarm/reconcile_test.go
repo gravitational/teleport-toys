@@ -348,7 +348,7 @@ func TestAutomaticCleanupRemovesTheRunsFixtureFiles(t *testing.T) {
 	}
 }
 
-func TestFenceRefusesABeamAnotherStoreIsRunning(t *testing.T) {
+func TestInstallRefusesABeamAnotherStoreIsRunning(t *testing.T) {
 	c := fakeSupervisor(t, func(context.Context, string) (Result, error) { return Result{}, nil })
 	rc, err := BeginRun("fence")
 	if err != nil {
@@ -370,21 +370,21 @@ func TestFenceRefusesABeamAnotherStoreIsRunning(t *testing.T) {
 		{`{"run_id":"run-foreign","state":"go","deadline":"2000-01-01T00:00:00Z"}`, false},
 		{`{"run_id":"` + known.ID + `","state":"go","deadline":"` + future + `"}`, false},
 	} {
-		pushed := false
+		wrote := false
 		inner := c.Client.transport
 		c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
 			if len(args) > 5 && args[1] == "exec" && args[4] == "cat" && strings.HasSuffix(args[5], "/run/control.json") {
 				return Result{Stdout: tc.control}, nil
 			}
-			if len(args) > 3 && args[1] == "scp" && strings.Contains(args[3], "control.json") {
-				pushed = true
+			if len(args) > 3 && args[1] == "scp" && strings.HasSuffix(args[3], "/roster.json") {
+				wrote = true
 			}
 			return inner(ctx, args, d)
 		}
-		err := c.fenceBeams(context.Background())
+		_, err := c.pushGuestMember(context.Background(), ownedMember("alpha"), "roster.json")
 		c.Client.transport = inner
-		if tc.refused != (err != nil) || tc.refused == pushed {
-			t.Errorf("control %s: err=%v pushed=%v", tc.control, err, pushed)
+		if tc.refused != (err != nil) || tc.refused == wrote {
+			t.Errorf("control %s: err=%v wrote roster=%v", tc.control, err, wrote)
 		}
 	}
 }

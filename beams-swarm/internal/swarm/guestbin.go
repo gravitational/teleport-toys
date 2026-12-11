@@ -214,6 +214,9 @@ func (c *Supervisor) scheduleReplacements(ctx context.Context, p *ui.Progress, f
 }
 
 func (c *Supervisor) pushGuestMember(ctx context.Context, m Member, rosterPath string, reporters ...func(string)) (string, error) {
+	if err := c.refuseForeignRun(ctx, m); err != nil {
+		return "", err
+	}
 	report := stageReporter(reporters)
 	report("detecting CPU architecture")
 	arch, err := c.guestArch(ctx, m.Alias)

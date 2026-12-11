@@ -166,36 +166,36 @@ func (c *Supervisor) stopResearchers(ctx context.Context) error {
 	})
 }
 
+// refuseForeignRun refuses a Beam that a live run from another swarm store
+// holds. Leases cover one store, so install must not take that Beam over.
+func (c *Supervisor) refuseForeignRun(ctx context.Context, m Member) error {
+	if c.Run == nil {
+		return nil
+	}
+	res, err := c.Client.Run(ctx, []string{"beams", "exec", m.Alias, "--", "cat", "/home/beams/swarm/run/control.json"}, 10*time.Second)
+	var ctrl RunControl
+	if err != nil || res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &ctrl) != nil || ctrl.RunID == c.Run.ID {
+		return nil
+	}
+	dir, err := runDirFor(ctrl.RunID)
+	if err != nil {
+		return nil
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return nil // this store's leases already decided
+	}
+	if end, err := time.Parse(time.RFC3339, ctrl.Deadline); err != nil || ctrl.State != runControlGo || !end.After(time.Now()) {
+		return nil
+	}
+	return fmt.Errorf("%s runs %s from another swarm store until %s; leave it out of this pool", m.Alias, ctrl.RunID, ctrl.Deadline)
+}
+
 // fenceBeams makes a researcher an earlier run left on a claimed Beam exit
 // before this run resets the Beam. A researcher stops within a second of
 // control.json naming another run.
 func (c *Supervisor) fenceBeams(ctx context.Context) error {
 	if c == nil || c.Run == nil || c.Client == nil {
 		return nil
-	}
-	// Leases cover one store. A live run another store started must not be
-	// fenced off its Beam, so refuse the Beam instead.
-	// shortcut: install has already rewritten that Beam's roster; check before
-	// install to protect it too.
-	if err := c.eachAgent(ctx, func(ctx context.Context, m Member) error {
-		res, err := c.Client.Run(ctx, []string{"beams", "exec", m.Alias, "--", "cat", "/home/beams/swarm/run/control.json"}, 10*time.Second)
-		var ctrl RunControl
-		if err != nil || res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &ctrl) != nil || ctrl.RunID == c.Run.ID {
-			return nil
-		}
-		dir, err := runDirFor(ctrl.RunID)
-		if err != nil {
-			return nil
-		}
-		if _, err := os.Stat(dir); err == nil {
-			return nil // this store's leases already decided
-		}
-		if end, err := time.Parse(time.RFC3339, ctrl.Deadline); err != nil || ctrl.State != runControlGo || !end.After(time.Now()) {
-			return nil
-		}
-		return fmt.Errorf("%s runs %s from another swarm store until %s; leave it out of this pool", m.Alias, ctrl.RunID, ctrl.Deadline)
-	}); err != nil {
-		return err
 	}
 	if err := c.pushRunControl(ctx); err != nil {
 		return err
