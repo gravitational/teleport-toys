@@ -169,7 +169,7 @@ func printUsage(cmd *cobra.Command) {
 	fmt.Fprintln(w, "  swarm benchmark <experiment>           repeat an experiment")
 	fmt.Fprintln(w, "  swarm status                           roster versus live Beams")
 	fmt.Fprintln(w, "  swarm cleanup                          retry cleanup of interrupted runs now")
-	fmt.Fprintln(w, "  swarm reset --yes                      delete idle owned Beams and clear leases")
+	fmt.Fprintln(w, "  swarm reset --yes                      delete idle researcher Beams and clear leases")
 	fmt.Fprintln(w, "  swarm tail                             follow the journal and the board")
 	fmt.Fprintln(w, "  swarm canary --listen 127.0.0.1:8787")
 	fmt.Fprintln(w, "  swarm version                          print version information")

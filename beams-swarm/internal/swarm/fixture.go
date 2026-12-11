@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -653,7 +654,8 @@ func (c *Supervisor) ResetOwned(ctx context.Context) error {
 			return err
 		}
 		for _, b := range live {
-			if book.busy(b.Alias, "") || book.busy(b.UUID, "") {
+			// Only Beams swarm made for researchers. The controller and your own Beams hold more roles.
+			if !slices.Equal(b.Roles, []string{researcherRole}) || book.busy(b.Alias, "") || book.busy(b.UUID, "") {
 				continue
 			}
 			res, err := c.Client.Run(ctx, []string{"beams", "rm", b.Alias}, 2*time.Minute)

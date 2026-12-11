@@ -949,7 +949,12 @@ func TestResetOwnedSparesLeasedAndControllerBeams(t *testing.T) {
 			removed = append(removed, args[2])
 			return Result{}, nil
 		}
-		return original(ctx, args, d)
+		res, err := original(ctx, args, d)
+		if len(args) > 1 && args[1] == "ls" {
+			// A Beam made without --roles, like the controller or your own, holds every role.
+			res.Stdout = strings.TrimSuffix(res.Stdout, "]") + `,{"id":"mine","uuid":"u-mine","owner":"owner@example.test"}]`
+		}
+		return res, err
 	}
 	if err := c.ResetOwned(context.Background()); err != nil {
 		t.Fatal(err)
