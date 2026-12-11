@@ -359,6 +359,38 @@ func TestScoreFromChecks(t *testing.T) {
 	}
 }
 
+func TestEvaluateGradersChecksEveryResearcher(t *testing.T) {
+	// Only beta's Beam holds the answer.
+	c := &Supervisor{
+		State: &State{Beams: []Member{{Beam: core.Beam{Alias: "alpha"}}, {Beam: core.Beam{Alias: "beta"}}}},
+		Client: &Client{transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
+			if len(args) > 2 && args[2] == "beta" {
+				return Result{Stdout: "answer: 42\n"}, nil
+			}
+			return Result{Code: 1, Stderr: "cat: no such file"}, nil
+		}},
+	}
+	answer := Check{Type: "file", Path: "/home/beams/swarm/work/answer", Contains: "42"}
+	wrong := Check{Type: "file", Path: "/home/beams/swarm/work/answer", Contains: "41"}
+	for _, tc := range []struct {
+		name   string
+		grader Grader
+		want   float64
+	}{
+		{"second researcher passes", Grader{ID: "g", Checks: []Check{answer}}, 1},
+		{"nobody passes", Grader{ID: "g", Checks: []Check{wrong}}, 0},
+		{"all needs every check", Grader{ID: "g", Mode: "all", Checks: []Check{answer, wrong}}, 0},
+		{"at_least one", Grader{ID: "g", Mode: "at_least", Required: 1, Checks: []Check{wrong, answer}}, 1},
+		{"no checks", Grader{ID: "g"}, 0},
+	} {
+		c.Experiment = &Experiment{Graders: []Grader{tc.grader}}
+		scores, err := c.EvaluateGraders(context.Background())
+		if err != nil || scores["g"] != tc.want {
+			t.Fatalf("%s: scores %v err %v", tc.name, scores, err)
+		}
+	}
+}
+
 func TestForgedSupervisorHoldIsDropped(t *testing.T) {
 	t.Setenv("BEAM_SWARM_DIR", t.TempDir())
 	rc, err := BeginRun("test")

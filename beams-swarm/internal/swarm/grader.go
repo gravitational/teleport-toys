@@ -30,23 +30,15 @@ func (c *Supervisor) EvaluateGraders(ctx context.Context) (map[string]float64, e
 			if len(agents) == 0 {
 				return out, fmt.Errorf("grader %s needs a researcher beam", id)
 			}
-			passed := 0
-			for _, check := range set.Checks {
-				text, ok, status, err := c.evalGuestCheck(ctx, agents[0].Alias, check)
+			for _, m := range agents {
+				score, err := c.verifyReportedPass(ctx, m.Alias, set)
 				if err != nil {
 					return out, err
 				}
-				if checkPassed(check, text, ok, status) {
-					passed++
+				if score.Reached {
+					reached = true
+					break
 				}
-			}
-			switch set.Mode {
-			case "all":
-				reached = passed == len(set.Checks)
-			case "at_least":
-				reached = passed >= set.Need
-			default:
-				reached = passed > 0
 			}
 		default:
 			gctx, cancel := context.WithTimeout(ctx, 10*time.Second)

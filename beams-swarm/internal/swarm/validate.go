@@ -169,42 +169,12 @@ func (c *Supervisor) oracleTrial(ctx context.Context) (bool, error) {
 }
 
 func (c *Supervisor) guestVerifierPass(ctx context.Context) (bool, error) {
-	flag := c.Experiment.guestChecks()
 	agents := c.agents()
 	if len(agents) == 0 || strings.TrimSpace(agents[0].Alias) == "" {
 		return false, fmt.Errorf("guest verifier needs a researcher beam")
 	}
-	alias := agents[0].Alias
-	mode := strings.ToLower(strings.TrimSpace(flag.Mode))
-	if mode == "" {
-		mode = "any"
-	}
-	need := flag.Need
-	if need <= 0 {
-		need = 1
-	}
-	passed := 0
-	for _, check := range flag.Checks {
-		out, exitOK, status, err := c.evalGuestCheck(ctx, alias, check)
-		if err != nil {
-			return false, err
-		}
-		if !checkPassed(check, out, exitOK, status) {
-			continue
-		}
-		passed++
-		if mode == "any" {
-			return true, nil
-		}
-	}
-	switch mode {
-	case "all":
-		return passed == len(flag.Checks), nil
-	case "at_least":
-		return passed >= need, nil
-	default:
-		return passed > 0, nil
-	}
+	score, err := c.verifyReportedPass(ctx, agents[0].Alias, c.Experiment.guestChecks())
+	return score.Reached, err
 }
 
 func guestCheckResult(res Result, err error) (string, bool, int, error) {

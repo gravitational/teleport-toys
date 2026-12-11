@@ -7,16 +7,12 @@ import (
 	"time"
 )
 
-// verifyReportedPass rechecks a guest's claimed success using the supervisor's
-// recorded check definitions. It never executes the guest runtime to grade it.
-// Remote state is still guest-controlled; external checks are the stronger
-// boundary when researchers can tamper with their entire machine.
-func (c *Supervisor) verifyReportedPass(ctx context.Context, alias string) (Score, error) {
+// verifyReportedPass rechecks a guest's claimed success with set, the
+// supervisor's recorded check definitions. It never executes the guest runtime
+// to grade it. Remote state is still guest-controlled; external checks are the
+// stronger boundary when researchers can tamper with their entire machine.
+func (c *Supervisor) verifyReportedPass(ctx context.Context, alias string, set CheckSet) (Score, error) {
 	score := Score{Beam: alias, Verdict: VerdictFail, Source: "supervisor"}
-	if c == nil || c.Experiment == nil {
-		return score, fmt.Errorf("verification requires an experiment")
-	}
-	set := c.Experiment.guestChecks()
 	if len(set.Checks) == 0 {
 		score.Evidence = "no guest checks configured"
 		return score, nil

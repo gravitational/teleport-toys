@@ -531,7 +531,7 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 				_ = os.WriteFile(filepath.Join(c.Run.researcherDir(r.member.Alias), "guest-score.json"), append(data, '\n'), 0o600)
 			}
 			if reported.Verdict == VerdictPass {
-				verified, err := c.verifyReportedPass(ctx, r.member.Alias)
+				verified, err := c.verifyReportedPass(ctx, r.member.Alias, c.Experiment.guestChecks())
 				r.out.Score = &verified
 				if err != nil {
 					verificationFailed = true
