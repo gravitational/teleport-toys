@@ -730,14 +730,7 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 					if stoppedForPass {
 						termination = "completed"
 					} else if termination == "completed" {
-						switch {
-						case why == "deadline" || ctrl.Reason == "deadline":
-							termination = "deadline"
-						case why == runControlStop && ctrl.Reason == "operator_stop":
-							termination = "operator_stop"
-						default:
-							termination = "halt"
-						}
+						termination = haltTermination(why, ctrl)
 					}
 					if !stoppedForPass {
 						_ = c.appendJournal("stop", "", why)
@@ -846,14 +839,7 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 			termination = "cancelled"
 		} else if ctrl, err := c.Run.LoadControl(); err == nil {
 			if halt, why := controlHalted(ctrl, time.Now()); halt && why != runControlHold {
-				switch {
-				case why == "deadline" || ctrl.Reason == "deadline":
-					termination = "deadline"
-				case why == runControlStop && ctrl.Reason == "operator_stop":
-					termination = "operator_stop"
-				default:
-					termination = "halt"
-				}
+				termination = haltTermination(why, ctrl)
 			}
 		}
 	}
@@ -900,6 +886,18 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 		return fmt.Errorf("run %s invalid: %s", c.Run.ID, rec.InvalidReason)
 	}
 	return nil
+}
+
+// haltTermination names why a run control halted research.
+func haltTermination(why string, ctrl RunControl) string {
+	switch {
+	case why == "deadline" || ctrl.Reason == "deadline":
+		return "deadline"
+	case why == runControlStop && ctrl.Reason == "operator_stop":
+		return "operator_stop"
+	default:
+		return "halt"
+	}
 }
 
 func contextCanceled(err error) bool {

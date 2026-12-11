@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// persistObserverSnapshot stores a snapshot delivered by the researcher
-// transport. It mirrors pullObserverSnapshot without invoking tsh.
+// persistObserverSnapshot stores a snapshot from the researcher transport or
+// a tsh pull.
 func (c *Supervisor) persistObserverSnapshot(alias, dest string, snapshot ObserverSnapshot) error {
 	if c == nil || c.Run == nil {
 		return fmt.Errorf("no run")
@@ -24,6 +24,9 @@ func (c *Supervisor) persistObserverSnapshot(alias, dest string, snapshot Observ
 		return fmt.Errorf("observation offset moved backwards")
 	}
 
+	// If a previous call wrote bytes but crashed before advancing the cursor,
+	// or the guest never got the acknowledgement, stable event ids make replay
+	// safe. Canonical events remain append-only.
 	seen := map[string]bool{}
 	for _, ev := range readNDJSON[RunnerEvent](dest) {
 		if ev.ID != "" {

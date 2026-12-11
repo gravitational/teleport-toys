@@ -153,44 +153,23 @@ func (s *RunStore) workspaceAt(catalog string, now time.Time) WorkspaceView {
 		}
 		name = strings.TrimSuffix(strings.TrimSuffix(name, ".yaml"), ".yml")
 		d := DefinitionView{ID: name, Name: name}
-		// Decode only display fields. Never execute validation, setup or verifier
-		// commands, or publish arbitrary runner environment/configuration fields.
-		var brief struct {
-			ID       string `yaml:"id"`
-			Example  bool   `yaml:"example"`
-			Goal     string `yaml:"goal"`
-			Limits   Limits `yaml:"limits"`
-			Review   Review `yaml:"review"`
-			Research struct {
-				Budget      *BudgetPolicy     `yaml:"budget"`
-				Summary     SummaryPolicy     `yaml:"summary"`
-				LiveSummary LiveSummaryPolicy `yaml:"live_summary"`
-			} `yaml:"research"`
-			Runner struct {
-				Primary struct {
-					Provider string `yaml:"provider"`
-					Model    string `yaml:"model"`
-				} `yaml:"primary"`
-			} `yaml:"runner"`
-			// Count checks without decoding their expected values.
-			Verifier struct {
-				Checks []yaml.Node `yaml:"checks"`
-			} `yaml:"verifier"`
-		}
-		if len(data) > 1<<20 || yaml.Unmarshal(data, &brief) != nil {
+		// Decode only. Never validate, expand variables, run anything here, or
+		// publish fields beyond these display fields.
+		var ch Experiment
+		if len(data) > 1<<20 || yaml.Unmarshal(data, &ch) != nil {
 			d.Error = "Definition could not be read"
 		} else {
-			if brief.ID != "" {
-				d.ID = brief.ID
+			if ch.ID != "" {
+				d.ID = ch.ID
 			}
-			d.Example = brief.Example
-			d.Goal, d.Agents, d.Deadline = Scrub(brief.Goal), brief.Limits.Agents, brief.Limits.Deadline
-			d.Provider = strings.TrimSpace(brief.Runner.Primary.Provider)
-			d.Model = strings.TrimSpace(brief.Runner.Primary.Model)
-			d.Judging = judgingKind(len(brief.Verifier.Checks), brief.Review.Required)
-			d.Budget = budgetPolicyView(brief.Research.Budget)
-			d.FinalSummary = summaryPolicyView(brief.Research.Summary)
-			live := liveSummaryPolicyView(brief.Research.LiveSummary, Experiment{Limits: brief.Limits}.deadline())
+			d.Example = ch.Example
+			d.Goal, d.Agents, d.Deadline = Scrub(ch.Goal), ch.Limits.Agents, ch.Limits.Deadline
+			d.Provider = strings.TrimSpace(ch.Runner.Primary.Provider)
+			d.Model = strings.TrimSpace(ch.Runner.Primary.Model)
+			d.Judging = judgingKind(len(ch.Verifier.Checks), ch.Review.Required)
+			d.Budget = budgetPolicyView(ch.Research.Budget)
+			d.FinalSummary = summaryPolicyView(ch.Research.Summary)
+			live := liveSummaryPolicyView(ch.Research.LiveSummary, ch.deadline())
 			d.LiveSummary = &live
 		}
 		if !dashboardCatalogExperiment(d.Name, d.ID, d.Example, d.Error != "") {
