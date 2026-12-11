@@ -722,13 +722,20 @@ func (c *Supervisor) listedBeams(ctx context.Context, includeController bool) ([
 	if err := json.Unmarshal([]byte(strings.TrimSpace(res.Stdout)), &raw); err != nil {
 		return nil, fmt.Errorf("parse tsh beams ls: %w", err)
 	}
+	// Also hide every controller swarm.json names: near expiry the successor
+	// (and, after promotion, the old primary) is live but is not this host.
+	rec, err := LoadSwarmRecord()
+	if err != nil {
+		return nil, err
+	}
+	controllers := []string{rec.Beam, rec.BeamUUID, rec.Successor, rec.SuccessorUUID, rec.Predecessor, rec.PredecessorUUID}
 	var beams []core.Beam
 	for _, item := range raw {
 		b := core.BeamFromJSON(item)
 		if b.Alias == "" || b.UUID == "" {
 			continue
 		}
-		if !includeController && isControllerBeam(b) {
+		if !includeController && isControllerBeam(b, controllers...) {
 			continue
 		}
 		beams = append(beams, b)
@@ -736,12 +743,12 @@ func (c *Supervisor) listedBeams(ctx context.Context, includeController bool) ([
 	return beams, nil
 }
 
-// isControllerBeam reports whether b hosts this supervisor. A supervisor
-// running on a Beam must never claim, reset or delete its own machine.
+// isControllerBeam reports whether b hosts this supervisor, or is one of the
+// also IDs. A supervisor must never claim, reset or delete a controller Beam.
 // Beams set BEAM_ALIAS and BEAM_ID; SWARM_CONTROLLER_BEAM overrides them and
 // the hostname is a last resort.
-func isControllerBeam(b core.Beam) bool {
-	ids := []string{os.Getenv("SWARM_CONTROLLER_BEAM"), os.Getenv("BEAM_ALIAS"), os.Getenv("BEAM_ID")}
+func isControllerBeam(b core.Beam, also ...string) bool {
+	ids := append([]string{os.Getenv("SWARM_CONTROLLER_BEAM"), os.Getenv("BEAM_ALIAS"), os.Getenv("BEAM_ID")}, also...)
 	if host, err := os.Hostname(); err == nil {
 		ids = append(ids, host)
 	}

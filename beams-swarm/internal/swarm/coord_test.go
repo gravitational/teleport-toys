@@ -485,6 +485,27 @@ func TestIsControllerBeamMatchesEnvByIDOrUUID(t *testing.T) {
 	}
 }
 
+func TestListedBeamsHidesEveryRecordedController(t *testing.T) {
+	c := fakeSupervisor(t, func(context.Context, string) (Result, error) { return Result{}, nil })
+	for _, env := range []string{"SWARM_CONTROLLER_BEAM", "BEAM_ALIAS", "BEAM_ID"} {
+		t.Setenv(env, "")
+	}
+	if err := withSwarm(func(r *SwarmRecord) error {
+		r.Successor, r.PredecessorUUID = "beta", "u-surplus"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	live, err := c.liveBeams(context.Background())
+	if err != nil || len(live) != 1 || live[0].Alias != "alpha" {
+		t.Fatalf("a run could claim a controller: %+v err=%v", live, err)
+	}
+	all, err := c.listedBeams(context.Background(), true)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("controller view %+v err=%v", all, err)
+	}
+}
+
 func TestSupervisorHostNamesTheControllerBeam(t *testing.T) {
 	t.Setenv("SWARM_CONTROLLER_BEAM", "")
 	t.Setenv("BEAM_ALIAS", "")
