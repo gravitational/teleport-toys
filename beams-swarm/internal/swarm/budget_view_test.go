@@ -57,7 +57,7 @@ limits:
 		t.Fatalf("published execution configuration: %s", data)
 	}
 	const id = "run-0123456789abcdef"
-	mustWrite(t, filepath.Join(root, "runs", id, "run.json"), `{"run_id":"`+id+`","experiment_id":"puffin","terminated_at":"2026-10-05T10:00:00Z","termination_reason":"budget_almost_reached","budget":{"limit_usd":12,"estimated_usd":9.5,"remaining_usd":2.5,"observed_beams":2,"total_beams":2}}`)
+	mustWrite(t, filepath.Join(root, "runs", id, "run.json"), `{"run_id":"`+id+`","experiment_id":"puffin","terminated_at":"2026-10-05T10:00:00Z","termination_reason":"budget_exhausted","budget":{"limit_usd":12,"estimated_usd":9.5,"remaining_usd":2.5,"observed_beams":2,"total_beams":2}}`)
 	rr := httptest.NewRecorder()
 	DashboardHandler(store).ServeHTTP(rr, httptest.NewRequest("GET", "/api/runs", nil))
 	var history []RunSummary

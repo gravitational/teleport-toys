@@ -414,7 +414,7 @@ func (rc *RunContext) Finish(verdict, reason string) error {
 		rec.Verdict = verdict
 		rec.TerminationReason = strings.TrimSpace(reason)
 		rec.TerminatedAt = time.Now().UTC().Format(time.RFC3339)
-		rec.Valid = !rec.Quarantined && (rec.TerminationReason == "completed" || rec.TerminationReason == "deadline" || rec.TerminationReason == "budget_exhausted" || rec.TerminationReason == "budget_almost_reached")
+		rec.Valid = !rec.Quarantined && (rec.TerminationReason == "completed" || rec.TerminationReason == "deadline" || rec.TerminationReason == "budget_exhausted")
 		if rec.Valid {
 			rec.InvalidReason = ""
 		} else if strings.TrimSpace(rec.InvalidReason) == "" {

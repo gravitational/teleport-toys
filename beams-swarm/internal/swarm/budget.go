@@ -19,8 +19,7 @@ var errBudgetStopped = errors.New("budget stopped")
 var errBudgetBusy = errors.New("budget held by in-flight requests")
 
 func isBudgetLimitError(err error) bool {
-	// Retain compatibility with saved runs from the former early-stop policy.
-	return errors.Is(err, errBudgetStopped) && (strings.Contains(err.Error(), "budget_exhausted") || strings.Contains(err.Error(), "budget_almost_reached"))
+	return errors.Is(err, errBudgetStopped) && strings.Contains(err.Error(), "budget_exhausted")
 }
 
 // Budgets track best-effort inference cost at explicitly configured rates. They

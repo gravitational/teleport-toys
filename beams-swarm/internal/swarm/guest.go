@@ -904,9 +904,6 @@ func finalizeBudgetReport(workDir string, out *workOut) error {
 	if out.StopReason == "deadline" && out.Budget.StopReason == "budget_usage_unavailable" {
 		status = "Budget accounting incomplete: an inference request was interrupted at the research deadline before its token usage was captured."
 	}
-	if out.Budget.StopReason == "budget_almost_reached" {
-		status = "Budget almost reached. Further model requests stopped; these are the findings saved so far."
-	}
 	if out.Budget.StopReason == "budget_exhausted" {
 		status = "Budget reached. Further model requests stopped; these are the findings saved so far."
 	}

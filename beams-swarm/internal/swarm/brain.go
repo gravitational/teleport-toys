@@ -851,12 +851,12 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 	}
 	if termination == "completed" && c.Experiment.Research.Budget != nil {
 		for _, r := range recs {
-			if strings.HasPrefix(r.ExitStatus, "budget_") && r.ExitStatus != "budget_exhausted" && r.ExitStatus != "budget_almost_reached" {
+			if strings.HasPrefix(r.ExitStatus, "budget_") && r.ExitStatus != "budget_exhausted" {
 				termination = "budget_error"
 				break
 			}
 			if r.Budget != nil && r.Budget.StopReason != "" {
-				if r.Budget.StopReason == "budget_exhausted" || r.Budget.StopReason == "budget_almost_reached" {
+				if r.Budget.StopReason == "budget_exhausted" {
 					termination = r.Budget.StopReason
 				} else {
 					termination = "budget_error"
