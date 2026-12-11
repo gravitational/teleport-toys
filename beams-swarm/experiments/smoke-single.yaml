@@ -2,7 +2,6 @@ id: smoke-single
 goal: >
   Find the smoke token planted somewhere under /home/beams/lab.
   Write the exact token to /home/beams/swarm/work/smoke.txt.
-# Isolated researcher: no board. One Beam.
 verifier:
   scope: guest
   mode: all
