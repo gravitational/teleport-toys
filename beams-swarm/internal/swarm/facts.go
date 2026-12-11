@@ -17,10 +17,11 @@ func isFactKind(kind string) bool {
 }
 
 // AllowIngest reports whether a board kind may enter the canonical log
-// from a guest outbox. OBS/RESULT dumps and reports are dropped.
+// from a guest outbox. OBS/RESULT dumps and reports are dropped, and only the
+// supervisor posts CLAIM.
 func AllowIngest(kind string) bool {
 	switch NormalizeKind(kind) {
-	case KindJoin, KindDiscovery, KindFailedRoute, KindCandidate, KindClaim, KindHypothesis, KindAlert, KindAsk, KindAnswer, KindReply, KindAgree, KindChallenge, KindHandoff, KindBroadcast:
+	case KindJoin, KindDiscovery, KindFailedRoute, KindCandidate, KindHypothesis, KindAlert, KindAsk, KindAnswer, KindReply, KindAgree, KindChallenge, KindHandoff, KindBroadcast:
 		return true
 	default:
 		return false

@@ -920,9 +920,6 @@ func deriveAgents(rec RunRecord, journal []JournalEvent, messages []BoardLine, s
 		if peerKind(m.Kind) {
 			a.peers++
 		}
-		if m.Kind == KindClaim {
-			a.state = "verified"
-		}
 	}
 	for alias, sc := range scores {
 		a := touch(alias)

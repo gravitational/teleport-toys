@@ -61,7 +61,7 @@ var liveKindMeanings = map[string]string{
 	KindCandidate:           "a possible answer that still needs testing",
 	KindHypothesis:          "an idea to test",
 	KindFailedRoute:         "an approach that did not work",
-	KindClaim:               "a researcher says the goal is met; the verifier still decides",
+	KindClaim:               "the verifier confirmed a pass",
 	KindChallenge:           "disputes another post",
 	KindAgree:               "endorses another post",
 	KindAsk:                 "a question to other researchers",
@@ -341,7 +341,7 @@ func assembleLivePacket(v RunView, seen map[string]bool, prev *LiveSummaryUpdate
 			act = act[len(act)-lim.recent:]
 		}
 		entry := livePacketAgent{
-			Alias: a.Alias, Harness: a.Provider, Model: a.Model, State: liveAgentState(a), Phase: a.Execution.Phase, Round: a.Round,
+			Alias: a.Alias, Harness: a.Provider, Model: a.Model, State: a.State, Phase: a.Execution.Phase, Round: a.Round,
 			LastActive: liveAgo(liveLastActive(a), now), CurrentTool: liveText(a.Execution.CurrentTool, 80),
 			BoardPosts: a.PeerPosts, Subagents: a.SubagentCount, Budget: liveBudgetText(a.Budget),
 		}
@@ -730,15 +730,6 @@ func (p *livePacket) fallbackResearcher(alias string) LiveResearcher {
 		signal = "working"
 	}
 	return LiveResearcher{Alias: alias, Focus: focus, Signal: signal, Filled: true}
-}
-
-// liveAgentState keeps a researcher that only posted a claim from reading as
-// verified; deriveAgents marks both the same way.
-func liveAgentState(a AgentView) string {
-	if a.State == "verified" && !strings.HasPrefix(strings.ToLower(a.Score), "pass") {
-		return "claimed"
-	}
-	return a.State
 }
 
 // normalizeLiveOutput accepts list fields that a model returned as JSON text.

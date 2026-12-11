@@ -472,8 +472,21 @@ func TestSaveControlPreservesDeadline(t *testing.T) {
 }
 
 func TestAllowIngest(t *testing.T) {
-	if !AllowIngest(KindDiscovery) || AllowIngest("OBS") || AllowIngest("RESULT") {
+	if !AllowIngest(KindDiscovery) || AllowIngest("OBS") || AllowIngest("RESULT") || AllowIngest(KindClaim) {
 		t.Fatal("allowlist")
+	}
+}
+
+func TestOnlyTheSupervisorPassRecordMarksVerified(t *testing.T) {
+	rec := RunRecord{Members: []Member{{Beam: core.Beam{Alias: "alpha"}}, {Beam: core.Beam{Alias: "beta"}}}}
+	journal := []JournalEvent{{UTC: "2026-01-01T00:00:02Z", Kind: "score", Beam: "beta", Text: "pass reached=true"}}
+	board := []BoardLine{{UTC: "2026-01-01T00:00:01Z", From: "RESEARCHER-alpha", Kind: KindClaim, Text: "I solved it"}}
+	states := map[string]string{}
+	for _, a := range deriveAgents(rec, journal, board, nil, false) {
+		states[a.Alias] = a.State
+	}
+	if states["alpha"] == "verified" || states["beta"] != "verified" {
+		t.Fatalf("states %v", states)
 	}
 }
 
