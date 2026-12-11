@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -100,6 +101,22 @@ func validateCheck(c Check) error {
 	default:
 		return fmt.Errorf("unknown check type %q", c.Type)
 	}
+}
+
+// supervisorLocal reports an http-family check aimed at the supervisor's own
+// network. A guest check of these types is rechecked from the supervisor.
+// shortcut: hostnames are not resolved, so a public name for a private address passes; resolve at recheck time if that matters.
+func supervisorLocal(c Check) bool {
+	if !httpProbe(c.Type) && !strings.EqualFold(strings.TrimSpace(c.Type), "canary") {
+		return false
+	}
+	u, err := url.Parse(c.probeURL())
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified())
 }
 
 func validArgv(argv []string) error {

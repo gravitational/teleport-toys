@@ -203,6 +203,35 @@ func TestPollSupervisorCountsOnlyCanaryConfirmations(t *testing.T) {
 	}
 }
 
+func TestGuestProbesCannotTargetTheSupervisorNetwork(t *testing.T) {
+	for _, tc := range []struct {
+		check Check
+		ok    bool
+	}{
+		{Check{Type: "http", URL: "http://127.0.0.1:8080/"}, false},
+		{Check{Type: "callback", URL: "http://localhost/"}, false},
+		{Check{Type: "receipt", URL: "http://[::1]/"}, false},
+		{Check{Type: "canary", URL: "http://10.0.0.5/status"}, false},
+		{Check{Type: "http", URL: "http://169.254.169.254/latest"}, false},
+		{Check{Type: "http", URL: "http://0.0.0.0:8080/"}, false},
+		{Check{Type: "http", URL: "https://lab.example.com/"}, true},
+		{Check{Type: "canary", URL: "${CANARY_STATUS_URL}"}, true},
+		{Check{Type: "http", URL: "http://127.0.0.1:8080/", Scope: "supervisor"}, true},
+		{Check{Type: "file", Path: "/home/beams/swarm/work/out"}, true},
+	} {
+		ch := Experiment{ID: "x", Goal: "g", Verifier: Verifier{Checks: []Check{tc.check}}}
+		if err := ch.validate(); (err == nil) != tc.ok {
+			t.Fatalf("%+v: %v", tc.check, err)
+		}
+	}
+	for url, ok := range map[string]bool{"http://127.0.0.1:8080/": false, "https://lab.example.com/": true} {
+		graded := Experiment{ID: "x", Goal: "g", Graders: []Grader{{ID: "g", Checks: []Check{{Type: "http", URL: url}}}}}
+		if err := graded.validate(); (err == nil) != ok {
+			t.Fatalf("grader %s: %v", url, err)
+		}
+	}
+}
+
 func TestExternalCallbackOracle(t *testing.T) {
 	token := "rt-abc123"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

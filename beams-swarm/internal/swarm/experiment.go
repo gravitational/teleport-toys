@@ -587,11 +587,17 @@ func (ch Experiment) validate() error {
 		if err := validateCheck(c); err != nil {
 			return fmt.Errorf("check %d: %w", i, err)
 		}
+		if prepared.Verifier.checkScope(c) == "guest" && supervisorLocal(c) {
+			return fmt.Errorf("check %d: guest %s checks run from the supervisor, not the Beam; use a public url", i, c.Type)
+		}
 	}
 	for _, g := range prepared.Graders {
 		for _, ck := range g.Checks {
 			if err := validateCheck(ck); err != nil {
 				return fmt.Errorf("grader %s: %w", g.ID, err)
+			}
+			if (Verifier{Scope: g.Scope}).checkScope(ck) == "guest" && supervisorLocal(ck) {
+				return fmt.Errorf("grader %s: guest %s checks run from the supervisor, not the Beam; use a public url", g.ID, ck.Type)
 			}
 		}
 	}
