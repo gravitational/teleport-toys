@@ -381,6 +381,9 @@ Per-check `scope` may override the verifier scope (`guest`, `supervisor`, `exter
 
 Researcher Beams receive their guest checks without `contains`. The guest reports a
 candidate pass, and the supervisor rechecks it with the full check, `contains` included.
+Every other field reaches the guest as written, so keep the expected value out of a guest
+check's `argv`, `path` and `url` (no `grep -q <answer>`). Put it in a `file` check's
+`contains`, or give the check `scope: supervisor`, which runs it on the supervisor's machine.
 The supervisor fetches guest `http` / `callback` / `receipt` / `canary` urls from its own
 machine, so those urls cannot point at loopback, private or link-local addresses.
 
