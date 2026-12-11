@@ -1,7 +1,7 @@
 import { Box, Flex, H2, Text } from '@gravitational/design-system';
 import { useMemo, useState } from 'react';
 import styled, { useTheme } from 'styled-components';
-import { researcherColor } from './ActivityExplorer';
+import { aliasOf, researcherColor } from './ActivityExplorer';
 import { clock, communicationKinds, findingKinds, number } from './model';
 import type { Message, Run } from './types';
 import { ResourceSearch, Tabs } from './ui';
@@ -21,10 +21,6 @@ const acts: Record<string, { verb: string; hint: string }> = {
   ALERT: { verb: 'flagged', hint: 'Raised a problem' },
   FAILED_ROUTE: { verb: 'could not reach', hint: 'A message did not reach its target' },
 };
-
-function aliasOf(raw?: string) {
-  return (raw ?? '').replace(/^RESEARCHER-/i, '').trim();
-}
 
 function actOf(kind: string) {
   return acts[kind.toUpperCase()] ?? { verb: kind.toLowerCase().replaceAll('_', ' '), hint: kind };

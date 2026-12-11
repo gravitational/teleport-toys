@@ -84,7 +84,7 @@ export function usePageTitle(title: string) {
 }
 export function NotFound({ title, children, to, label }: { title: string; children?: ReactNode; to: string; label: string }) {
   usePageTitle(title);
-  return <Empty title={title} action={<ButtonSecondary asChild><Link to={to}>{label}</Link></ButtonSecondary>}>{children}</Empty>;
+  return <NativeEmptyState title={title} primary={{ text: children, action: <ButtonSecondary asChild><Link to={to}>{label}</Link></ButtonSecondary> }} />;
 }
 export function LoadingRows({ label = 'Loading resources', count = 8 }: { label?: string; count?: number }) {
   return <Box role="status" aria-label={label} aria-busy="true" minH={`${count * 58}px`} overflowX="hidden">{Array.from({ length: count }, (_, i) => <LoadingListItem key={i} />)}</Box>;
@@ -124,11 +124,6 @@ export function Tabs({ values, active, onChange, id }: { values: string[]; activ
 }
 export function ResourceSearch({ label, placeholder, value, onChange }: { label: string; placeholder: string; value: string; onChange: (value: string) => void }) {
   return <SearchSurface><SearchWrapper><StyledInput aria-label={label} placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} height="100%" style={{ paddingRight: 24 }} /></SearchWrapper></SearchSurface>;
-}
-export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
-  return <Box maxW="540px" mx="auto" my={10} p={{ base: 4, md: 10 }} bg="levels.surface" border="1px solid" borderColor="interactive.tonal.neutral.2" borderRadius="lg" textAlign="center">
-    <H2 mb={2}>{title}</H2><P1 color="text.slightlyMuted">{children}</P1>{action && <Box mt={5}>{action}</Box>}
-  </Box>;
 }
 
 export type NativeEmptyPane = {

@@ -28,7 +28,7 @@ export function researcherColor(alias: string) {
   return researcherPalette[Math.abs(hash) % researcherPalette.length];
 }
 
-function aliasOf(raw?: string) {
+export function aliasOf(raw?: string) {
   return (raw ?? '').replace(/^RESEARCHER-/i, '').trim();
 }
 
