@@ -101,7 +101,8 @@ func (c *Supervisor) InitController(ctx context.Context) error {
 	}
 	spin.Stop()
 	printSwarmReady(rec, dash)
-	return nil
+	// Later runs from this laptop use the same --phase and --region.
+	return c.State.Save()
 }
 
 // initSpin is the tsh-style status line for one controller Beam.
