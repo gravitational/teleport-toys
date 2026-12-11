@@ -660,8 +660,9 @@ func (c *Supervisor) ResetOwned(ctx context.Context) error {
 			if !slices.Equal(b.Roles, []string{researcherRole}) || book.busy(b.Alias, "") || book.busy(b.UUID, "") {
 				continue
 			}
+			// shortcut: the Beam's own control.json decides, so a researcher can keep its Beam; the message names the way out.
 			if err := c.refuseForeignRun(ctx, Member{Beam: b}); err != nil {
-				ui.Active.Info("Kept %s: %v", b.Alias, err)
+				ui.Active.Info("Kept %s: %v. If you do not know that run, delete it with tsh beams rm %s", b.Alias, err, b.Alias)
 				continue
 			}
 			res, err := c.Client.Run(ctx, []string{"beams", "rm", b.Alias}, 2*time.Minute)
