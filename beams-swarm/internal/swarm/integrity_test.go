@@ -714,19 +714,9 @@ func TestOrchestratePassReleasesDeadSessions(t *testing.T) {
 }
 
 func TestOrchestrateWithNoResearcherResultIsInvalid(t *testing.T) {
-	oldGive := sessionGoneGiveUp
-	sessionGoneGiveUp = 1
-	t.Cleanup(func() { sessionGoneGiveUp = oldGive })
 	c := fakeSupervisor(t, func(context.Context, string) (Result, error) {
 		return Result{}, errors.New("wait: remote command exited without exit status or exit signal")
 	})
-	original := c.Client.transport
-	c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
-		if slices.Contains(args, "stopped") {
-			return Result{}, errors.New("connection refused")
-		}
-		return original(ctx, args, d)
-	}
 	if err := c.Orchestrate(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "researcher_error") {
 		t.Fatalf("err %v", err)
 	}
