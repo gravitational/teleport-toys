@@ -50,25 +50,39 @@ Put the brief in `goal`. Do not add a sibling `.context.md`. `context:` is only 
 
 A [Beam Phase](https://goteleport.com/docs/beams/#building-reusable-images-with-phases) is a reusable filesystem image. Swarm can start the controller, its successor, and researcher Beams from one, so the same tools are already installed. This needs `tsh` 18.11.9 or newer. Older clients keep the stock image.
 
-From a checkout:
+The stock image already has Claude Code, Codex, git, curl, python3 and jq, so you need a Phase only for tools beyond those. Write a Phase file:
 
-```sh
-swarm phase apply
-swarm init --phase swarm-researcher
+```yaml
+version: v1
+metadata:
+  name: my-phase
+commands:
+  - comment: Tools the researchers need
+    shell: |
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y --no-install-recommends ripgrep
 ```
 
-`swarm phase apply` with no file runs `tsh phase apply -f deploy/phase.yaml`. That file installs git, curl, python3, and jq as the Phase `swarm-researcher`. Pass another YAML file when you want your own commands or copied files. `deploy/swarm-up.sh --phase swarm-researcher` passes the same flag through to `swarm init`.
+Commands run as root and must leave `/home` unchanged. Then build it and start from it:
+
+```sh
+swarm phase apply my-phase.yaml
+swarm init --phase my-phase
+```
+
+`swarm phase apply` runs `tsh phase apply -f`. `deploy/swarm-up.sh --phase my-phase` passes the same flag through to `swarm init`.
 
 The name is stored on the controller and used for later Beams, including the successor. An experiment can override it for its own researchers:
 
 ```yaml
 id: my-test
-phase: swarm-researcher
+phase: my-phase
 goal: >
   Describe the objective.
 ```
 
-A run reuses a live Beam only when that Beam's image matches. A Beam created from `swarm-researcher` is not reused by an experiment that asks for the stock image, and the reverse is also true. Beams do not change image after they are created. `tsh phase snapshot` does not save changes from a Beam started with `tsh beams add`; use `tsh phase add` or `tsh phase edit` when the image itself should keep new files.
+A run reuses a live Beam only when that Beam's image matches. A Beam created from `my-phase` is not reused by an experiment that asks for the stock image, and the reverse is also true. Beams do not change image after they are created. `tsh phase snapshot` does not save changes from a Beam started with `tsh beams add`; use `tsh phase add` or `tsh phase edit` when the image itself should keep new files.
 
 The Beams page shows each Beam's Phase. `Default` is the stock image.
 

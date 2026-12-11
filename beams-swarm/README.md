@@ -61,11 +61,11 @@ Open the URL, click **Add New** to create an experiment, then launch it.
 
 `swarm init` reads your active Teleport profile, creates the controller Beam, starts the dashboard and prints its URL. `swarm run` handles Beam provisioning, the researcher lifecycle and cleanup. See [Usage](docs/USAGE.md) for the full guide.
 
-To skip repeating setup on every Beam, build a reusable image once and start from it. This needs `tsh` 18.11.9 or newer.
+The stock Beam image already has Claude Code, Codex, git, curl, python3 and jq. If researchers need more, install it once in a [Beam Phase](docs/USAGE.md#prepared-beam-images) and start from it. This needs `tsh` 18.11.9 or newer.
 
 ```sh
-swarm phase apply
-swarm init --phase swarm-researcher
+swarm phase apply my-phase.yaml
+swarm init --phase my-phase
 ```
 
 An experiment can name a different image with `phase:`. See [Prepared Beam images](docs/USAGE.md#prepared-beam-images).

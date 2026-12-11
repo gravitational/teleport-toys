@@ -155,7 +155,7 @@ func printUsage(cmd *cobra.Command) {
 	fmt.Fprintln(w, "  swarm annotate <run-id>                 add human labels/notes/blockers")
 	fmt.Fprintln(w, "  swarm run <experiment>                 prepare researchers and start")
 	fmt.Fprintln(w, "  swarm init                             host the swarm on a controller Beam and print the dashboard URL")
-	fmt.Fprintln(w, "  swarm phase apply [file]               build a reusable Beam image")
+	fmt.Fprintln(w, "  swarm phase apply <file>               build a reusable Beam image")
 	fmt.Fprintln(w, "  swarm runs                             list recorded runs")
 	fmt.Fprintln(w, "  swarm show [latest|current|run-id]     print one run")
 	fmt.Fprintln(w, "  swarm hold [run-id]                    pause a run")
@@ -178,8 +178,8 @@ func printUsage(cmd *cobra.Command) {
 	fmt.Fprintln(w, "  swarm experiment new my-test")
 	fmt.Fprintln(w, "  swarm experiment new my-test --from smoke-collaboration")
 	fmt.Fprintln(w, "  swarm run smoke-collaboration")
-	fmt.Fprintln(w, "  swarm phase apply")
-	fmt.Fprintln(w, "  swarm init --phase swarm-researcher")
+	fmt.Fprintln(w, "  swarm phase apply my-phase.yaml")
+	fmt.Fprintln(w, "  swarm init --phase my-phase")
 	fmt.Fprintln(w, "  swarm doctor")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Flags:")
@@ -526,23 +526,17 @@ func phaseCmd(f *flags) *cobra.Command {
 		Short: "Prepare a reusable Beam image",
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use:   "apply [file]",
+		Use:   "apply <file>",
 		Short: "Create or update Phases from a YAML file",
-		Long: `Runs tsh phase apply. With no file, uses deploy/phase.yaml, which installs
-git, curl, python3 and jq as the swarm-researcher image. Then pass
---phase swarm-researcher to swarm init, or set phase: on an experiment.
-Needs tsh 18.11.9 or newer.`,
-		Args: cobra.MaximumNArgs(1),
+		Long: `Runs tsh phase apply -f <file>. Then pass --phase <name> to swarm init,
+or set phase: on an experiment. Needs tsh 18.11.9 or newer.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := supervisor(f)
 			if err != nil {
 				return err
 			}
-			path := ""
-			if len(args) == 1 {
-				path = args[0]
-			}
-			return c.ApplyPhase(cmd.Context(), path)
+			return c.ApplyPhase(cmd.Context(), args[0])
 		},
 	})
 	return cmd

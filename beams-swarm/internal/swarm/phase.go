@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -127,34 +126,12 @@ func stampCreatedPhase(live []core.Beam, created map[string]struct{}, phase stri
 	return out
 }
 
-func defaultPhaseFile() (string, error) {
-	var candidates []string
-	if root, err := core.FindRepoRoot(); err == nil {
-		candidates = append(candidates, filepath.Join(root, "deploy", "phase.yaml"))
-	}
-	candidates = append(candidates, filepath.Join("deploy", "phase.yaml"))
-	for _, path := range candidates {
-		info, err := os.Stat(path)
-		if err == nil && !info.IsDir() {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("deploy/phase.yaml was not found; pass the path to a phase file")
-}
-
 // ApplyPhase creates or updates Phases from a YAML file via tsh phase apply.
 func (c *Supervisor) ApplyPhase(ctx context.Context, path string) error {
 	if c == nil || c.Client == nil {
 		return fmt.Errorf("phase apply needs a Teleport client")
 	}
 	path = strings.TrimSpace(path)
-	if path == "" {
-		found, err := defaultPhaseFile()
-		if err != nil {
-			return err
-		}
-		path = found
-	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("phase file: %w", err)

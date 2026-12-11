@@ -30,7 +30,7 @@ do not need them. `seed` still copies into `population.seed` when that is unset.
 
 Optional Teleport Beam Phase. New researcher and lab Beams are created with `tsh beams add --phase`. Existing Beams are reused only when they already use that image. A pinned `name@sha256:<64 hex>` ref is reused only when the listing reports that same ref. Omit `phase` to keep the stock image, or the phase passed to `swarm init --phase`.
 
-Build the bundled image with `swarm phase apply` (`deploy/phase.yaml`, name `swarm-researcher`). See [Prepared Beam images](USAGE.md#prepared-beam-images).
+Build one with `swarm phase apply <file>`. See [Prepared Beam images](USAGE.md#prepared-beam-images).
 
 ### `limits`
 
