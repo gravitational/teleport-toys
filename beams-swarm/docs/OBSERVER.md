@@ -41,8 +41,8 @@ Open an experiment and choose Edit experiment to change its goal, researcher
 count, deadlines, rounds, provider/model choices and optional budget allowances.
 Both forms have a Set an inference budget checkbox. Leaving it unchecked uses
 the Beam model endpoints directly, with no budget gateway or estimated spend.
-Final summary settings show the assigned master Beam; summary spend is additional
-and there is no summary timeout. Saves affect
+Final summary settings show the assigned master Beam; summary spend is additional,
+capped at one researcher's allowance, and the summary stops after one turn timeout. Saves affect
 future launches; running swarms retain their frozen experiment snapshot.
 The editor preserves other YAML settings, comments, pricing, setup and verifier
 checks. A revision check rejects stale saves. Budgeted models must already have
@@ -144,8 +144,8 @@ Budgeted runs additionally expose `budget` on each researcher and the run.
 preserve older reservation records; new runs do not reserve summary money.
 The run allowance is researcher count × the configured per-researcher budget.
 Run `estimated_usd` includes the final summary; `summary_estimated_usd` identifies
-its additional spend. Summary snapshots set `uncapped: true` and display spend
-without a dollar allowance or remaining-budget meter. Research remaining is the
+its additional spend. The summary snapshot's allowance is one researcher's budget;
+summaries recorded before that cap set `uncapped: true`. Research remaining is the
 sum of individual remaining allowances; summary spend does not consume it.
 `untracked_invocations` identifies model invocations with no gateway accounting,
 including older runs that bypassed the gateway. Their total spend and remaining
@@ -158,7 +158,7 @@ existing observer snapshots; per-Beam admission does not wait for laptop polls.
 The Final summary tab shows the designated master, completion status, its
 synthesis, and the supervisor-appended results and budget totals for every Beam.
 At the research deadline, researchers finalize their saved or partial findings
-and stop; the master summary follows without a dollar cap or invocation timeout. Collection
+and stop; the master summary follows, capped at one researcher's allowance and one turn timeout. Collection
 and synthesis can extend the total elapsed time past the research deadline.
 Run usage includes the master summary exactly once, separately from researcher
 and local-worker accounting. See [budget and summary configuration](EXPERIMENT.md).

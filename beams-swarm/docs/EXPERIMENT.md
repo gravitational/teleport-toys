@@ -207,13 +207,14 @@ The master is also a normal researcher. After research stops and termination is
 acknowledged, the supervisor sends it reports, artifacts, outcomes, usage, and
 budget snapshots for **every Beam**. Its final invocation synthesizes those
 results, with local delegation disabled and a separate summary ledger. The
-summary has no invocation timeout. At the research deadline, the
+summary stops after `limits.turn_timeout` (20 minutes when unset), and on
+`swarm stop` or automatic cleanup. At the research deadline, the
 supervisor pushes a stop signal to every researcher and allows a short handoff
 to flush findings and usage before closing remote sessions. Guests finalize
 their saved or partial reports locally, without another research model request.
 The supervisor confirms research has stopped, collects the final reports even
-from Beams whose telemetry was previously unavailable, and starts the master
-without a summary timeout. Budgeted runs use uncapped dollar metering; unbudgeted
+from Beams whose telemetry was previously unavailable, and starts the master.
+Budgeted runs cap the summary at one researcher's `agent_budget_usd`; unbudgeted
 runs use the native Beam endpoints. Missing findings are reported
 explicitly. The total run can therefore exceed the research deadline.
 Operator stop skips new model work. Summary failure retains a deterministic

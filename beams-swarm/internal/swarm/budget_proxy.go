@@ -61,10 +61,6 @@ func startBudgetGateway(cfg *guestBudget, ledgerPath string) (*budgetGateway, er
 	g := &budgetGateway{ledger: l, policy: cfg.Policy, upstreams: map[string]string{
 		"codex": os.Getenv("OPENAI_BASE_URL"), "claude": os.Getenv("ANTHROPIC_BASE_URL")},
 		client: &http.Client{Timeout: 20 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if cfg.Uncapped {
-		// Final summaries run until completion or operator cancellation.
-		g.client.Timeout = 0
-	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err

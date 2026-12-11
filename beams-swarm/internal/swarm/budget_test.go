@@ -160,56 +160,10 @@ func TestResearcherAllowancesAreIndependentOfCountAndSummary(t *testing.T) {
 			if err := c.Experiment.validateBudget(); err != nil {
 				t.Fatal(err)
 			}
-			if assigned := c.assignedBudget(); assigned.LimitUSD != 5 || assigned.Uncapped {
+			if assigned := c.assignedBudget(); assigned.LimitUSD != 5 {
 				t.Fatalf("allowance changed for count=%d summary=%v: %+v", count, summary, assigned)
 			}
 		}
-	}
-}
-
-func TestSummaryGatewayMetersBothProvidersWithoutDollarCutoff(t *testing.T) {
-	for _, provider := range []string{"codex", "claude"} {
-		t.Run(provider, func(t *testing.T) {
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				if provider == "claude" {
-					fmt.Fprint(w, `{"type":"message","usage":{"input_tokens":5000,"output_tokens":10}}`)
-				} else {
-					fmt.Fprint(w, `{"usage":{"input_tokens":5000,"output_tokens":10}}`)
-				}
-			}))
-			defer upstream.Close()
-			cfg := testBudgetConfig(0.005)
-			cfg.LimitUSD, cfg.Uncapped = 0, true
-			g, _ := testGateway(t, cfg, upstream)
-			endpoint := "/openai/v1/responses"
-			if provider == "claude" {
-				endpoint = "/anthropic/v1/messages"
-			}
-			for i := 0; i < 3; i++ {
-				w := httptest.NewRecorder()
-				g.ServeHTTP(w, httptest.NewRequest("POST", endpoint, strings.NewReader(`{"model":"test-model"}`)))
-				if w.Code != 200 {
-					t.Fatalf("uncapped summary request denied: %d %s", w.Code, w.Body.String())
-				}
-			}
-			// Reopening must preserve both accumulated spend and uncapped admission.
-			l, err := openBudgetLedger(g.ledger.path, cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := l.state.snapshot()
-			if !s.Uncapped || s.StopReason != "" || s.Requests != 3 || microUSD(s.EstimatedUSD) != 30300 || s.EstimatedUSD <= cfg.Policy.AgentBudgetUSD {
-				t.Fatalf("uncapped summary usage lost: %+v", s)
-			}
-			if _, err := l.admit(); err != nil {
-				t.Fatalf("summary stopped after exceeding researcher allowance: %v", err)
-			}
-			l.abandonPending()
-			if _, err := l.admit(); !errors.Is(err, errBudgetStopped) {
-				t.Fatal("uncapped metering silently ignored missing usage")
-			}
-		})
 	}
 }
 
@@ -716,8 +670,8 @@ func TestMasterSummaryIsLastModelJobAndIncludesEveryBeam(t *testing.T) {
 		if len(args) > 3 && args[1] == "scp" && strings.HasSuffix(args[3], ":/home/beams/swarm/run/summary-task.json") {
 			data, err := os.ReadFile(args[2])
 			var task summaryTask
-			if err != nil || json.Unmarshal(data, &task) != nil || task.Budget == nil || !task.Budget.Uncapped || task.Budget.LimitUSD != 0 {
-				t.Errorf("summary did not receive uncapped metering: %s %v", data, err)
+			if err != nil || json.Unmarshal(data, &task) != nil || task.Budget == nil || task.Budget.LimitUSD != cfg.Policy.AgentBudgetUSD {
+				t.Errorf("summary is not capped at one researcher's allowance: %s %v", data, err)
 			}
 		}
 		if slices.Contains(args, "summarize") {
@@ -732,7 +686,7 @@ func TestMasterSummaryIsLastModelJobAndIncludesEveryBeam(t *testing.T) {
 				t.Errorf("wrong master %s", args[2])
 			}
 			summaries.Add(1)
-			body, _ := json.Marshal(workOut{Report: "Master synthesis", Budget: &BudgetSnapshot{RunID: c.Run.ID, Uncapped: true, EstimatedUSD: 2.5, Requests: 1}, Usage: Usage{Attempts: 1, Reported: true, ReportedAttempts: 1, TotalTokens: 5}})
+			body, _ := json.Marshal(workOut{Report: "Master synthesis", Budget: &BudgetSnapshot{RunID: c.Run.ID, LimitUSD: 1, EstimatedUSD: 2.5, Requests: 1}, Usage: Usage{Attempts: 1, Reported: true, ReportedAttempts: 1, TotalTokens: 5}})
 			return Result{Stdout: string(body)}, nil
 		}
 		return base(ctx, args, d)

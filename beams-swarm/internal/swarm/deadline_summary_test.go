@@ -70,13 +70,13 @@ func TestDeadlineStopsResearchThenSummarizesOutsideResearchTime(t *testing.T) {
 					if ctrl.Reason != "deadline" || ctrl.State != runControlStop {
 						t.Errorf("wrong control during summary: %+v", ctrl)
 					}
-					if _, ok := ctx.Deadline(); ok || d != noCommandTimeout {
-						t.Error("summary received a deadline or transport timeout")
+					if _, ok := ctx.Deadline(); ok || d != defaultTurnTimeout+time.Minute {
+						t.Errorf("summary inherited the research deadline or lost its turn timeout: %s", d)
 					}
 					if scenario == "master unavailable" {
 						return Result{Code: 1, Stderr: "master model unavailable"}, nil
 					}
-					out, _ := json.Marshal(workOut{Report: "Master compared the final findings.", Budget: &BudgetSnapshot{RunID: c.Run.ID, Uncapped: true, EstimatedUSD: 0.05}})
+					out, _ := json.Marshal(workOut{Report: "Master compared the final findings.", Budget: &BudgetSnapshot{RunID: c.Run.ID, LimitUSD: 1, EstimatedUSD: 0.05, RemainingUSD: 0.95}})
 					return Result{Stdout: string(out)}, nil
 				}
 				return base(ctx, args, d)
@@ -177,22 +177,22 @@ func TestExplicitCancellationStillSkipsMasterInference(t *testing.T) {
 	}
 }
 
-func TestGuestSummaryHasNoDeadlineButHonorsStop(t *testing.T) {
-	for _, reason := range []string{"operator_stop", "new_run"} {
+func TestGuestSummaryOutlivesResearchDeadlineButHonorsStop(t *testing.T) {
+	for _, reason := range []string{"operator_stop", "cleanup", "new_run"} {
 		t.Run(reason, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "control.json")
 			mustWrite(t, path, `{"run_id":"run-summary","state":"stop","reason":"deadline","deadline":"2000-01-01T00:00:00Z"}`)
-			ctx, cancel := guestSummaryContext(path, "run-summary")
+			ctx, cancel := guestSummaryContext(path, "run-summary", time.Hour)
 			defer cancel()
-			if _, ok := ctx.Deadline(); ok {
-				t.Fatal("summary inherited a time limit")
+			if end, ok := ctx.Deadline(); !ok || time.Until(end) < 59*time.Minute {
+				t.Fatalf("summary limit %v %v", end, ok)
 			}
 			select {
 			case <-ctx.Done():
 				t.Fatal("expired research deadline stopped the summary")
 			case <-time.After(250 * time.Millisecond):
 			}
-			control := `{"run_id":"run-summary","state":"stop","reason":"operator_stop"}`
+			control := `{"run_id":"run-summary","state":"stop","reason":"` + reason + `"}`
 			if reason == "new_run" {
 				control = `{"run_id":"run-other","state":"go"}`
 			}

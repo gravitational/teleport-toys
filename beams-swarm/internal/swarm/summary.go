@@ -52,6 +52,7 @@ type summaryTask struct {
 	Prompt  string         `json:"prompt"`
 	Runners []ProviderSpec `json:"runners"`
 	Budget  *guestBudget   `json:"budget"`
+	Timeout time.Duration  `json:"timeout"`
 }
 
 func (c *Supervisor) summaryMaster() (Member, error) {
@@ -245,7 +246,8 @@ func formatSummaryEvidence(in summaryInput) string {
 }
 
 // This is the final model job of the run. Research control remains stopped;
-// the chosen master meters its summary in a separate ledger without a dollar cap.
+// the chosen master meters its summary in a separate ledger capped at one
+// researcher's allowance, and stops after one turn timeout.
 func (c *Supervisor) finalizeSummary(ctx context.Context, verdict, termination string) error {
 	if !c.Experiment.Research.Summary.Enabled {
 		return nil
@@ -296,12 +298,12 @@ func (c *Supervisor) finalizeSummary(ctx context.Context, verdict, termination s
 			}
 			data, _ := json.MarshalIndent(in, "", "  ")
 			_ = atomicObserverWrite(filepath.Join(c.Run.Dir, "researchers", "summary-input.json"), data)
-			var cfg *guestBudget
-			if p := c.Experiment.Research.Budget; p != nil {
-				cfg = &guestBudget{RunID: c.Run.ID, Uncapped: true, Policy: *p}
+			limit := c.Experiment.turnTimeout()
+			if limit <= 0 {
+				limit = defaultTurnTimeout
 			}
-			task := summaryTask{RunID: c.Run.ID, Runners: c.runnerChain(master.Alias, ""), Budget: cfg,
-				Prompt: masterSummaryPrompt(data)}
+			task := summaryTask{RunID: c.Run.ID, Runners: c.runnerChain(master.Alias, ""), Budget: c.assignedBudget(),
+				Prompt: masterSummaryPrompt(data), Timeout: limit}
 			remote := "/home/beams/swarm/run/summary-task.json"
 			s.Status = "running"
 			save()
@@ -310,7 +312,8 @@ func (c *Supervisor) finalizeSummary(ctx context.Context, verdict, termination s
 				s.Status = "failed"
 				s.Error = err.Error()
 			} else {
-				res, execErr := c.execGuest(ctx, master, noCommandTimeout, "summarize", "--task-file", remote)
+				// The guest stops itself at limit; the extra minute carries its usage back.
+				res, execErr := c.execGuest(ctx, master, limit+time.Minute, "summarize", "--task-file", remote)
 				if ctx.Err() != nil {
 					// Canceling SSH alone may leave its guest process alive. Persist
 					// and push the stop reason watched by the master invocation.
@@ -337,10 +340,10 @@ func (c *Supervisor) finalizeSummary(ctx context.Context, verdict, termination s
 	if c.Experiment.Research.Budget != nil && s.Budget == nil && s.Status == "failed" {
 		// A disconnected master has unknown spend. Label the accounting gap
 		// instead of manufacturing a charge equal to the whole allowance.
-		s.Budget = &BudgetSnapshot{RunID: c.Run.ID, Uncapped: true, UnmeasuredRequests: 1, StopReason: "budget_usage_unavailable"}
+		s.Budget = &BudgetSnapshot{RunID: c.Run.ID, LimitUSD: c.Experiment.Research.Budget.AgentBudgetUSD, UnmeasuredRequests: 1, StopReason: "budget_usage_unavailable"}
 	}
 	if c.Experiment.Research.Budget != nil && s.Status == "skipped" {
-		s.Budget = &BudgetSnapshot{RunID: c.Run.ID, Uncapped: true}
+		s.Budget = &BudgetSnapshot{RunID: c.Run.ID, LimitUSD: c.Experiment.Research.Budget.AgentBudgetUSD, RemainingUSD: c.Experiment.Research.Budget.AgentBudgetUSD}
 	}
 	save()
 	c.refreshRunBudget()
@@ -396,7 +399,7 @@ func guestSummarize(path string) error {
 		return err
 	}
 	defer gateway.close()
-	ctx, cancel := guestSummaryContext(filepath.Join(guestRunDir, "control.json"), task.RunID)
+	ctx, cancel := guestSummaryContext(filepath.Join(guestRunDir, "control.json"), task.RunID, task.Timeout)
 	defer cancel()
 	// Disable managed local delegation for this final invocation.
 	_ = os.Setenv("BEAM_SWARM_SUBAGENT_DEPTH", "100")
@@ -411,10 +414,11 @@ func guestSummarize(path string) error {
 	return runErr
 }
 
-// Summaries have no research deadline or invocation timeout. A stop signal or
-// changed run identity still cancels the model process and its active requests.
-func guestSummaryContext(controlPath, runID string) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
+// Summaries outlive the research deadline but stop at limit. A stop signal,
+// automatic cleanup or a changed run identity cancels the model process and
+// its active requests, even when the supervisor is gone.
+func guestSummaryContext(controlPath, runID string, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	go func() {
 		tick := time.NewTicker(200 * time.Millisecond)
 		defer tick.Stop()
@@ -424,7 +428,7 @@ func guestSummaryContext(controlPath, runID string) (context.Context, context.Ca
 				return
 			case <-tick.C:
 				c := loadControlFile(controlPath)
-				if c.RunID != runID || c.Reason == "operator_stop" {
+				if c.RunID != runID || c.Reason == "operator_stop" || c.Reason == "cleanup" {
 					cancel()
 					return
 				}

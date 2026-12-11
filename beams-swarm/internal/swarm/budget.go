@@ -45,7 +45,6 @@ type SummaryPolicy struct {
 type guestBudget struct {
 	RunID    string       `json:"run_id"`
 	LimitUSD float64      `json:"limit_usd"`
-	Uncapped bool         `json:"uncapped,omitempty"` // Summary usage is metered without a monetary cutoff.
 	Policy   BudgetPolicy `json:"policy"`
 }
 
@@ -53,7 +52,7 @@ type BudgetSnapshot struct {
 	Updated                 string  `json:"updated,omitempty"`
 	RunID                   string  `json:"run_id"`
 	LimitUSD                float64 `json:"limit_usd"`
-	Uncapped                bool    `json:"uncapped,omitempty"`
+	Uncapped                bool    `json:"uncapped,omitempty"` // Only on final summaries recorded before summaries were capped.
 	SummaryEstimatedUSD     float64 `json:"summary_estimated_usd,omitempty"`
 	LiveSummaryEstimatedUSD float64 `json:"live_summary_estimated_usd,omitempty"`
 	EstimatedUSD            float64 `json:"estimated_usd"`
@@ -145,7 +144,6 @@ type budgetState struct {
 	RunID                string           `json:"run_id"`
 	ConfigHash           string           `json:"config_hash"`
 	Limit                int64            `json:"limit_microusd"`
-	Uncapped             bool             `json:"uncapped,omitempty"`
 	Spent                int64            `json:"estimated_microusd"`
 	Uncertain            int64            `json:"uncertain_microusd"`
 	Pending              map[string]int64 `json:"pending"`
@@ -161,7 +159,7 @@ type budgetState struct {
 func openBudgetLedger(path string, cfg guestBudget) (*budgetLedger, error) {
 	data, _ := json.Marshal(cfg)
 	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	l := &budgetLedger{path: path, state: budgetState{RunID: cfg.RunID, ConfigHash: hash, Limit: microUSD(cfg.LimitUSD), Uncapped: cfg.Uncapped, Pending: map[string]int64{}}}
+	l := &budgetLedger{path: path, state: budgetState{RunID: cfg.RunID, ConfigHash: hash, Limit: microUSD(cfg.LimitUSD), Pending: map[string]int64{}}}
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if err := json.Unmarshal(data, &l.state); err != nil {
@@ -192,7 +190,7 @@ func (s budgetState) snapshot() BudgetSnapshot {
 	for _, n := range s.Pending {
 		reserved += n
 	}
-	return BudgetSnapshot{Updated: s.Updated, RunID: s.RunID, Uncapped: s.Uncapped, LimitUSD: float64(s.Limit) / 1e6, EstimatedUSD: float64(s.Spent) / 1e6,
+	return BudgetSnapshot{Updated: s.Updated, RunID: s.RunID, LimitUSD: float64(s.Limit) / 1e6, EstimatedUSD: float64(s.Spent) / 1e6,
 		ReservedUSD: float64(reserved) / 1e6, UncertainUSD: float64(s.Uncertain) / 1e6,
 		RemainingUSD: float64(max(0, s.Limit-s.Spent-s.Uncertain-reserved)) / 1e6,
 		Requests:     s.Requests, Denied: s.Denied, StopReason: s.StopReason, DeniedEndpoint: s.DeniedEndpoint, UpstreamStatus: s.UpstreamStatus,
@@ -231,7 +229,7 @@ func (l *budgetLedger) save() error {
 func (l *budgetLedger) admit() (string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.state.Uncapped && l.state.StopReason == "" && l.state.Spent+l.state.Uncertain >= l.state.Limit {
+	if l.state.StopReason == "" && l.state.Spent+l.state.Uncertain >= l.state.Limit {
 		l.state.StopReason = "budget_exhausted"
 	}
 	if l.state.StopReason != "" {
@@ -265,7 +263,7 @@ func (l *budgetLedger) settle(id string, actual *int64) {
 		l.state.StopReason = "budget_usage_unavailable"
 	} else {
 		l.state.Spent += *actual
-		if !l.state.Uncapped && l.state.StopReason == "" && l.state.Spent+l.state.Uncertain >= l.state.Limit {
+		if l.state.StopReason == "" && l.state.Spent+l.state.Uncertain >= l.state.Limit {
 			l.state.StopReason = "budget_exhausted"
 		}
 	}
