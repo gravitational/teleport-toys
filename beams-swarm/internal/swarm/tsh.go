@@ -12,10 +12,6 @@ import (
 	"github.com/gravitational/teleport-toys/beams-swarm/internal/core"
 )
 
-// noCommandTimeout leaves command lifetime to the caller context. Zero keeps
-// the default timeout for routine Teleport operations.
-const noCommandTimeout time.Duration = -1
-
 type Client struct {
 	Proxy     string
 	User      string
@@ -41,13 +37,7 @@ func (c *Client) Run(ctx context.Context, args []string, timeout time.Duration) 
 	if c.User != "" && !hasUser(argv) {
 		argv = append([]string{argv[0], argv[1], "--user=" + c.User}, argv[2:]...)
 	}
-	var runCtx context.Context
-	var cancel context.CancelFunc
-	if timeout < 0 {
-		runCtx, cancel = context.WithCancel(ctx)
-	} else {
-		runCtx, cancel = context.WithTimeout(ctx, timeout)
-	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	if env, err := c.tshEnv(); err == nil {
@@ -86,13 +76,7 @@ func (c *Client) RunConsole(ctx context.Context, args []string, timeout time.Dur
 	if c.User != "" && !hasUser(argv) {
 		argv = append([]string{argv[0], argv[1], "--user=" + c.User}, argv[2:]...)
 	}
-	var runCtx context.Context
-	var cancel context.CancelFunc
-	if timeout < 0 {
-		runCtx, cancel = context.WithCancel(ctx)
-	} else {
-		runCtx, cancel = context.WithTimeout(ctx, timeout)
-	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	if env, err := c.tshEnv(); err == nil {

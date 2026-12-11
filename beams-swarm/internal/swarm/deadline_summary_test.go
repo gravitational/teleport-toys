@@ -211,7 +211,7 @@ func TestGuestSummaryOutlivesResearchDeadlineButHonorsStop(t *testing.T) {
 	}
 }
 
-func TestClientRunWithoutTimeoutStillHonorsCancellation(t *testing.T) {
+func TestClientRunHonorsCancellation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tsh")
 	mustWrite(t, path, "#!/bin/sh\nprintf completed\n")
@@ -220,14 +220,14 @@ func TestClientRunWithoutTimeoutStillHonorsCancellation(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	client := &Client{}
-	result, err := client.Run(context.Background(), []string{"beams", "exec"}, noCommandTimeout)
+	result, err := client.Run(context.Background(), []string{"beams", "exec"}, time.Minute)
 	if err != nil || result.Stdout != "completed" {
-		t.Fatalf("unbounded command failed: %+v %v", result, err)
+		t.Fatalf("command failed: %+v %v", result, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := client.Run(ctx, []string{"beams", "exec"}, noCommandTimeout); !errors.Is(err, context.Canceled) {
-		t.Fatalf("unbounded command ignored cancellation: %v", err)
+	if _, err := client.Run(ctx, []string{"beams", "exec"}, time.Minute); !errors.Is(err, context.Canceled) {
+		t.Fatalf("command ignored cancellation: %v", err)
 	}
 }
 
