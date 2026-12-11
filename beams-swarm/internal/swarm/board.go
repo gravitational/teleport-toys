@@ -77,6 +77,14 @@ func (rc *RunContext) resetAgentInboxes(aliases []string) error {
 func (rc *RunContext) Post(m Message) (Message, error) {
 	boardMu.Lock()
 	defer boardMu.Unlock()
+	if has, err := rc.boardHasID(m.ID); err != nil || has {
+		return m, err
+	}
+	return rc.appendBoard(m)
+}
+
+// appendBoard writes m without a duplicate check; the caller holds boardMu.
+func (rc *RunContext) appendBoard(m Message) (Message, error) {
 	m.Kind = NormalizeKind(m.Kind)
 	if m.Kind == "" {
 		return Message{}, fmt.Errorf("kind is required")
@@ -99,10 +107,6 @@ func (rc *RunContext) Post(m Message) (Message, error) {
 	m.RunID = rc.ID
 	if m.ID == "" {
 		m.ID = newID()
-	} else if has, err := rc.boardHasID(m.ID); err != nil {
-		return Message{}, err
-	} else if has {
-		return m, nil
 	}
 	path := rc.boardPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -156,9 +160,16 @@ func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, s
 		return 0, 0, fmt.Errorf("no run")
 	}
 	runID := rc.ID
+	// One read of the board, under the lock, dedupes every line of the drain.
+	boardMu.Lock()
+	defer boardMu.Unlock()
 	board, err := rc.LoadBoard()
 	if err != nil {
 		return 0, 0, err
+	}
+	seen := make(map[string]bool, len(board))
+	for _, m := range board {
+		seen[m.ID] = true
 	}
 	idx := factIndex(MessagesForRun(board, runID))
 	for _, line := range strings.Split(string(data), "\n") {
@@ -211,18 +222,15 @@ func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, s
 			skipped++
 			continue
 		}
-		if id := strings.TrimSpace(msg.ID); id != "" {
-			if has, err := rc.boardHasID(id); err != nil {
-				return accepted, skipped, err
-			} else if has {
-				skipped++
-				continue
-			}
+		if id := strings.TrimSpace(msg.ID); id != "" && seen[id] {
+			skipped++
+			continue
 		}
-		posted, err := rc.Post(msg)
+		posted, err := rc.appendBoard(msg)
 		if err != nil {
 			return accepted, skipped, err
 		}
+		seen[posted.ID] = true
 		if posted.Fact != nil && strings.TrimSpace(posted.Fact.ID) != "" && strings.TrimSpace(posted.ID) != "" {
 			idx[posted.Fact.ID] = posted.ID
 		}
