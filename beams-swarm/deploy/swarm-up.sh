@@ -107,13 +107,18 @@ if has_role; then
 	echo "$TELEPORT_USER has $OPERATOR_ROLE."
 elif [ "$GRANT" = 1 ]; then
 	command -v tctl >/dev/null || die "--grant-operator needs tctl."
-	ARGS=()
-	[ -z "$PROXY" ] || ARGS+=(--proxy="$PROXY")
-	if ! tctl "${ARGS[@]}" get "role/$OPERATOR_ROLE" >/dev/null 2>&1; then
-		tctl "${ARGS[@]}" create -f deploy/teleport/swarm-operator.yaml
+	# tctl has no --proxy flag; it acts on the active tsh profile.
+	[ -z "$PROXY" ] || die "--grant-operator works on the active tsh profile. Run 'tsh login --proxy=$PROXY', then rerun without --proxy."
+	if ! tctl get "role/$OPERATOR_ROLE" >/dev/null 2>&1; then
+		tctl create -f deploy/teleport/swarm-operator.yaml
 	fi
-	echo "Adding $OPERATOR_ROLE to $TELEPORT_USER (keeping: $ROLES)"
-	tctl "${ARGS[@]}" users update "$TELEPORT_USER" --set-roles="${ROLES:+$ROLES,}$OPERATOR_ROLE" ||
+	# tsh status also lists roles from access requests; --set-roles must keep only the stored ones.
+	STORED="$(tctl get "user/$TELEPORT_USER" | sed -n '/^  roles:/,/^  [^ -]/s/^ *- //p' | tr -d ' "' | tr '\n' ',')" ||
+		die "Could not read the roles stored for $TELEPORT_USER."
+	STORED="${STORED%,}"
+	[ -n "$STORED" ] || die "Could not read the roles stored for $TELEPORT_USER."
+	echo "Adding $OPERATOR_ROLE to $TELEPORT_USER (keeping: $STORED)"
+	tctl users update "$TELEPORT_USER" --set-roles="$STORED,$OPERATOR_ROLE" ||
 		die "Could not update $TELEPORT_USER. For SSO users, grant the role through the identity-provider mapping."
 	warn "Sign in again so the new role is present, then rerun this command."
 	exit 0
