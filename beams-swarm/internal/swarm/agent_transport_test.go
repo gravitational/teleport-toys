@@ -2,11 +2,13 @@ package swarm
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -189,6 +191,31 @@ func TestCapSubagentWorkersKeepsKnownAndBoundsNew(t *testing.T) {
 	}
 	if got := (&Supervisor{}).capSubagentWorkers(dir, []WorkerObservation{worker("sub-z")}); len(got) != 0 {
 		t.Fatalf("subagents off kept %+v", got)
+	}
+}
+
+func TestConcurrentSnapshotsAdmitAtMostMaxTotalSubagents(t *testing.T) {
+	rc := regressionRun(t)
+	dest := filepath.Join(rc.researcherDir("alpha"), "events.ndjson")
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := &Supervisor{Run: rc, Experiment: &Experiment{Research: Research{Subagents: SubagentPolicy{Enabled: true, MaxConcurrent: 1, MaxTotal: 2}}}}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var workers []WorkerObservation
+			for j := 0; j < 2; j++ {
+				workers = append(workers, WorkerObservation{Record: subagentRecord{ID: fmt.Sprintf("sub-%d-%d", i, j), RunID: rc.ID, Result: "done"}})
+			}
+			_ = c.persistObserverSnapshot("alpha", dest, ObserverSnapshot{RunID: rc.ID, Workers: workers})
+		}(i)
+	}
+	wg.Wait()
+	if entries, _ := os.ReadDir(filepath.Join(filepath.Dir(dest), "subagents")); len(entries) != 2 {
+		t.Fatalf("recorded %d subagents with max_total 2", len(entries))
 	}
 }
 

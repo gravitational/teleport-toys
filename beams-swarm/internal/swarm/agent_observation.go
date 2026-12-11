@@ -7,8 +7,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// observerMu makes the subagent cap and the records it counts one step, so
+// concurrent exchanges cannot each admit max_total.
+var observerMu sync.Mutex
 
 // persistObserverSnapshot stores a snapshot from the researcher transport or
 // a tsh pull.
@@ -16,6 +21,9 @@ func (c *Supervisor) persistObserverSnapshot(alias, dest string, snapshot Observ
 	if c == nil || c.Run == nil {
 		return fmt.Errorf("no run")
 	}
+	observerMu.Lock()
+	defer observerMu.Unlock()
+	snapshot.Workers = c.capSubagentWorkers(filepath.Dir(dest), snapshot.Workers)
 	if snapshot.RunID != c.Run.ID || snapshot.Offset < 0 {
 		return fmt.Errorf("invalid or stale observation snapshot")
 	}

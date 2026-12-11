@@ -331,7 +331,6 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 
 		observerOffset := int64(0)
 		if req.Observer != nil {
-			req.Observer.Workers = supervisor.capSubagentWorkers(rc.researcherDir(req.Alias), req.Observer.Workers)
 			dest := filepath.Join(rc.researcherDir(req.Alias), "events.ndjson")
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				http.Error(w, "could not prepare observation store", http.StatusInternalServerError)
