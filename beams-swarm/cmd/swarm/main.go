@@ -101,7 +101,8 @@ func run() int {
 	ctx, stop := ui.InterruptContext(context.Background())
 	defer stop()
 	if err := root.ExecuteContext(ctx); err != nil {
-		if errors.Is(err, ui.ErrUserCancelled) || errors.Is(err, context.Canceled) {
+		// Only a bare cancel exits quietly; a cleanup failure joined to it must print.
+		if errors.Is(err, ui.ErrUserCancelled) || err == context.Canceled {
 			return 130
 		}
 		ui.Error("%v", err)
