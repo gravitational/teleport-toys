@@ -38,9 +38,6 @@ func BeamFromJSON(raw map[string]any) Beam {
 	if expires.IsZero() && !created.IsZero() {
 		expires = created.Add(BeamTTL)
 	}
-	if created.IsZero() && !expires.IsZero() {
-		created = expires.Add(-BeamTTL)
-	}
 	return Beam{
 		Alias:           asString(first(raw, "id", "alias")),
 		UUID:            asString(first(raw, "uuid", "name")),

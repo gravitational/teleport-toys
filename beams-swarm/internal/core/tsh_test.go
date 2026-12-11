@@ -31,8 +31,9 @@ func TestBeamFromJSONLifetime(t *testing.T) {
 	}
 	expires := created.Add(BeamTTL)
 	fromExpiry := BeamFromJSON(map[string]any{"id": "ember-gateway", "uuid": "u1", "phase": "swarm-researcher", "expires": expires.Format(time.RFC3339)})
-	if !fromExpiry.Created.Equal(created) || !fromExpiry.Expires.Equal(expires) || fromExpiry.Phase != "swarm-researcher" {
-		t.Fatalf("infer created from expires: %+v", fromExpiry)
+	// A Beam can live shorter than BeamTTL, so expires says nothing about its start.
+	if !fromExpiry.Created.IsZero() || !fromExpiry.Expires.Equal(expires) || fromExpiry.Phase != "swarm-researcher" {
+		t.Fatalf("created from expires: %+v", fromExpiry)
 	}
 }
 
