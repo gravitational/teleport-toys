@@ -217,16 +217,15 @@ type liveItem struct {
 
 // livePacket is the model input plus what is needed to check the answer.
 type livePacket struct {
-	body      livePacketBody
-	prompt    string
-	cites     map[string]LiveCitation
-	aliases   []string
-	agents    map[string]AgentView
-	unseen    []string // evidence keys no earlier update covered
-	fresh     int      // unseen board posts and run events
-	through   time.Time
-	confirmed bool // a check or the verifier has passed something
-	now       time.Time
+	body    livePacketBody
+	prompt  string
+	cites   map[string]LiveCitation
+	aliases []string
+	agents  map[string]AgentView
+	unseen  []string // evidence keys no earlier update covered
+	fresh   int      // unseen board posts and run events
+	through time.Time
+	now     time.Time
 }
 
 type liveLimits struct{ board, report, activity, recent, events, findings int }
@@ -280,7 +279,7 @@ type liveGroup struct {
 }
 
 func assembleLivePacket(v RunView, seen map[string]bool, prev *LiveSummaryUpdate, mode, ending string, now time.Time, lim liveLimits) *livePacket {
-	p := &livePacket{cites: map[string]LiveCitation{}, agents: map[string]AgentView{}, confirmed: v.Verifier.Reached || v.Verifier.Confirmations > 0, now: now}
+	p := &livePacket{cites: map[string]LiveCitation{}, agents: map[string]AgentView{}, now: now}
 	ids := map[string]string{}
 	kinds := map[string]string{}
 	cite := func(it liveItem, limit int, fresh bool) livePacketEvent {
@@ -586,7 +585,7 @@ type liveOutput struct {
 // that call for a retry. Smaller faults are corrected in place:
 //   - unknown aliases and unknown citations are dropped
 //   - findings and attention items without valid evidence are dropped
-//   - a finding cannot be confirmed before any check or the verifier passed
+//   - a finding is confirmed only when it cites a pass from a check or the verifier
 //   - a researcher the model left out gets a line built from its own activity
 func (p *livePacket) validate(raw json.RawMessage) (LiveSummaryUpdate, []string) {
 	var out liveOutput
@@ -672,7 +671,7 @@ func (p *livePacket) validate(raw json.RawMessage) (LiveSummaryUpdate, []string)
 		if finding.Text == "" || len(finding.Evidence) == 0 {
 			continue
 		}
-		if !liveOneOf(liveFindingStatuses, finding.Status) || (finding.Status == "confirmed" && !p.confirmed) {
+		if !liveOneOf(liveFindingStatuses, finding.Status) || (finding.Status == "confirmed" && !livePassed(finding.Evidence)) {
 			finding.Status = "claimed"
 		}
 		for _, who := range f.By {
@@ -756,6 +755,18 @@ func normalizeLiveOutput(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return data
+}
+
+// livePassed reports whether evidence includes a verifier pass: a solved
+// entry, or a score entry that passed. Supervisor score entries are written
+// only for passes.
+func livePassed(evidence []LiveCitation) bool {
+	for _, c := range evidence {
+		if c.Source == "journal" && (c.Kind == "solved" || c.Kind == "score" && (c.Who == "verifier" || strings.HasPrefix(c.Text, VerdictPass+" "))) {
+			return true
+		}
+	}
+	return false
 }
 
 func liveOneOf(values []string, v string) bool {

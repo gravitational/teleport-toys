@@ -342,8 +342,8 @@ func (n *liveNarrator) tick(ctx context.Context, now time.Time, requested bool) 
 	if !requested && now.Before(n.retryAt) {
 		return
 	}
-	if n.rec.Updates >= liveSummaryMaxUpdates {
-		n.halt("paused", fmt.Sprintf("Live summaries stopped after %d updates, the most one run gets.", liveSummaryMaxUpdates))
+	if !n.rec.Priced && n.rec.Updates >= liveSummaryMaxUpdates {
+		n.halt("paused", fmt.Sprintf("Live summaries stopped after %d updates, the most one run without model prices gets. The closing update still comes.", liveSummaryMaxUpdates))
 		return
 	}
 	v, err := n.store.View(n.runID)
@@ -498,9 +498,11 @@ func (r *LiveSummaryRecord) live() bool {
 	return false
 }
 
-// closing is the last update, made once research has ended.
+// closing is the last update, made once research has ended. A pause still
+// gets it: the update cap pauses only routine updates, and a spent budget
+// refuses the call before it is sent.
 func (n *liveNarrator) closing(ctx context.Context, ending string) {
-	if n.terminal() {
+	if n.terminal() && n.rec.Status != "paused" {
 		return
 	}
 	select {

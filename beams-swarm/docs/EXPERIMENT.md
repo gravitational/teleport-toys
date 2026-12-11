@@ -291,8 +291,9 @@ it ended. It runs alongside result collection, and the supervisor waits up to
 two minutes for it after cleanup. Failed calls retry after 30 seconds, doubling
 to 5 minutes; errors only a configuration change can fix, such as a denied model
 app, wait the full 5 minutes. A missing endpoint marks live summaries
-unavailable for the run, and reaching the spending cap or 120 updates pauses
-them. Live summaries never stop, delay, or fail a run.
+unavailable for the run, and reaching the spending cap pauses them. A model
+without prices pauses after 120 updates and still gets the closing update.
+Live summaries never stop, delay, or fail a run.
 
 Calls are priced with the experiment's `research.budget` rates when those
 include the model, and otherwise with `budget-estimate.yaml` in the

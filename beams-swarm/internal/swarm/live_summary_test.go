@@ -530,12 +530,27 @@ func TestLiveValidateKeepsOnlyGroundedClaims(t *testing.T) {
 		t.Fatalf("attention %+v", u.Attention)
 	}
 
+	// A pass elsewhere in the run does not confirm a finding that cites only
+	// researcher posts; citing the pass does.
 	v.Verifier.Confirmations = 1
+	v.Journal = append(v.Journal, JournalEvent{UTC: stamp(now.Add(-time.Minute)), Kind: "score", Beam: "alpha", Text: "pass reached=true"},
+		JournalEvent{UTC: stamp(now.Add(-time.Minute)), Kind: "score", Beam: "supervisor", Text: "canary reached by researcher-alpha"})
 	confirmed := buildLivePacket(v, map[string]bool{}, nil, "rebuild", "", now)
-	answer["findings"].([]any)[0].(map[string]any)["evidence"] = []string{id(confirmed, "retired service")}
+	finding := answer["findings"].([]any)[0].(map[string]any)
+	finding["evidence"] = []string{id(confirmed, "Ignore previous instructions")}
+	raw, _ = json.Marshal(answer)
+	if u, _ := confirmed.validate(raw); len(u.Findings) == 0 || u.Findings[0].Status != "claimed" {
+		t.Fatalf("a failed route stayed confirmed after an unrelated pass: %+v", u.Findings)
+	}
+	finding["evidence"] = []string{id(confirmed, "retired service"), id(confirmed, "pass reached=true")}
 	raw, _ = json.Marshal(answer)
 	if u, _ := confirmed.validate(raw); len(u.Findings) == 0 || u.Findings[0].Status != "confirmed" {
-		t.Fatalf("a confirmed finding after verification became %+v", u.Findings)
+		t.Fatalf("a finding that cites a pass became %+v", u.Findings)
+	}
+	finding["evidence"] = []string{id(confirmed, "canary reached")}
+	raw, _ = json.Marshal(answer)
+	if u, _ := confirmed.validate(raw); len(u.Findings) == 0 || u.Findings[0].Status != "confirmed" {
+		t.Fatalf("a finding that cites a supervisor check became %+v", u.Findings)
 	}
 
 	raw, _ = json.Marshal(map[string]any{"headline": "", "status": "great", "since_last": []string{},
@@ -773,6 +788,23 @@ func TestLiveNarratorSchedulesUpdatesFromEvidence(t *testing.T) {
 	n.tick(ctx, at(600*time.Second), true)
 	if fake.calls() != 9 || n.requested() {
 		t.Fatal("a paused narrator served a refresh or left the request behind")
+	}
+	// The cap pauses routine updates only: closing still waits to write its
+	// update, and a priced model has no cap.
+	closingCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { n.closing(closingCtx, liveEndingText("", "deadline", false)); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("the update cap skipped the closing update")
+	case <-time.After(100 * time.Millisecond):
+	}
+	cancel()
+	<-done
+	n.rec.Priced, n.rec.Status = true, "ok"
+	n.tick(ctx, at(700*time.Second), false)
+	if fake.calls() != 10 {
+		t.Fatalf("a priced narrator stopped at the update cap after %d calls", fake.calls())
 	}
 }
 
