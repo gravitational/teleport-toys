@@ -231,7 +231,7 @@ The supervisor hides its own Beam from discovery, so it never claims, resets or 
 
 The controller Beam already carries the delegated Teleport identity of the user who created it, so it needs no copied credentials or separate login configuration. Swarm discovers that identity from Teleport and records the runtime profile in `swarm.json`.
 
-Your browser has to log in to Teleport to open the published URL. Operator routes require the `swarm-operator` role. Researcher Beams reach only the controller's capability-bound agent endpoints, and a signed Beam identity is refused on dashboard and operator routes even if it holds `swarm-operator`. Apply [`deploy/teleport/swarm-operator.yaml`](../deploy/teleport/swarm-operator.yaml) or map that role through your identity provider.
+Your browser has to log in to Teleport to open the published URL. Operator routes admit only the swarm owner, the user who ran `swarm init`, and only while they hold the `swarm-operator` role. Researcher Beams reach only the controller's capability-bound agent endpoints, and a signed Beam identity is refused on dashboard and operator routes even if it holds `swarm-operator`. Apply [`deploy/teleport/swarm-operator.yaml`](../deploy/teleport/swarm-operator.yaml) or map that role through your identity provider.
 
 ### Without the setup script
 

@@ -59,7 +59,7 @@ func newTestCluster(t *testing.T) *testCluster {
 		}})
 	}))
 	t.Cleanup(srv.Close)
-	profile := TeleportProfile{Proxy: strings.TrimPrefix(srv.URL, "https://"), Cluster: "beams.example", User: "swarm"}
+	profile := TeleportProfile{Proxy: strings.TrimPrefix(srv.URL, "https://"), Cluster: "beams.example", User: "alice"}
 	c.auth = newTeleportAuth(profile)
 	c.auth.client = srv.Client()
 	c.auth.now = func() time.Time { return c.now }
@@ -130,10 +130,12 @@ func TestPublishedDashboardAdmitsOnlyOperators(t *testing.T) {
 	c := newTestCluster(t)
 	h := dashboardHandler(&RunStore{root: t.TempDir()}, c.auth)
 	operator := c.sign("ES256", "ec", c.claims("alice", "access", DefaultOperatorRole))
-	researcher := c.sign("ES256", "ec", c.claims("swarm", "researcher"))
+	// The owner without swarm-operator.
+	researcher := c.sign("ES256", "ec", c.claims("alice", "researcher"))
 	beamClaims := c.claims("alice", "access", DefaultOperatorRole)
 	beamClaims["traits"] = map[string][]string{beamIDTrait: {"beam-123"}}
 	beamOperator := c.sign("ES256", "ec", beamClaims)
+	otherOperator := c.sign("ES256", "ec", c.claims("bob", "access", DefaultOperatorRole))
 
 	for _, path := range []string{"/", "/api/workspace", "/api/runs", "/api/runs/current"} {
 		if w := serve(h, published(http.MethodGet, path, researcher, "")); w.Code != http.StatusForbidden {
@@ -142,6 +144,9 @@ func TestPublishedDashboardAdmitsOnlyOperators(t *testing.T) {
 	}
 	if w := serve(h, published(http.MethodGet, "/api/workspace", beamOperator, "")); w.Code != http.StatusForbidden {
 		t.Fatalf("delegated Beam with operator role: %d %s", w.Code, w.Body)
+	}
+	if w := serve(h, published(http.MethodGet, "/api/workspace", otherOperator, "")); w.Code != http.StatusForbidden {
+		t.Fatalf("operator who does not own the swarm: %d %s", w.Code, w.Body)
 	}
 	w := serve(h, published(http.MethodGet, "/api/workspace", operator, ""))
 	if w.Code != http.StatusOK {

@@ -1,8 +1,8 @@
 # Human operator role for Swarms dashboards published from Teleport Beams.
 #
 # The app label is scoped to the authenticated user's own Beam applications.
-# Swarms separately rejects delegated Beam workload identities on operator
-# routes, so researcher Beams cannot use an inherited swarm-operator role.
+# Swarms also admits only the swarm owner on operator routes and refuses
+# Beam workload identities there, even ones that inherited this role.
 #
 # Apply with:
 #   tctl create -f deploy/teleport/swarm-operator.yaml

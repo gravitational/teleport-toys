@@ -109,7 +109,7 @@ func TestAgentArtifactRequiresTheResearcherBeamIdentity(t *testing.T) {
 		r.Header.Set(agentResearcherHeader, "alpha")
 		return serve(h, r)
 	}
-	if w := get(cluster.sign("ES256", "ec", cluster.claims("swarm", "swarm-operator"))); w.Code != http.StatusForbidden {
+	if w := get(cluster.sign("ES256", "ec", cluster.claims("alice", "swarm-operator"))); w.Code != http.StatusForbidden {
 		t.Fatalf("owner without a Beam identity: %d %s", w.Code, w.Body)
 	}
 	if w := get(beamToken(cluster, "beam-other", "beam-other")); w.Code != http.StatusForbidden {

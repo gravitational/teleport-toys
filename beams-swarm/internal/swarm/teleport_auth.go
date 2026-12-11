@@ -31,8 +31,8 @@ const (
 	teleportJWKSMaxSize = 256 << 10
 )
 
-// teleportAuth admits Teleport users holding one of the operator roles.
-// A nil *teleportAuth refuses every Teleport request.
+// teleportAuth admits the swarm owner (user) while they hold one of the
+// operator roles. A nil *teleportAuth refuses every Teleport request.
 type teleportAuth struct {
 	issuer  string
 	jwksURL string
@@ -98,7 +98,7 @@ func newTeleportAuth(profile TeleportProfile) *teleportAuth {
 }
 
 // middleware passes requests without a Teleport identity through unchanged and
-// refuses Teleport requests from anyone but an operator.
+// refuses Teleport requests from anyone but the owner as an operator.
 func (a *teleportAuth) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get(teleportJWTHeader)
@@ -122,6 +122,11 @@ func (a *teleportAuth) middleware(next http.Handler) http.Handler {
 		}
 		if delegatedBeamIdentity(id) {
 			http.Error(w, "Beam workload identities cannot use operator routes.", http.StatusForbidden)
+			return
+		}
+		// Beam apps are reachable across the tenant, so a role alone is not enough.
+		if !sameOwner(id.User, a.user) {
+			http.Error(w, fmt.Sprintf("%s is not the owner of this swarm.", id.User), http.StatusForbidden)
 			return
 		}
 		for _, role := range id.Roles {

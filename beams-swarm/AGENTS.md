@@ -73,6 +73,7 @@ CI lives at the repo root in `.github/workflows/beams-swarm.yml`, not in this di
   The controller Beam and its successor keep the owner's roles.
 - Delegated Beam identities must stay refused on dashboard/operator routes, even if they
   inherited `swarm-operator`. Researcher access is only through the capability-bound agent endpoint.
+- Operator routes admit only the swarm owner recorded in `swarm.json`; a role alone is not enough.
 - Changing what a Beam can reach means changing `deploy/teleport/*.yaml` and the docs together.
 - Setup and teardown are typed fixtures (`file`, `http_canary`, ...). Never add a shell fixture.
 
