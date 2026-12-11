@@ -167,14 +167,15 @@ func (c *Supervisor) stopResearchers(ctx context.Context) error {
 }
 
 // refuseForeignRun refuses a Beam that a live run from another swarm store
-// holds. Leases cover one store, so install must not take that Beam over.
+// holds. Leases cover one store, so install and reset must not take that Beam.
 func (c *Supervisor) refuseForeignRun(ctx context.Context, m Member) error {
-	if c.Run == nil {
-		return nil
+	own := ""
+	if c.Run != nil {
+		own = c.Run.ID
 	}
 	res, err := c.Client.Run(ctx, []string{"beams", "exec", m.Alias, "--", "cat", "/home/beams/swarm/run/control.json"}, 10*time.Second)
 	var ctrl RunControl
-	if err != nil || res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &ctrl) != nil || ctrl.RunID == c.Run.ID {
+	if err != nil || res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &ctrl) != nil || ctrl.RunID == own {
 		return nil
 	}
 	dir, err := runDirFor(ctrl.RunID)

@@ -1118,3 +1118,30 @@ func TestCloneKeepsNestedExplicitContext(t *testing.T) {
 		t.Fatalf("context %q %v", data, err)
 	}
 }
+
+func TestResetOwnedSparesBeamsAnotherStoreRuns(t *testing.T) {
+	c := fakeSupervisor(t, func(context.Context, string) (Result, error) { t.Fatal("reset launched work"); return Result{}, nil })
+	for _, k := range []string{"SWARM_CONTROLLER_BEAM", "BEAM_ALIAS", "BEAM_ID"} {
+		t.Setenv(k, "")
+	}
+	// A laptop has no lease for alpha; the controller's live run left its control.json there.
+	foreign, _ := json.Marshal(RunControl{RunID: "run-0123456789abcdef", State: runControlGo, Deadline: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	original := c.Client.transport
+	var removed []string
+	c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
+		switch {
+		case len(args) >= 3 && args[1] == "rm":
+			removed = append(removed, args[2])
+			return Result{}, nil
+		case len(args) > 5 && args[1] == "exec" && args[2] == "alpha" && args[5] == "/home/beams/swarm/run/control.json":
+			return Result{Stdout: string(foreign)}, nil
+		}
+		return original(ctx, args, d)
+	}
+	if err := c.ResetOwned(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(removed, []string{"beta", "surplus"}) {
+		t.Fatalf("removed %+v", removed)
+	}
+}

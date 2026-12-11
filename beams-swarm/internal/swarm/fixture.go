@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gravitational/teleport-toys/beams-swarm/internal/ui"
 )
 
 // labSession holds fixtures created for one run.
@@ -656,6 +658,10 @@ func (c *Supervisor) ResetOwned(ctx context.Context) error {
 		for _, b := range live {
 			// Only Beams swarm made for researchers. The controller and your own Beams hold more roles.
 			if !slices.Equal(b.Roles, []string{researcherRole}) || book.busy(b.Alias, "") || book.busy(b.UUID, "") {
+				continue
+			}
+			if err := c.refuseForeignRun(ctx, Member{Beam: b}); err != nil {
+				ui.Active.Info("Kept %s: %v", b.Alias, err)
 				continue
 			}
 			res, err := c.Client.Run(ctx, []string{"beams", "rm", b.Alias}, 2*time.Minute)

@@ -325,10 +325,10 @@ func resetCmd(f *flags) *cobra.Command {
 	var yes bool
 	c := &cobra.Command{
 		Use:   "reset",
-		Short: "Delete owned Beams no run holds, clear their leases, and empty the roster",
+		Short: "Delete researcher Beams no run holds, clear their leases, and empty the roster",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !yes {
-				return fmt.Errorf("reset deletes every Beam you own that no run holds; rerun with --yes")
+				return fmt.Errorf("reset deletes every researcher Beam you own that no run holds; rerun with --yes")
 			}
 			co, err := supervisor(f)
 			if err != nil {
