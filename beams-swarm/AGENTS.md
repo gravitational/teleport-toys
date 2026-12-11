@@ -53,7 +53,7 @@ cd web
 npm ci
 npm run build              # tsc, vite, then regenerates ../internal/swarm/dashboard
 npm run verify-upstream    # checks vendored files' SHA-256 against vendor/teleport/manifest.json
-CI=1 npm test              # Playwright; ~20s in CI mode
+CI=1 npm test              # the full Playwright suite, as CI runs it
 ```
 
 CI lives at the repo root in `.github/workflows/beams-swarm.yml`, not in this directory. For each
