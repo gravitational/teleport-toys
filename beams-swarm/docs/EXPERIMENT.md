@@ -379,8 +379,10 @@ Check types:
 
 Per-check `scope` may override the verifier scope (`guest`, `supervisor`, `external`).
 
-Researcher Beams receive their guest checks without `contains`. The guest reports a
-candidate pass, and the supervisor rechecks it with the full check, `contains` included.
+Researcher Beams receive their guest checks with `contains` replaced by its SHA-256 and
+length, so a researcher can tell a wrong answer from a right one without reading it. A
+pass is still only a candidate: the supervisor rechecks it with the full check. A short or
+guessable answer can be found from its hash; give that check `scope: supervisor` instead.
 Every other field reaches the guest as written, so keep the expected value out of a guest
 check's `argv`, `path` and `url` (no `grep -q <answer>`). Put it in a `file` check's
 `contains`, or give the check `scope: supervisor`, which runs it on the supervisor's machine.

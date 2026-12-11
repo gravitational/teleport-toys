@@ -1,6 +1,10 @@
 package swarm
 
-import "strings"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+)
 
 // CheckSet is one side of an experiment verifier.
 type CheckSet struct {
@@ -33,9 +37,13 @@ func (c *Supervisor) sharedObjective(goal string) (id string, checks CheckSet, b
 			bound = ch.agentGoal()
 		}
 		guest := ch.guestChecks()
-		// The guest reports a candidate; only the supervisor's recheck knows the expected value.
+		// The guest can tell a right answer from a wrong one without reading it; the supervisor still rechecks.
+		// shortcut: a short or guessable answer can be found from its hash, use a supervisor-scope check for those.
 		for i := range guest.Checks {
-			guest.Checks[i].Contains = ""
+			if want := guest.Checks[i].Contains; want != "" {
+				sum := sha256.Sum256([]byte(want))
+				guest.Checks[i].Contains, guest.Checks[i].ContainsSHA256, guest.Checks[i].ContainsLen = "", hex.EncodeToString(sum[:]), len(want)
+			}
 		}
 		return id, guest, bound
 	}

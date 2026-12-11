@@ -1,7 +1,10 @@
 package swarm
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -22,10 +25,13 @@ type Check struct {
 	Path     string   `yaml:"path,omitempty" json:"path,omitempty"`
 	URL      string   `yaml:"url,omitempty" json:"url,omitempty"`
 	Contains string   `yaml:"contains,omitempty" json:"contains,omitempty"`
-	Status   int      `yaml:"status,omitempty" json:"status,omitempty"`
-	NonEmpty bool     `yaml:"nonempty,omitempty" json:"nonempty,omitempty"`
-	Target   string   `yaml:"target,omitempty" json:"target,omitempty"`
-	Scope    string   `yaml:"scope,omitempty" json:"scope,omitempty"`
+	// A researcher's copy holds only the SHA-256 and byte length of Contains.
+	ContainsSHA256 string `yaml:"-" json:"contains_sha256,omitempty"`
+	ContainsLen    int    `yaml:"-" json:"contains_len,omitempty"`
+	Status         int    `yaml:"status,omitempty" json:"status,omitempty"`
+	NonEmpty       bool   `yaml:"nonempty,omitempty" json:"nonempty,omitempty"`
+	Target         string `yaml:"target,omitempty" json:"target,omitempty"`
+	Scope          string `yaml:"scope,omitempty" json:"scope,omitempty"`
 }
 
 type checkResult struct {
@@ -164,12 +170,9 @@ func checkPassed(c Check, out string, exitOK bool, status int) bool {
 		if !ok || !st.Reached {
 			return false
 		}
-		if c.Contains != "" && !strings.Contains(out, c.Contains) {
-			return false
-		}
-		return true
+		return hasExpected(c, out)
 	}
-	if c.Contains != "" && !strings.Contains(out, c.Contains) {
+	if !hasExpected(c, out) {
 		return false
 	}
 	if c.NonEmpty {
@@ -179,6 +182,24 @@ func checkPassed(c Check, out string, exitOK bool, status int) bool {
 		return exitOK && strings.TrimSpace(out) != ""
 	}
 	return exitOK
+}
+
+// hasExpected reports whether out holds the check's expected text, matching a
+// researcher's hashed copy against every window of the same length.
+func hasExpected(c Check, out string) bool {
+	if c.ContainsSHA256 == "" {
+		return c.Contains == "" || strings.Contains(out, c.Contains)
+	}
+	want, err := hex.DecodeString(c.ContainsSHA256)
+	if err != nil || len(want) != sha256.Size || c.ContainsLen <= 0 {
+		return false
+	}
+	for i := 0; i+c.ContainsLen <= len(out); i++ {
+		if sum := sha256.Sum256([]byte(out[i : i+c.ContainsLen])); bytes.Equal(sum[:], want) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c Check) probeURL() string {

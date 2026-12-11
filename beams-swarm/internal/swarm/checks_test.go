@@ -61,8 +61,14 @@ func TestExperimentFileCheckIsTheObjective(t *testing.T) {
 	if id != "file-token" {
 		t.Fatalf("id %s", id)
 	}
-	if len(flag.Checks) != 1 || flag.Checks[0].Type != "file" {
+	if len(flag.Checks) != 1 || flag.Checks[0].Type != "file" || flag.Checks[0].Contains != "" {
 		t.Fatalf("flag %+v", flag)
+	}
+	// The researcher's copy still fails a wrong answer, so it keeps working.
+	for out, want := range map[string]bool{"found TOKEN here\n": true, "TOKE": false, "token": false, "": false} {
+		if got := checkPassed(flag.Checks[0], out, true, 0); got != want {
+			t.Fatalf("guest check on %q = %v, want %v", out, got, want)
+		}
 	}
 	if !strings.Contains(goal, "token") {
 		t.Fatalf("goal %q", goal)
