@@ -152,6 +152,19 @@ func (rc *RunContext) boardHasID(id string) (bool, error) {
 	return false, nil
 }
 
+// researcherPosts counts one researcher's board posts and lifecycle events in
+// this run; the journal records each. Requests are capped one by one, so the
+// ingest paths also cap this total. The caller holds boardMu.
+func (rc *RunContext) researcherPosts(from string) int {
+	n := 0
+	for _, ev := range readNDJSON[JournalEvent](rc.journalPath()) {
+		if ev.Beam == from {
+			n++
+		}
+	}
+	return n
+}
+
 // ingestOutboxDurable persists allowlisted facts before the drain is acknowledged.
 // from is the Beam's canonical handle; the JSON From field is ignored.
 func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, skipped int, retErr error) {
@@ -172,14 +185,7 @@ func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, s
 		seen[m.ID] = true
 	}
 	idx := factIndex(MessagesForRun(board, runID))
-	// Requests are capped one by one, so also cap what one researcher keeps in this run.
-	// The journal records each of its board posts and lifecycle events.
-	posts := 0
-	for _, ev := range readNDJSON[JournalEvent](rc.journalPath()) {
-		if ev.Beam == from {
-			posts++
-		}
-	}
+	posts := rc.researcherPosts(from)
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {

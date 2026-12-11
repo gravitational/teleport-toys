@@ -667,26 +667,31 @@ func formatRecentLine(s string) string {
 }
 
 func (c *Supervisor) ingestLifecycle(data []byte, from string) error {
+	if c.Run == nil {
+		return nil
+	}
 	from = strings.TrimSpace(from)
+	boardMu.Lock()
+	defer boardMu.Unlock()
+	posts := c.Run.researcherPosts(from)
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" {
+		if line == "" || posts >= agentMaxPostsPerRun {
 			continue
 		}
 		var msg Message
-		if json.Unmarshal([]byte(line), &msg) != nil || (c.Run != nil && msg.RunID != "" && msg.RunID != c.Run.ID) {
+		if json.Unmarshal([]byte(line), &msg) != nil || (msg.RunID != "" && msg.RunID != c.Run.ID) {
 			continue
 		}
 		life := lifecycleJournalKind(msg.Kind)
 		if life == "" {
 			continue
 		}
-		if c.Run != nil {
-			if err := c.Run.AppendJournal(life, from, clip(msg.Text, 160)); err != nil {
-				return err
-			}
+		posts++
+		if err := c.Run.AppendJournal(life, from, clip(msg.Text, 160)); err != nil {
+			return err
 		}
-		if life == "runner_failover" && c.Run != nil {
+		if life == "runner_failover" {
 			if provider, reason := failoverFields(msg.Text); provider != "" {
 				noteProviderReport(c.Run.healthPath(), provider, reason, from)
 			}

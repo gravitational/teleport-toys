@@ -822,3 +822,21 @@ func TestIngestOutboxCapsOneResearcherPerRun(t *testing.T) {
 		t.Fatalf("other researcher accepted=%d %v", a, err)
 	}
 }
+
+func TestIngestLifecycleCapsOneResearcherPerRun(t *testing.T) {
+	t.Setenv("BEAM_SWARM_DIR", t.TempDir())
+	rc, err := BeginRun("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Supervisor{Run: rc}
+	line := `{"kind":"` + KindRoundStarted + `","text":"round"}` + "\n"
+	for _, n := range []int{agentMaxPostsPerRun - 1, 5} {
+		if err := c.ingestLifecycle([]byte(strings.Repeat(line, n)), "RESEARCHER-a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rc.researcherPosts("RESEARCHER-a"); got != agentMaxPostsPerRun {
+		t.Fatalf("board-off journal kept %d events, want %d", got, agentMaxPostsPerRun)
+	}
+}
