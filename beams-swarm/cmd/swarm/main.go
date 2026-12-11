@@ -321,10 +321,14 @@ backoff, so this command is only needed to retry immediately.`,
 }
 
 func resetCmd(f *flags) *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+	c := &cobra.Command{
 		Use:   "reset",
-		Short: "Delete owned Beams, clear leases, and empty the roster",
+		Short: "Delete owned Beams no run holds, clear their leases, and empty the roster",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return fmt.Errorf("reset deletes every Beam you own that no run holds; rerun with --yes")
+			}
 			co, err := supervisor(f)
 			if err != nil {
 				return err
@@ -332,6 +336,8 @@ func resetCmd(f *flags) *cobra.Command {
 			return co.ResetOwned(cmd.Context())
 		},
 	}
+	c.Flags().BoolVar(&yes, "yes", false, "confirm deleting the Beams")
+	return c
 }
 
 func benchmarkCmd(f *flags) *cobra.Command {

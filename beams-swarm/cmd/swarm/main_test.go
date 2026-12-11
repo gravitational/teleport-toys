@@ -27,6 +27,14 @@ func TestNewExperimentPrintsResolvableName(t *testing.T) {
 	}
 }
 
+func TestResetNeedsYes(t *testing.T) {
+	cmd := resetCmd(&flags{})
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("reset ran without confirmation: %v", err)
+	}
+}
+
 func TestSuiteSummaryReadsEvidenceWithoutClusterConfig(t *testing.T) {
 	t.Setenv("BEAM_SWARM_DIR", t.TempDir())
 	if _, err := swarm.SaveSuiteResult(swarm.SuiteResult{SuiteID: "local", Trials: []swarm.SuiteTrial{{VariantID: "solo", InvalidReason: "setup"}}}); err != nil {

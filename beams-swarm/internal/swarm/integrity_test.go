@@ -903,6 +903,50 @@ func TestResetOwnedRemovesBeamsAndClearsLeases(t *testing.T) {
 	}
 }
 
+func TestResetOwnedSparesLeasedAndControllerBeams(t *testing.T) {
+	c := fakeSupervisor(t, func(context.Context, string) (Result, error) { t.Fatal("reset launched work"); return Result{}, nil })
+	t.Setenv("SWARM_CONTROLLER_BEAM", "")
+	t.Setenv("BEAM_ID", "")
+	t.Setenv("BEAM_ALIAS", "ctl")
+	if err := withSwarm(func(r *SwarmRecord) error {
+		r.Role, r.Beam, r.Successor = rolePrimary, "ctl", "beta"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rc, err := BeginRun("busy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := rc.holdSupervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	if err := withLeases(func(b *leaseBook) error { return b.claim(rc.ID, []core.Beam{{Alias: "alpha", UUID: "u-alpha"}}) }); err != nil {
+		t.Fatal(err)
+	}
+	original := c.Client.transport
+	var removed []string
+	c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
+		if len(args) >= 3 && args[1] == "rm" {
+			removed = append(removed, args[2])
+			return Result{}, nil
+		}
+		return original(ctx, args, d)
+	}
+	if err := c.ResetOwned(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(removed, []string{"surplus"}) {
+		t.Fatalf("removed %+v", removed)
+	}
+	t.Setenv("BEAM_ALIAS", "")
+	if err := c.ResetOwned(context.Background()); !errors.Is(err, errLaptopNotStore) {
+		t.Fatalf("laptop reset of a controller's store: %v", err)
+	}
+}
+
 func TestResetOwnedKeepsRosterForFailedRm(t *testing.T) {
 	c := fakeSupervisor(t, func(context.Context, string) (Result, error) { t.Fatal("reset launched work"); return Result{}, nil })
 	if err := withLeases(func(b *leaseBook) error {

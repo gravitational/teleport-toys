@@ -639,6 +639,9 @@ func (c *Supervisor) ResetOwned(ctx context.Context) error {
 	if c == nil || c.State == nil || c.Client == nil {
 		return fmt.Errorf("reset needs a Teleport session")
 	}
+	if err := ControllerWritesAllowed(); err != nil {
+		return err
+	}
 	if err := c.preflight(ctx); err != nil {
 		return err
 	}
@@ -650,6 +653,9 @@ func (c *Supervisor) ResetOwned(ctx context.Context) error {
 			return err
 		}
 		for _, b := range live {
+			if book.busy(b.Alias, "") || book.busy(b.UUID, "") {
+				continue
+			}
 			res, err := c.Client.Run(ctx, []string{"beams", "rm", b.Alias}, 2*time.Minute)
 			if err != nil || res.Code != 0 {
 				rmErrs = append(rmErrs, tshCmdErr("tsh beams rm "+b.Alias, res, err))
