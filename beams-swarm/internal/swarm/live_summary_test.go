@@ -311,7 +311,7 @@ func TestInferenceClientMetersEveryAttempt(t *testing.T) {
 		t.Fatalf("denied = %v", err)
 	}
 	snap, err := readBudgetSnapshot(path, runID)
-	if err != nil || snap.Requests != 4 || snap.UnmeasuredRequests != 3 || snap.EstimatedUSD != 0.003 || snap.StopReason != "" {
+	if err != nil || snap.Requests != 4 || snap.UnmeasuredRequests != 1 || snap.EstimatedUSD != 0.003 || snap.StopReason != "" {
 		t.Fatalf("ledger = %+v %v", snap, err)
 	}
 }

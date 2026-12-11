@@ -227,6 +227,11 @@ func (c *inferenceClient) send(ctx context.Context, req inferenceRequest) (infer
 		return out, &inferenceError{Detail: "inference response could not be read"}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if id != "" {
+			// Providers do not bill a rejected request, as the budget gateway assumes too.
+			c.ledger.settle(id, new(int64))
+			id = ""
+		}
 		return out, &inferenceError{Status: resp.StatusCode, Detail: providerErrorText(resp.StatusCode, data)}
 	}
 	var u gatewayUsage
