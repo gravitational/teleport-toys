@@ -4,8 +4,7 @@ import { Fields, State } from './ui';
 
 export const budgetMoney = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 
-// Keep the original label for historical runs that used an early-stop threshold.
-export const budgetStopLabel = (reason?: string) => reason === 'budget_exhausted' ? 'Budget reached' : reason === 'budget_almost_reached' ? 'Budget almost reached' : undefined;
+export const budgetStopLabel = (reason?: string) => reason === 'budget_exhausted' ? 'Budget reached' : undefined;
 
 function budgetIncomplete(b: Budget) {
   return Boolean(b.untracked_invocations || b.unmeasured_requests || (b.total_beams && (b.observed_beams ?? 0) < b.total_beams));

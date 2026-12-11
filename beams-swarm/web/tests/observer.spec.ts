@@ -207,7 +207,7 @@ test('budget is visible as a per-researcher allowance across swarms, history, re
   await page.screenshot({ path: testInfo.outputPath('budgets-researchers.png'), fullPage: true });
 });
 
-test('budget distinguishes awaiting usage, incomplete accounting, historical early stops and exhaustion', async ({ page }, testInfo) => {
+test('budget distinguishes awaiting usage, incomplete accounting and exhaustion', async ({ page }, testInfo) => {
   const run = demoRun();
   run.agents = 2;
   run.experiment = { ...run.experiment, budget: { agent_budget_usd: 5 } };
@@ -223,8 +223,6 @@ test('budget distinguishes awaiting usage, incomplete accounting, historical ear
   await expect(overview.getByText('Recorded remaining', { exact: true })).toBeVisible();
   await expect(overview.getByText(/1 request without usable usage/)).toBeVisible();
   await expect(overview.getByRole('meter')).toHaveAttribute('aria-valuenow', '48');
-  await emit(page, [{ ...partial, budget: { ...partial.budget, stop_reason: 'budget_almost_reached' } }]);
-  await expect(overview.getByText('Budget almost reached', { exact: true })).toBeVisible();
   await emit(page, [{ ...partial, budget: { ...partial.budget, estimated_usd: 10.4, remaining_usd: 0, reserved_usd: 0, unmeasured_requests: 0, observed_beams: 2, stop_reason: 'budget_exhausted' } }]);
   await expect(overview.getByText('Budget reached', { exact: true })).toBeVisible();
   await expect(overview.getByText('Accounting stopped', { exact: true })).toHaveCount(0);
