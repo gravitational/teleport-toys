@@ -240,7 +240,7 @@ func (l *budgetLedger) admit(reserve int64) (string, error) {
 		}
 		return "", fmt.Errorf("%w: %s", errBudgetStopped, l.state.StopReason)
 	}
-	if !l.state.Uncapped && l.state.snapshot().RemainingUSD == 0 {
+	if l.state.snapshot().RemainingUSD == 0 {
 		return "", errBudgetBusy
 	}
 	id := newID()

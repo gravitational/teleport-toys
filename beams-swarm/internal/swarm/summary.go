@@ -77,7 +77,6 @@ func (c *Supervisor) refreshRunBudget() {
 		return
 	}
 	_ = c.Run.PatchRecord(func(rec *RunRecord) error {
-		*rec = recordBudgetAccounting(*rec)
 		b := &BudgetSnapshot{RunID: c.Run.ID, LimitUSD: float64(microUSD(c.Experiment.Research.Budget.AgentBudgetUSD)*int64(len(c.agents()))) / 1e6, TotalBeams: len(c.agents())}
 		recorded := map[string]ResearcherRecord{}
 		for _, r := range rec.Researchers {
@@ -85,7 +84,7 @@ func (c *Supervisor) refreshRunBudget() {
 		}
 		for _, m := range c.agents() {
 			s := readObserverReceipt(filepath.Join(c.Run.researcherDir(m.Alias), "observer.json"), c.Run.ID).Budget
-			s = budgetWithUsage(latestBudget(s, recorded[m.Alias].Budget), recorded[m.Alias].Usage)
+			s = latestBudget(s, recorded[m.Alias].Budget)
 			if s == nil {
 				b.RemainingUSD += c.Experiment.Research.Budget.AgentBudgetUSD
 				continue
@@ -151,7 +150,6 @@ func (c *Supervisor) summaryEvidence(verdict, termination string) (summaryInput,
 	if err != nil {
 		return summaryInput{}, err
 	}
-	rec = recordBudgetAccounting(rec)
 	in := summaryInput{RunID: c.Run.ID, Goal: c.Experiment.Goal, Verdict: verdict, Termination: termination, Budget: rec.Budget, Started: rec.Started, RoundLimit: c.Experiment.Limits.MaxRounds}
 	if ctrl, err := c.Run.LoadControl(); err == nil && ctrl.RunID == c.Run.ID {
 		in.Deadline = ctrl.Deadline
@@ -176,7 +174,6 @@ func (c *Supervisor) summaryEvidence(verdict, termination string) (summaryInput,
 		if observed := readObserverReceipt(filepath.Join(c.Run.researcherDir(m.Alias), "observer.json"), c.Run.ID).Budget; observed != nil {
 			b.Budget = latestBudget(b.Budget, observed)
 		}
-		b.Budget = budgetWithUsage(b.Budget, b.Usage)
 		artifactRoot := filepath.Join(c.Run.researcherDir(m.Alias), "artifacts")
 		_ = filepath.WalkDir(artifactRoot, func(path string, entry os.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
