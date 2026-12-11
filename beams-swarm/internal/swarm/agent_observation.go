@@ -24,13 +24,19 @@ func (c *Supervisor) persistObserverSnapshot(alias, dest string, snapshot Observ
 		return fmt.Errorf("observation offset moved backwards")
 	}
 
+	// A full store keeps the cursor moving but drops the events; the receipt
+	// flags the gap. The last batch may land up to one exchange past the limit.
+	info, err := os.Stat(dest)
+	full := len(snapshot.Events) > 0 && err == nil && info.Size() >= observerEventsLimit
 	// If a previous call wrote bytes but crashed before advancing the cursor,
 	// or the guest never got the acknowledgement, stable event ids make replay
 	// safe. Canonical events remain append-only.
 	seen := map[string]bool{}
-	for _, ev := range readNDJSON[RunnerEvent](dest) {
-		if ev.ID != "" {
-			seen[ev.ID] = true
+	if len(snapshot.Events) > 0 && !full {
+		for _, ev := range readNDJSON[RunnerEvent](dest) {
+			if ev.ID != "" {
+				seen[ev.ID] = true
+			}
 		}
 	}
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -43,7 +49,7 @@ func (c *Supervisor) persistObserverSnapshot(alias, dest string, snapshot Observ
 			_ = f.Close()
 			return fmt.Errorf("stale runner event rejected")
 		}
-		if ev.ID != "" && seen[ev.ID] {
+		if full || ev.ID != "" && seen[ev.ID] {
 			continue
 		}
 		if err := enc.Encode(ev); err != nil {
@@ -86,7 +92,7 @@ func (c *Supervisor) persistObserverSnapshot(alias, dest string, snapshot Observ
 	receiptPath := filepath.Join(filepath.Dir(dest), "observer.json")
 	receipt := readObserverReceipt(receiptPath, c.Run.ID)
 	receipt.Observed, receipt.Error = time.Now().UTC().Format(time.RFC3339Nano), ""
-	receipt.Reset = receipt.Reset || snapshot.Reset
+	receipt.Reset = receipt.Reset || snapshot.Reset || full
 	receipt.Workers = snapshot.Workers
 	if snapshot.Budget != nil && snapshot.Budget.RunID == c.Run.ID {
 		receipt.Budget = snapshot.Budget

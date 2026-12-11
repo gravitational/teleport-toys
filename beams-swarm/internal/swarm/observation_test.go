@@ -136,6 +136,33 @@ func TestObservationPersistenceFailureDoesNotAdvanceCursor(t *testing.T) {
 	}
 }
 
+func TestObservationStoreStopsGrowingAtItsLimit(t *testing.T) {
+	rc := regressionRun(t)
+	dest := filepath.Join(rc.researcherDir("alpha"), "events.ndjson")
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dest, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(dest, observerEventsLimit); err != nil {
+		t.Fatal(err)
+	}
+	c := &Supervisor{Run: rc}
+	snapshot := ObserverSnapshot{RunID: rc.ID, Offset: 300, Events: []RunnerEvent{{ID: "one", RunID: rc.ID, Type: "tool", Time: time.Now().UTC()}}}
+	if err := c.persistObserverSnapshot("alpha", dest, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := readObserverReceipt(filepath.Join(filepath.Dir(dest), "observer.json"), rc.ID)
+	if info.Size() != observerEventsLimit || readOffset(dest+".offset") != 300 || !receipt.Reset {
+		t.Fatalf("full store: size %d offset %d receipt %+v", info.Size(), readOffset(dest+".offset"), receipt)
+	}
+}
+
 func TestConnectionFreshnessUsesReceiptTimeIndependentlyOfPhase(t *testing.T) {
 	now := time.Now().UTC()
 	receipt := observerReceipt{Observed: now.Add(-16 * time.Second).Format(time.RFC3339Nano)}

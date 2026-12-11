@@ -532,36 +532,20 @@ func activityBefore(a, b ActivityEvent) bool {
 
 const researcherActivityCap = 80
 
-func runnerActivity(runID, alias string) []ActivityEvent {
-	dir, err := runDirFor(runID)
-	if err != nil {
-		return nil
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "researchers", alias, "events.ndjson"))
-	if err != nil {
-		return nil
-	}
+func runnerActivity(events []RunnerEvent) []ActivityEvent {
 	var out []ActivityEvent
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var ev RunnerEvent
-		if json.Unmarshal([]byte(line), &ev) != nil {
-			continue
-		}
+	for _, ev := range events {
 		if ev.Type != "tool" && ev.Type != "output" && ev.Type != "failover" && !strings.HasPrefix(ev.Type, "subagent_") {
 			continue
 		}
-		text := Scrub(formatRecentLine(ev.Text))
+		text := formatRecentLine(ev.Text)
 		if text == "" {
 			continue
 		}
 		if len(out) > 0 && out[len(out)-1].Kind == ev.Type && out[len(out)-1].Text == text {
 			continue
 		}
-		item := ActivityEvent{Kind: ev.Type, Text: Scrub(text)}
+		item := ActivityEvent{Kind: ev.Type, Text: text}
 		if !ev.Time.IsZero() {
 			item.UTC = ev.Time.UTC().Format(time.RFC3339)
 		}
@@ -570,24 +554,11 @@ func runnerActivity(runID, alias string) []ActivityEvent {
 	return out
 }
 
-func subagentViews(runID, alias string) []SubagentView {
-	dir, err := runDirFor(runID)
-	if err != nil {
-		return nil
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "researchers", alias, "events.ndjson"))
-	if err != nil {
-		return nil
-	}
+func subagentViews(events []RunnerEvent) []SubagentView {
 	by := map[string]*SubagentView{}
 	var order []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var ev RunnerEvent
-		if json.Unmarshal([]byte(line), &ev) != nil || !strings.HasPrefix(ev.Type, "subagent_") {
+	for _, ev := range events {
+		if !strings.HasPrefix(ev.Type, "subagent_") {
 			continue
 		}
 		parts := strings.SplitN(ev.Text, "|", 3)
@@ -625,8 +596,9 @@ func subagentViews(runID, alias string) []SubagentView {
 	return out
 }
 
-func researcherActivity(runID, alias string, journal []JournalEvent, messages []BoardLine) []ActivityEvent {
-	out := runnerActivity(runID, alias)
+// researcherActivity scrubs only the items it keeps.
+func researcherActivity(events []RunnerEvent, alias string, journal []JournalEvent, messages []BoardLine) []ActivityEvent {
+	out := runnerActivity(events)
 	for _, m := range messages {
 		if !sameAgent(alias, m.Alias) && !sameAgent(alias, m.From) {
 			continue
@@ -635,14 +607,13 @@ func researcherActivity(runID, alias string, journal []JournalEvent, messages []
 		if text == "" {
 			text = clip(oneLine(m.Text), 160)
 		}
-		out = append(out, ActivityEvent{UTC: m.UTC, Kind: NormalizeKind(m.Kind), Text: Scrub(text)})
+		out = append(out, ActivityEvent{UTC: m.UTC, Kind: NormalizeKind(m.Kind), Text: text})
 	}
 	for _, ev := range journal {
 		if !sameAgent(alias, ev.Beam) || !researcherJournalKind(ev.Kind) {
 			continue
 		}
-		text := clip(oneLine(ev.Text), 160)
-		out = append(out, ActivityEvent{UTC: ev.UTC, Kind: ev.Kind, Text: Scrub(text)})
+		out = append(out, ActivityEvent{UTC: ev.UTC, Kind: ev.Kind, Text: clip(oneLine(ev.Text), 160)})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return activityBefore(out[i], out[j])
@@ -656,6 +627,9 @@ func researcherActivity(runID, alias string, journal []JournalEvent, messages []
 	}
 	if len(deduped) > researcherActivityCap {
 		deduped = deduped[len(deduped)-researcherActivityCap:]
+	}
+	for i := range deduped {
+		deduped[i].Text = Scrub(deduped[i].Text)
 	}
 	return deduped
 }

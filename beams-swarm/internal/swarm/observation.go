@@ -16,6 +16,7 @@ import (
 
 const observerBatchLimit = 4 << 20
 const observerSnapshotLimit = 16 << 20
+const observerEventsLimit = 64 << 20 // one researcher's events.ndjson on the supervisor
 
 type WorkerObservation struct {
 	Record    subagentRecord `json:"record"`

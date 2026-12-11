@@ -77,6 +77,17 @@ func (s *RunStore) attachObserverTelemetry(v *RunView, rec RunRecord, active boo
 		a := &v.Researchers[i]
 		root := filepath.Join(dir, "researchers", a.Alias)
 		events := readNDJSON[RunnerEvent](filepath.Join(root, "events.ndjson"))
+		a.Activity = researcherActivity(events, a.Alias, v.Journal, v.Messages)
+		a.Recent = recentFromActivity(a.Activity)
+		a.Subagents = subagentViews(events)
+		if !active || (a.State != "running" && a.State != "hold") {
+			for i := range a.Subagents {
+				if a.Subagents[i].State == "running" {
+					a.Subagents[i].State = "stopped"
+				}
+			}
+		}
+		a.SubagentCount = max(a.SubagentCount, len(a.Subagents))
 		a.Execution, a.RootUsage = collectTelemetry(events, time.Now().UTC())
 		deadlineExecution := a.Execution
 		if a.Execution.Phase == "failed" && recorded[a.Alias].ExitStatus == "deadline" {

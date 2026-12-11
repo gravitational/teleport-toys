@@ -359,12 +359,10 @@ func (s *RunStore) liveStamp() string {
 		}
 	}
 	for _, row := range rows {
-		rec, err := s.readRecord(row.ID)
-		if err != nil || !runOpen(rec) {
+		if strings.TrimSpace(row.Ended) != "" {
 			continue
 		}
-		ctrl := s.readControl(row.ID)
-		fmt.Fprintf(&b, "%s:%s;", row.ID, openRunState(rec, ctrl))
+		fmt.Fprintf(&b, "%s:%s;", row.ID, row.State)
 		dir := filepath.Join(s.root, "runs", row.ID)
 		paths := []string{"run.json", "control.json", "journal.ndjson", "board.ndjson", "annotations.ndjson", liveSummaryFile}
 		entries, _ := os.ReadDir(filepath.Join(dir, "researchers"))
@@ -940,15 +938,6 @@ func deriveAgents(rec RunRecord, journal []JournalEvent, messages []BoardLine, s
 		if a.peers < a.recorded {
 			a.peers = a.recorded
 		}
-		act := researcherActivity(rec.RunID, a.alias, journal, messages)
-		subs := subagentViews(rec.RunID, a.alias)
-		if !live || (a.state != "running" && a.state != "hold") {
-			for i := range subs {
-				if subs[i].State == "running" {
-					subs[i].State = "stopped"
-				}
-			}
-		}
 		out = append(out, AgentView{
 			Alias:         a.alias,
 			State:         a.state,
@@ -964,10 +953,7 @@ func deriveAgents(rec RunRecord, journal []JournalEvent, messages []BoardLine, s
 			Provider:      a.provider,
 			Model:         a.model,
 			Effort:        a.effort,
-			Recent:        recentFromActivity(act),
-			Activity:      act,
-			Subagents:     subs,
-			SubagentCount: max(a.subagents, len(subs)),
+			SubagentCount: a.subagents,
 		})
 	}
 	return out

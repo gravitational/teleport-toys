@@ -130,7 +130,7 @@ func TestSubagentViewsTrackLifecycle(t *testing.T) {
 	} {
 		appendEvent(path, ev)
 	}
-	got := subagentViews(rc.ID, "alpha")
+	got := subagentViews(readNDJSON[RunnerEvent](path))
 	if len(got) != 2 {
 		t.Fatalf("subagents %+v", got)
 	}

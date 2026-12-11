@@ -83,12 +83,14 @@ func TestResearcherActivityFormatsNDJSON(t *testing.T) {
 	line := `{"type":"output","text":"{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"HTTP/2 401\\r\\nwww-authenticate: Basic\"}]}}"}` + "\n"
 	line += `{"type":"tool","text":"Bash"}` + "\n"
 	line += `{"type":"tool","text":"Bash"}` + "\n"
-	mustWrite(t, filepath.Join(dir, "runs", id, "researchers", "alpha", "events.ndjson"), line)
-	got := recentFromActivity(runnerActivity(id, "alpha"))
+	path := filepath.Join(dir, "runs", id, "researchers", "alpha", "events.ndjson")
+	mustWrite(t, path, line)
+	events := readNDJSON[RunnerEvent](path)
+	got := recentFromActivity(runnerActivity(events))
 	if len(got) != 2 || got[0] != "HTTP 401" || got[1] != "Bash" {
 		t.Fatalf("%v", got)
 	}
-	act := researcherActivity(id, "alpha", []JournalEvent{{
+	act := researcherActivity(events, "alpha", []JournalEvent{{
 		UTC: "2026-09-29T12:00:00Z", Kind: "round_started", Beam: "RESEARCHER-alpha", Text: "round 2",
 	}}, []BoardLine{{
 		UTC: "2026-09-29T12:01:00Z", Kind: KindDiscovery, From: "RESEARCHER-alpha", Text: "open redirect",
@@ -108,13 +110,9 @@ func TestResearcherActivityFormatsNDJSON(t *testing.T) {
 	}
 }
 
-func TestRunnerActivityScrubsSecrets(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("BEAM_SWARM_DIR", dir)
-	const id = "run-scrubtest"
-	mustWrite(t, filepath.Join(dir, "runs", id, "researchers", "alpha", "events.ndjson"),
-		`{"type":"output","time":"2026-09-23T10:00:00Z","text":"hit rt-0123456789abcdef r-0123456789abcdef"}`+"\n")
-	got := runnerActivity(id, "alpha")
+func TestResearcherActivityScrubsSecrets(t *testing.T) {
+	events := []RunnerEvent{{Type: "output", Time: time.Date(2026, 9, 23, 10, 0, 0, 0, time.UTC), Text: "hit rt-0123456789abcdef r-0123456789abcdef"}}
+	got := researcherActivity(events, "alpha", nil, nil)
 	if len(got) != 1 || strings.Contains(got[0].Text, "rt-") || strings.Contains(got[0].Text, "r-0123") {
 		t.Fatalf("%+v", got)
 	}
