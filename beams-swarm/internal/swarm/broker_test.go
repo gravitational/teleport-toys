@@ -796,3 +796,29 @@ func waitUntil(t *testing.T, d time.Duration, ready func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestIngestOutboxCapsOneResearcherPerRun(t *testing.T) {
+	t.Setenv("BEAM_SWARM_DIR", t.TempDir())
+	rc, err := BeginRun("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := func(from, to int) []byte {
+		var b strings.Builder
+		for i := from; i < to; i++ {
+			fmt.Fprintf(&b, `{"id":"b%d","kind":"BROADCAST","text":"note %d"}`+"\n", i, i)
+		}
+		return []byte(b.String())
+	}
+	huge := `{"id":"big","kind":"BROADCAST","text":"` + strings.Repeat("x", agentMessageMaxBytes) + `"}` + "\n"
+	if a, s, err := rc.ingestOutboxDurable(append([]byte(huge), batch(0, agentMaxPostsPerRun-1)...), "RESEARCHER-a"); err != nil || a != agentMaxPostsPerRun-1 || s != 1 {
+		t.Fatalf("first batch accepted=%d skipped=%d %v", a, s, err)
+	}
+	// A second request cannot go past the run's cap; another researcher still can post.
+	if a, s, err := rc.ingestOutboxDurable(batch(agentMaxPostsPerRun, agentMaxPostsPerRun+5), "RESEARCHER-a"); err != nil || a != 1 || s != 4 {
+		t.Fatalf("second batch accepted=%d skipped=%d %v", a, s, err)
+	}
+	if a, _, err := rc.ingestOutboxDurable(batch(agentMaxPostsPerRun+10, agentMaxPostsPerRun+11), "RESEARCHER-b"); err != nil || a != 1 {
+		t.Fatalf("other researcher accepted=%d %v", a, err)
+	}
+}

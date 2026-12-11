@@ -30,6 +30,10 @@ const (
 	agentCapabilityGrace      = 10 * time.Minute
 	// The guest replays an unacknowledged outbox whole; an honest one stays far below this.
 	agentTransportMaxOutbox = 1000
+	// One honest outbox line is under 1 KiB.
+	agentMessageMaxBytes = 4 << 10
+	// shortcut: later posts from that researcher are dropped, raise it if long runs reach it.
+	agentMaxPostsPerRun = 2000
 
 	beamIDTrait    = "teleport.internal/beams/id"
 	beamAliasTrait = "teleport.internal/beams/alias"

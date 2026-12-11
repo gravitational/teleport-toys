@@ -172,9 +172,21 @@ func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, s
 		seen[m.ID] = true
 	}
 	idx := factIndex(MessagesForRun(board, runID))
+	// Requests are capped one by one, so also cap what one researcher keeps in this run.
+	// The journal records each of its board posts and lifecycle events.
+	posts := 0
+	for _, ev := range readNDJSON[JournalEvent](rc.journalPath()) {
+		if ev.Beam == from {
+			posts++
+		}
+	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
+			continue
+		}
+		if len(line) > agentMessageMaxBytes {
+			skipped++
 			continue
 		}
 		var msg Message
@@ -190,7 +202,12 @@ func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, s
 			skipped++
 			continue
 		}
+		if posts >= agentMaxPostsPerRun {
+			skipped++
+			continue
+		}
 		if life := lifecycleJournalKind(msg.Kind); life != "" {
+			posts++
 			if err := rc.AppendJournal(life, from, clip(msg.Text, 160)); err != nil {
 				return accepted, skipped, err
 			}
@@ -230,6 +247,7 @@ func (rc *RunContext) ingestOutboxDurable(data []byte, from string) (accepted, s
 		if err != nil {
 			return accepted, skipped, err
 		}
+		posts++
 		seen[posted.ID] = true
 		if posted.Fact != nil && strings.TrimSpace(posted.Fact.ID) != "" && strings.TrimSpace(posted.ID) != "" {
 			idx[posted.Fact.ID] = posted.ID
