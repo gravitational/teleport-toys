@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -293,6 +294,26 @@ func (c *Supervisor) cleanupMembers(ctx context.Context, rc *RunContext, rec Run
 	if err := sub.stopResearchers(stopCtx); err != nil {
 		return err
 	}
+	// The run's teardown may have failed or never run: remove its file fixtures
+	// again. Which Beam "any" chose is not recorded, so every held Beam is tried.
+	// shortcut: exec teardown steps are skipped; the record lacks the trust and
+	// source directory they need. Record both to rerun them here.
+	var ch Experiment
+	if len(rec.Experiment) > 0 {
+		if err := json.Unmarshal(rec.Experiment, &ch); err != nil {
+			return fmt.Errorf("read the run's experiment: %w", err)
+		}
+	}
+	for _, s := range append(ch.Setup, ch.Teardown...) {
+		if !strings.EqualFold(strings.TrimSpace(s.Type), "file") || safeLabPath(s.Path) != nil {
+			continue
+		}
+		if err := sub.eachAgent(ctx, func(ctx context.Context, m Member) error {
+			return sub.beamExec(ctx, m.Alias, "rm", "-f", s.Path)
+		}); err != nil {
+			return fmt.Errorf("remove fixture %s: %w", s.Path, err)
+		}
+	}
 	if rec.Scope.enforcement() != "egress" {
 		return nil
 	}
@@ -300,7 +321,7 @@ func (c *Supervisor) cleanupMembers(ctx context.Context, rc *RunContext, rec Run
 	for _, m := range members {
 		aliases = append(aliases, m.Alias)
 	}
-	if err := sub.deleteEgress(stopCtx, aliases); err != nil {
+	if err := sub.deleteEgress(ctx, aliases); err != nil {
 		return fmt.Errorf("remove network rules: %w", err)
 	}
 	return nil

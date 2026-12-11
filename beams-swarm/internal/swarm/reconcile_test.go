@@ -319,3 +319,31 @@ func TestFenceWaitsForLeftoverResearcher(t *testing.T) {
 		t.Fatalf("probes = %d", probes)
 	}
 }
+
+func TestAutomaticCleanupRemovesTheRunsFixtureFiles(t *testing.T) {
+	c := fakeSupervisor(t, func(context.Context, string) (Result, error) { t.Fatal("cleanup launched work"); return Result{}, nil })
+	io := recordBeamIO(c)
+	rc := lostRun(t, ownedMember("alpha"), ownedMember("beta"))
+	ch, err := LoadExperiment(filepath.Join("..", "..", "experiments", "smoke-single.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.Teardown = append(ch.Teardown, Step{Type: "file", Path: "/home/beams/lab/teardown-only"})
+	blob, _, err := ch.canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rc.PatchRecord(func(r *RunRecord) error { r.Experiment = blob; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	report, err := c.ReconcileRuns(context.Background(), true)
+	if err != nil || len(report.Cleaned) != 1 {
+		t.Fatalf("report = %+v err=%v", report, err)
+	}
+	got := io()
+	for _, want := range []string{"exec alpha -- rm -f /home/beams/lab/smoke-token", "exec beta -- rm -f /home/beams/lab/smoke-token", "exec alpha -- rm -f /home/beams/lab/teardown-only"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("cleanup left a fixture behind, missing %q in:\n%s", want, got)
+		}
+	}
+}
