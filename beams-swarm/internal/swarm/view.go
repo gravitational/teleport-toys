@@ -3,6 +3,7 @@ package swarm
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -339,11 +340,21 @@ func (s *RunStore) liveStamp() string {
 		return ""
 	}
 	var b strings.Builder
+	// NDJSON logs only grow, so size and mtime catch every append. Other files
+	// are rewritten, which can keep both inside one coarse mtime tick, so their
+	// content is the signal.
+	add := func(path string) {
+		if strings.HasSuffix(path, ".ndjson") {
+			if info, err := os.Stat(path); err == nil {
+				fmt.Fprintf(&b, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
+			}
+		} else if data, err := os.ReadFile(path); err == nil {
+			fmt.Fprintf(&b, "%s:%x;", path, sha256.Sum256(data))
+		}
+	}
 	// Pool and catalog changes also refresh the observer when no run is active.
 	for _, path := range []string{filepath.Join(s.root, "state.json"), filepath.Join(s.root, "leases.json")} {
-		if info, err := os.Stat(path); err == nil {
-			fmt.Fprintf(&b, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
-		}
+		add(path)
 	}
 	for _, catalog := range []string{filepath.Join(s.root, experimentsDir), experimentsDir} {
 		if entries, err := os.ReadDir(catalog); err == nil {
@@ -352,9 +363,7 @@ func (s *RunStore) liveStamp() string {
 				if entry.IsDir() {
 					path = filepath.Join(path, "experiment.yaml")
 				}
-				if info, err := os.Stat(path); err == nil {
-					fmt.Fprintf(&b, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
-				}
+				add(path)
 			}
 		}
 	}
@@ -375,9 +384,7 @@ func (s *RunStore) liveStamp() string {
 			}
 		}
 		for _, path := range paths {
-			if info, err := os.Stat(filepath.Join(dir, path)); err == nil {
-				fmt.Fprintf(&b, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
-			}
+			add(filepath.Join(dir, path))
 		}
 	}
 	return b.String()

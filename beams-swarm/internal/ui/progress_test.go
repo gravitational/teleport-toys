@@ -117,6 +117,20 @@ func TestProgressPlainLogsQuietAndIndependentCounts(t *testing.T) {
 	}
 }
 
+func TestProgressPlainLogsPrintOnlyStatusChanges(t *testing.T) {
+	u, _, errOut := testUI(80)
+	p := u.BeginProgress("Research", []Resource{{ID: "a", Name: "alpha", Operation: "running", Done: "done"}}, ProgressOptions{})
+	for range 3 {
+		p.Observe("a", "running", "claude", 1, "")
+	}
+	p.Observe("a", "waiting", "claude", 1, "hold")
+	p.Finish("a", "", "", nil)
+	p.Close()
+	if n := strings.Count(errOut.String(), "alpha"); n != 3 {
+		t.Fatalf("%d alpha lines:\n%s", n, errOut.String())
+	}
+}
+
 func TestProgressColorsAndUntrustedText(t *testing.T) {
 	var out, errOut bytes.Buffer
 	u := New(&out, &errOut, Options{Color: ColorAlways})

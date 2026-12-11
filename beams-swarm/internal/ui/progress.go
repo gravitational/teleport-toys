@@ -269,11 +269,13 @@ func (p *Progress) change(id string, fn func(*resourceRow)) {
 		p.u.mu.Unlock()
 		return
 	}
+	status := p.rows[i].status
 	fn(&p.rows[i])
 	if !p.u.quiet && !p.paused {
 		if p.live() {
 			p.renderLocked(time.Now())
-		} else {
+		} else if p.rows[i].status != status || !p.rows[i].finished.IsZero() {
+			// Plain logs get a line per new status; the heartbeat repeats the rest.
 			p.printRowLocked(&p.rows[i], time.Now())
 		}
 	}

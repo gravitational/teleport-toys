@@ -155,6 +155,7 @@ func resolveGuestIdentityTask(st *State, goal, experimentID string, checks Check
 		if id.ScoreVisibility == "" {
 			id.ScoreVisibility = loaded.ScoreVisibility
 		}
+		id.Deadline, id.ScorePoints = loaded.Deadline, loaded.ScorePoints
 		id.HasVerifier = loaded.HasVerifier
 		id.HasExternalVerifier = loaded.HasExternalVerifier
 		id.ReviewRequired = loaded.ReviewRequired
