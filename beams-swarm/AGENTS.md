@@ -52,11 +52,14 @@ gofmt -l .                 # must print nothing
 cd web
 npm ci
 npm run build              # tsc, vite, then regenerates ../internal/swarm/dashboard
-npm run verify-upstream    # checks vendored Teleport files against the pinned commit
+npm run verify-upstream    # checks vendored files' SHA-256 against vendor/teleport/manifest.json
 CI=1 npm test              # Playwright; ~20s in CI mode
 ```
 
-CI lives at the repo root in `.github/workflows/beams-swarm.yml`, not in this directory.
+CI lives at the repo root in `.github/workflows/beams-swarm.yml`, not in this directory. For each
+pull request and push to main that touches `beams-swarm/`, it runs the Go checks above and, in
+`web/`, `npm ci`, `verify-upstream`, the build, a check that the build left
+`internal/swarm/dashboard/` unchanged, and the full Playwright suite.
 
 ## Rules that matter
 

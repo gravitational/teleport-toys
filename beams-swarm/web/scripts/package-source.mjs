@@ -22,46 +22,6 @@ for (const file of ['package.json', 'package-lock.json', '.npmrc', 'index.html',
   if (statSync(join(root, file), { throwIfNoEntry: false })) files.push(file);
 }
 
-if (process.argv[2] === 'check') {
-  if (!existsSync(archive)) {
-    console.error('Embedded dashboard source archive is missing.');
-    console.error('Run: cd web && npm ci && npm run build');
-    process.exit(1);
-  }
-  const tar = gunzipSync(readFileSync(archive));
-  const archived = new Map();
-  for (let offset = 0; offset + 512 <= tar.length;) {
-    const header = tar.subarray(offset, offset + 512);
-    if (header.every(byte => byte === 0)) break;
-    const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
-    const sizeText = header.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim();
-    const size = parseInt(sizeText || '0', 8);
-    const start = offset + 512;
-    archived.set(name.replace(/^beam-swarm-dashboard\//, ''), tar.subarray(start, start + size));
-    offset = start + Math.ceil(size / 512) * 512;
-  }
-  const stale = [];
-  for (const file of files.sort()) {
-    const current = readFileSync(join(root, file));
-    const previous = archived.get(file);
-    if (!previous || !previous.equals(current)) stale.push(file);
-  }
-  const expected = new Set(files);
-  for (const file of archived.keys()) {
-    if (file !== 'THIRD_PARTY_NOTICES.txt' && !expected.has(file)) stale.push(`${file} (removed)`);
-  }
-  if (stale.length) {
-    console.error('Embedded dashboard source is stale. Changed source files:');
-    for (const file of [...new Set(stale)].sort()) console.error(`  - ${file}`);
-    console.error('\nRegenerate the checked-in dashboard with:');
-    console.error('  cd web && npm ci && npm run build');
-    console.error('  git add ../internal/swarm/dashboard');
-    process.exit(1);
-  }
-  console.log(`Embedded dashboard source matches ${files.length} source files.`);
-  process.exit(0);
-}
-
 if (process.argv[2] === 'stash') {
   mkdirSync(dirname(stash), { recursive: true });
   if (existsSync(archive)) copyFileSync(archive, stash); else rmSync(stash, { force: true });

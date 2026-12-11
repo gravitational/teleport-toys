@@ -73,8 +73,8 @@ The build writes deterministic production assets and a source archive to
 `go build ./cmd/swarm` continues to work without Node. No CDN is used at runtime.
 
 For hot reload, start `swarm dashboard` on port 7777, then `npm run dev`. Vite
-proxies only the observer API to that local server. Browser regressions exercise
-the compiled assets through the Go server with isolated fixture data:
+proxies only the observer API to that local server. Browser regressions start the
+Vite dev server and answer `/api` from the fixtures in `tests/fixtures.ts`:
 
 ```sh
 npm exec -- playwright install --with-deps chromium
