@@ -254,7 +254,7 @@ func TestBudgetDetectsUntrackedInvocationWithoutInventingSpend(t *testing.T) {
 				t.Fatal(err)
 			}
 			if scenario == "metered" {
-				id, err := l.admit()
+				id, err := l.admit(0)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -273,7 +273,7 @@ func TestBudgetDetectsUntrackedInvocationWithoutInventingSpend(t *testing.T) {
 				if s.UntrackedInvocations != 1 || s.StopReason != "budget_gateway_untracked" || s.EstimatedUSD != 0 || s.Requests != 0 {
 					t.Fatalf("lost or invented accounting: %+v", s)
 				}
-				if _, err := l.admit(); err == nil {
+				if _, err := l.admit(0); err == nil {
 					t.Fatal("untracked inference allowed another request")
 				}
 			} else if s.UntrackedInvocations != 0 {

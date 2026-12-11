@@ -15,6 +15,9 @@ import (
 
 var errBudgetStopped = errors.New("budget stopped")
 
+// errBudgetBusy means in-flight requests hold the rest of the allowance.
+var errBudgetBusy = errors.New("budget held by in-flight requests")
+
 func isBudgetLimitError(err error) bool {
 	// Retain compatibility with saved runs from the former early-stop policy.
 	return errors.Is(err, errBudgetStopped) && (strings.Contains(err.Error(), "budget_exhausted") || strings.Contains(err.Error(), "budget_almost_reached"))
@@ -131,8 +134,9 @@ func budgetModelPricing(policy BudgetPolicy, provider, model string) (ModelPrici
 
 // A single gateway owns a ledger while work.lock is held. All child processes
 // share that gateway; its mutex serializes admission and atomic file writes make
-// polling safe. Requests are charged after responses, so in-flight work can
-// exceed the allowance. Missing usage is recorded explicitly and stops new work.
+// polling safe. Each in-flight request holds its worst-case output cost, so
+// parallel requests cannot jointly pass the allowance; a lone request still can.
+// Missing usage is recorded explicitly and stops new work.
 type budgetLedger struct {
 	mu    sync.Mutex
 	path  string
@@ -226,7 +230,7 @@ func (l *budgetLedger) save() error {
 	return atomicObserverWrite(l.path, data)
 }
 
-func (l *budgetLedger) admit() (string, error) {
+func (l *budgetLedger) admit(reserve int64) (string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.state.StopReason == "" && l.state.Spent+l.state.Uncertain >= l.state.Limit {
@@ -239,8 +243,11 @@ func (l *budgetLedger) admit() (string, error) {
 		}
 		return "", fmt.Errorf("%w: %s", errBudgetStopped, l.state.StopReason)
 	}
+	if !l.state.Uncapped && l.state.snapshot().RemainingUSD == 0 {
+		return "", errBudgetBusy
+	}
 	id := newID()
-	l.state.Pending[id] = 0 // No upfront token estimate or monetary reservation.
+	l.state.Pending[id] = reserve
 	l.state.Requests++
 	if err := l.save(); err != nil {
 		l.state.StopReason = "budget_persistence_failed"

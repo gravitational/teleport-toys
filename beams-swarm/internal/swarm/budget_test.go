@@ -212,13 +212,13 @@ func TestBudgetLedgerRetainsUsageAndMarksInterruptedRequestsOnResume(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := l.admit()
+	id, err := l.admit(0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	actual := int64(100000)
 	l.settle(id, &actual)
-	if _, err := l.admit(); err != nil {
+	if _, err := l.admit(0); err != nil {
 		t.Fatal(err)
 	}
 	l, err = openBudgetLedger(path, cfg)
@@ -229,7 +229,7 @@ func TestBudgetLedgerRetainsUsageAndMarksInterruptedRequestsOnResume(t *testing.
 	if snap.EstimatedUSD != 0.1 || snap.UnmeasuredRequests != 1 || snap.RemainingUSD != 0.9 || snap.StopReason != "budget_usage_unavailable" {
 		t.Fatalf("resume lost incomplete accounting: %+v", snap)
 	}
-	if _, err := l.admit(); !errors.Is(err, errBudgetStopped) {
+	if _, err := l.admit(0); !errors.Is(err, errBudgetStopped) {
 		t.Fatalf("unmeasured request allowed more spending: %v", err)
 	}
 	cfg.LimitUSD = 2
@@ -244,7 +244,7 @@ func TestBudgetLedgerMarksOutstandingRequestsAtShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := l.admit()
+	id, err := l.admit(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,47 +327,43 @@ func TestBudgetGatewayMetersClaudeAndCodexStreams(t *testing.T) {
 	}
 }
 
-func TestBudgetGatewayAllowsInflightRequestsToFinishAfterAllowance(t *testing.T) {
-	entered, release := make(chan struct{}, 2), make(chan struct{})
+func TestBudgetGatewayParallelRequestsCannotPassTheAllowance(t *testing.T) {
+	entered, release := make(chan struct{}, 10), make(chan struct{})
 	var paid atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/responses" {
-			t.Errorf("unexpected preflight: %s", r.URL.Path)
-		}
 		paid.Add(1)
 		entered <- struct{}{}
 		<-release
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"usage":{"input_tokens":5000,"output_tokens":10}}`)
+		fmt.Fprint(w, `{"usage":{"input_tokens":0,"output_tokens":50000}}`) // $0.50
 	}))
 	defer upstream.Close()
-	cfg := testBudgetConfig(0.005)
+	cfg := testBudgetConfig(1)
 	g, _ := testGateway(t, cfg, upstream)
-	done := make(chan *httptest.ResponseRecorder, 2)
-	for i := 0; i < 2; i++ {
+	done := make(chan int, 10)
+	for i := 0; i < 10; i++ {
 		go func() {
 			w := httptest.NewRecorder()
-			g.ServeHTTP(w, httptest.NewRequest("POST", "/openai/v1/responses", strings.NewReader(`{"model":"test-model"}`)))
-			done <- w
+			g.ServeHTTP(w, httptest.NewRequest("POST", "/openai/v1/responses", strings.NewReader(`{"model":"test-model","max_output_tokens":50000}`)))
+			done <- w.Code
 		}()
 	}
 	<-entered
 	<-entered
+	time.Sleep(100 * time.Millisecond) // Without reservations the other eight would reach upstream now.
 	snap, _ := readBudgetSnapshot(g.ledger.path, cfg.RunID)
-	if snap.PendingRequests != 2 || snap.ReservedUSD != 0 {
-		t.Fatalf("unexpected reservation: %+v", snap)
-	}
+	calls := paid.Load()
 	close(release)
-	for i := 0; i < 2; i++ {
-		if w := <-done; w.Code != 200 {
-			t.Fatalf("in-flight response cancelled: %d", w.Code)
-		}
+	if calls != 2 || snap.PendingRequests != 2 || snap.ReservedUSD != 1 || snap.RemainingUSD != 0 {
+		t.Fatalf("parallel requests passed the allowance: calls=%d budget=%+v", calls, snap)
 	}
-	w := httptest.NewRecorder()
-	g.ServeHTTP(w, httptest.NewRequest("POST", "/openai/v1/responses", strings.NewReader(`{"model":"test-model"}`)))
+	codes := map[int]int{}
+	for i := 0; i < 10; i++ {
+		codes[<-done]++
+	}
 	snap, _ = readBudgetSnapshot(g.ledger.path, cfg.RunID)
-	if w.Code != 402 || paid.Load() != 2 || snap.StopReason != "budget_exhausted" || snap.EstimatedUSD <= snap.LimitUSD || snap.PendingRequests != 0 || snap.UnmeasuredRequests != 0 {
-		t.Fatalf("best-effort boundary failed: status=%d calls=%d budget=%+v", w.Code, paid.Load(), snap)
+	if codes[200] != 2 || codes[402] != 8 || paid.Load() != 2 || snap.EstimatedUSD != 1 || snap.StopReason != "budget_exhausted" || snap.ReservedUSD != 0 {
+		t.Fatalf("waiting requests not stopped at the allowance: codes=%v calls=%d budget=%+v", codes, paid.Load(), snap)
 	}
 }
 
@@ -392,7 +388,8 @@ func TestBudgetGatewayReportsMissingUsageWithoutInventingCost(t *testing.T) {
 				g.ServeHTTP(w, httptest.NewRequest("POST", "/openai/v1/responses", strings.NewReader(`{"model":"test-model"}`)))
 			}
 			snap, _ := readBudgetSnapshot(g.ledger.path, "run-budget001")
-			if paid.Load() != 1 || snap.StopReason != "budget_usage_unavailable" || snap.UnmeasuredRequests != 1 || snap.EstimatedUSD != 0 || snap.UncertainUSD != 0 {
+			// The unmeasured reply is uncertain up to its 128K-token output ceiling.
+			if paid.Load() != 1 || snap.StopReason != "budget_usage_unavailable" || snap.UnmeasuredRequests != 1 || snap.EstimatedUSD != 0 || snap.UncertainUSD != 1.28 {
 				t.Fatalf("missing usage hidden or spending restarted: %+v", snap)
 			}
 		})
@@ -563,13 +560,13 @@ func TestBudgetStopsOnlyWhenAllowanceIsReached(t *testing.T) {
 			// Spending 95% and then all but one microdollar must still allow
 			// requests. The last request can reach or overshoot the allowance.
 			for _, charge := range []int64{950000, 49999, finalCharge} {
-				id, err := l.admit()
+				id, err := l.admit(0)
 				if err != nil {
 					t.Fatalf("stopped with allowance remaining: %v", err)
 				}
 				l.settle(id, &charge)
 			}
-			if _, err := l.admit(); !errors.Is(err, errBudgetStopped) {
+			if _, err := l.admit(0); !errors.Is(err, errBudgetStopped) {
 				t.Fatalf("request after allowance reached was allowed: %v", err)
 			}
 			snap, err := readBudgetSnapshot(path, cfg.RunID)
@@ -583,7 +580,7 @@ func TestBudgetStopsOnlyWhenAllowanceIsReached(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = l.admit(); !errors.Is(err, errBudgetStopped) {
+			if _, err = l.admit(0); !errors.Is(err, errBudgetStopped) {
 				t.Fatal("restart reset exhausted budget")
 			}
 		})

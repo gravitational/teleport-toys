@@ -151,8 +151,11 @@ pricing entry. Budgeted runs disable implicit fallbacks and reject custom argv.
 Before forwarding each request, the gateway checks the Beam's estimated spend.
 Once it reaches or exceeds the allowance, further model requests are blocked
 with `budget_exhausted`. Any positive remaining allowance permits another request.
-The gateway does not call a token-count API,
-estimate image tokens, or reserve money for a request before inference. Images
+While a request runs, the gateway holds its worst-case output cost in
+`reserved_usd`: the request's `max_tokens` (Claude) or `max_output_tokens`
+(Codex; 128K when unset) at the output rate. A request that arrives while
+reservations fill the rest of the allowance waits for them to settle. The
+gateway does not call a token-count API or estimate input or image tokens. Images
 and text are forwarded normally, and complete streamed/JSON usage is charged
 after the response using disjoint token/cache categories. Output and reasoning
 limits are left to the model harness and provider. The former `max_output_tokens`
@@ -160,8 +163,9 @@ and `max_input_tokens` budget fields are accepted for older experiment files but
 no longer enforced.
 
 Admission and charging share a durable ledger across the root, workers, and
-fallbacks. In-flight and concurrent requests can exceed the allowance because
-their cost is known only after completion. A response that takes spending past
+fallbacks. A lone request is admitted whatever its reservation, and input cost is
+known only after completion, so one request can still finish past the
+allowance; parallel requests cannot add to that overshoot. A response that takes spending past
 the allowance still finishes; future requests and research rounds stop. This is
 an expected, valid run termination, not a budget error. No provider fallback is
 started to bypass it. Saved reports and artifacts are finalized locally with a
@@ -170,6 +174,7 @@ allowance. The master summary can still run after all research allowances are ex
 
 Missing, interrupted, or invalid response usage is recorded in
 `unmeasured_requests`, with `budget_usage_unavailable`, and stops further work.
+The request's reservation moves to `uncertain_usd`.
 Provider HTTP errors retain their status in `upstream_status` and the finalized
 report; their response bodies are not stored in the budget ledger.
 The recorded estimated cost is incomplete in that case; unmeasured work is never

@@ -140,8 +140,8 @@ belongs to one browser tab, and never sends a control request or changes scores.
 Budgeted runs additionally expose `budget` on each researcher and the run.
 `estimated_usd` uses configured model rates and HTTP inference usage;
 `unmeasured_requests` counts responses without complete usage and
-`pending_requests` counts in-flight inference. `reserved_usd` and `uncertain_usd`
-preserve older reservation records; new runs do not reserve summary money.
+`pending_requests` counts in-flight inference. `reserved_usd` is the worst-case
+output cost those requests hold; `uncertain_usd` keeps it for requests whose usage never arrived.
 The run allowance is researcher count × the configured per-researcher budget.
 Run `estimated_usd` includes the final summary; `summary_estimated_usd` identifies
 its additional spend. The summary snapshot's allowance is one researcher's budget;

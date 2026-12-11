@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -159,11 +160,27 @@ func (g *budgetGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		payload["service_tier"] = "standard_only"
 	}
-	// Preserve the harness's output and reasoning limits; budgeting only
-	// gates admission using reported spend, without capping response length.
-	// Best-effort admission uses reported spend from previous responses. The
-	// current request and concurrent requests may overshoot the allowance.
-	id, err := g.ledger.admit()
+	// Hold the reply's worst-case output cost while it runs. Output limits stay
+	// the harness's; Codex sends none by default, so assume the 128K maximum.
+	key := "max_tokens"
+	if provider == "codex" {
+		key = "max_output_tokens"
+	}
+	limit, ok := payload[key].(float64)
+	if !ok || limit <= 0 || limit > 1e9 {
+		limit = 128000
+	}
+	reserve := gatewayCost(price, gatewayUsage{output: int64(limit)})
+	id, err := g.ledger.admit(reserve)
+	for errors.Is(err, errBudgetBusy) {
+		// A parallel request waits for in-flight ones to settle rather than fail.
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(time.Second):
+		}
+		id, err = g.ledger.admit(reserve)
+	}
 	if err != nil {
 		reason := "budget_persistence_failed"
 		if s, readErr := readBudgetSnapshot(g.ledger.path, g.ledger.state.RunID); readErr == nil && s.StopReason != "" {

@@ -198,7 +198,7 @@ func (c *inferenceClient) send(ctx context.Context, req inferenceRequest) (infer
 	}
 	id := ""
 	if c.ledger != nil {
-		if id, err = c.ledger.admit(); err != nil {
+		if id, err = c.ledger.admit(gatewayCost(*c.price, gatewayUsage{output: int64(req.MaxTokens)})); err != nil {
 			return out, err
 		}
 		defer func() {
