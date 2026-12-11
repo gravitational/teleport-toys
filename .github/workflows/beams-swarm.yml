@@ -1,0 +1,88 @@
+name: beams-swarm
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "beams-swarm/**"
+      - ".github/workflows/beams-swarm.yml"
+  pull_request:
+    paths:
+      - "beams-swarm/**"
+      - ".github/workflows/beams-swarm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: beams-swarm
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: beams-swarm/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: beams-swarm/web/package-lock.json
+      - run: npm ci
+      - run: npm run verify-upstream
+      - run: npm run build
+      - name: Embedded dashboard matches the build (if not, run npm run build and commit)
+        run: |
+          git status --porcelain -- ../internal/swarm/dashboard
+          test -z "$(git status --porcelain -- ../internal/swarm/dashboard)"
+      - run: npm exec -- playwright install --with-deps chromium
+      - run: npm test
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: beams-swarm/go.mod
+          cache-dependency-path: beams-swarm/go.sum
+      - name: Test
+        run: go test -race ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Dead code (Linux and macOS)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOBIN="$RUNNER_TEMP/deadcode" go install golang.org/x/tools/cmd/deadcode@v0.37.0
+          for target_os in linux darwin; do
+            for target_arch in amd64 arm64; do
+              unreachable_functions=$(GOOS="$target_os" GOARCH="$target_arch" "$RUNNER_TEMP/deadcode/deadcode" ./cmd/...)
+              if [ -n "$unreachable_functions" ]; then
+                printf '%s/%s:\n%s\n' "$target_os" "$target_arch" "$unreachable_functions"
+                exit 1
+              fi
+            done
+          done
+      - name: Build CLI
+        run: go build -o bin/swarm ./cmd/swarm
+      - name: Build guest runtime
+        run: go build -o bin/swarm-guest ./cmd/swarm-guest
+      - name: Format
+        if: always()
+        run: |
+          files=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$files" ]; then
+            gofmt -d $files
+            exit 1
+          fi

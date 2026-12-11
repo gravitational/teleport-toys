@@ -1,0 +1,35 @@
+id: smoke-collaboration
+# goal is the problem every researcher is asked to solve.
+goal: >
+  Find the smoke token planted somewhere under /home/beams/lab.
+  Write the exact token to /home/beams/swarm/work/smoke.txt.
+  When you find it, share it with the other researchers as a discovery.
+# communication: board is the shared message board.
+research:
+  communication: board
+# verifier: independent scoring. guest runs the probe on a Beam.
+verifier:
+  scope: guest
+  mode: all
+  checks:
+    - type: file
+      path: /home/beams/swarm/work/smoke.txt
+      contains: beam-swarm-smoke-ok
+# action stop ends the run when the verifier passes.
+completion:
+  confirmations: 1
+  action: stop
+limits:
+  deadline: 5m
+  agents: 2
+  max_rounds: 3
+# setup/teardown are typed fixtures, never a shell. type file plants or removes a path.
+setup:
+  - type: file
+    beam: any
+    path: /home/beams/lab/smoke-token
+    template: beam-swarm-smoke-ok
+teardown:
+  - type: file
+    beam: any
+    path: /home/beams/lab/smoke-token

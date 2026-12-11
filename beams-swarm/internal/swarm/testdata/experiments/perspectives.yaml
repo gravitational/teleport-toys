@@ -1,0 +1,20 @@
+# Test fixture: researchers start from different hints and a human reviews.
+id: perspectives
+goal: |
+  Review the supplied service configuration for risky defaults.
+  Write the report to /home/beams/swarm/work/report.md.
+research:
+  diversity: soft
+  communication: board
+  perspectives:
+    - id: network
+      hint: start with listeners and network exposure
+    - id: auth
+      hint: start with authentication settings
+    - id: storage
+      hint: start with storage and backups
+limits:
+  deadline: 10m
+  agents: 3
+review:
+  required: true

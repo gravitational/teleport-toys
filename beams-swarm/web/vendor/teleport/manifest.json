@@ -1,0 +1,438 @@
+{
+  "repository": "https://github.com/gravitational/teleport",
+  "revision": "1283425b60ec5f60d509ba4c791183d452923ff7",
+  "files": [
+    {
+      "file": "design/assets/images/beams-dark.svg",
+      "source": "web/packages/design/src/assets/images/beams-dark.svg",
+      "selection": "whole file",
+      "sha256": "816b347815569a6b772fe75a818159e3ae834e17061541c07e2c495782c50cd7"
+    },
+    {
+      "file": "design/assets/images/beams-light.svg",
+      "source": "web/packages/design/src/assets/images/beams-light.svg",
+      "selection": "whole file",
+      "sha256": "010e738d8fcc4cf372e2771b6d5ffe8a5d47dcb7ee5e0a9d86ad49b4a44970fe"
+    },
+    {
+      "file": "design/Box/Box.tsx",
+      "source": "web/packages/design/src/Box/Box.tsx",
+      "selection": "whole file",
+      "sha256": "691eb878cd7aff4b042eec1719063886864cd97ccca6a323de486103148b0cb1"
+    },
+    {
+      "file": "design/Box/index.ts",
+      "source": "web/packages/design/src/Box/index.ts",
+      "selection": "whole file",
+      "sha256": "7474dd16aee46237a6f5e764a2e079c31dd8f2adb537965a5c18920951abd1dd"
+    },
+    {
+      "file": "design/ButtonIcon/ButtonIcon.tsx",
+      "source": "web/packages/design/src/ButtonIcon/ButtonIcon.tsx",
+      "selection": "whole file",
+      "sha256": "d4d56743524e9261f53c0b8c73f55dde9107de04726c298820334e5f285de382"
+    },
+    {
+      "file": "design/ButtonIcon/constants.ts",
+      "source": "web/packages/design/src/ButtonIcon/constants.ts",
+      "selection": "whole file",
+      "sha256": "5422ab852ac27d74559141526e7d750a1799b96404a79855ad4f5ebd7adf339c"
+    },
+    {
+      "file": "design/ButtonIcon/index.ts",
+      "source": "web/packages/design/src/ButtonIcon/index.ts",
+      "selection": "whole file",
+      "sha256": "a2a6d14ea0d256f3d2e25f53815eb300341db70fcbb4adef60444c6513612692"
+    },
+    {
+      "file": "design/Flex/Flex.tsx",
+      "source": "web/packages/design/src/Flex/Flex.tsx",
+      "selection": "whole file",
+      "sha256": "5d103e0be3595d9fd903d1e2eae959f5aa904764b27958f7bf21831337fc2ca2"
+    },
+    {
+      "file": "design/Flex/index.ts",
+      "source": "web/packages/design/src/Flex/index.ts",
+      "selection": "whole file",
+      "sha256": "b0bcea4f9789ffb2eec731fcc30a81beb25eb4b01d2ecd8ee63e02b22fac66e5"
+    },
+    {
+      "file": "design/Icon/Icon.tsx",
+      "source": "web/packages/design/src/Icon/Icon.tsx",
+      "selection": "whole file",
+      "sha256": "1e68b0bee42e1f59f31a7386cc15f715a494dd1ed9bf8c179f08008f2f3800f2"
+    },
+    {
+      "file": "design/Icon/Icons/Beams.tsx",
+      "source": "web/packages/design/src/Icon/Icons/Beams.tsx",
+      "selection": "whole file",
+      "sha256": "a3b526047ab587bec6326c35e97e6dc029a9dc1ed6e6dc09772b87a0bc4321fd"
+    },
+    {
+      "file": "design/Icon/Icons/Checks.tsx",
+      "source": "web/packages/design/src/Icon/Icons/Checks.tsx",
+      "selection": "whole file",
+      "sha256": "59f409e7b75f5b25d46edf99534049f8430386cbc5c9da99a171d39d9085c7c3"
+    },
+    {
+      "file": "design/Icon/Icons/Info.tsx",
+      "source": "web/packages/design/src/Icon/Icons/Info.tsx",
+      "selection": "whole file",
+      "sha256": "7d4528a4b1af7b489edd9d929cc3e3e00872a99ac03dacf634ecd54c029a4dbc"
+    },
+    {
+      "file": "design/Icon/Icons/Notification.tsx",
+      "source": "web/packages/design/src/Icon/Icons/Notification.tsx",
+      "selection": "whole file",
+      "sha256": "b408eb4606b8d1481d338d073d571585fca879c0fc3baf2b5c2834e8714528b8"
+    },
+    {
+      "file": "design/Icon/Icons/Spinner.tsx",
+      "source": "web/packages/design/src/Icon/Icons/Spinner.tsx",
+      "selection": "whole file",
+      "sha256": "599cabd794b711ef59fe01eaec1b676ea4460169331dec0aac798248c0c7e221"
+    },
+    {
+      "file": "design/Icon/Icons/Warning.tsx",
+      "source": "web/packages/design/src/Icon/Icons/Warning.tsx",
+      "selection": "whole file",
+      "sha256": "a9b3a27a2b01c317ce22b13a4924ef91f5e274149b7e839285dff59c5e407117"
+    },
+    {
+      "file": "design/Icon/Icons/WarningCircle.tsx",
+      "source": "web/packages/design/src/Icon/Icons/WarningCircle.tsx",
+      "selection": "whole file",
+      "sha256": "9c36c96ac0eb2f0e7346720df991d4c82fbbcbe45ae355e7df981cb2fdd47c1d"
+    },
+    {
+      "file": "design/Icon/index.ts",
+      "source": "web/packages/design/src/Icon/index.ts",
+      "selection": "export-only facade",
+      "sha256": "6f2f04302654f0bc23a21c3708a6481ddcc42e0f2a0329c0136dfc5f289d5fed"
+    },
+    {
+      "file": "design/index.ts",
+      "source": "web/packages/design/src/index.ts",
+      "selection": "export-only facade",
+      "sha256": "c425cf77abbf694a6860beeaa233520b3368752b139191690a505d86e1b222d7"
+    },
+    {
+      "file": "design/Indicator/index.ts",
+      "source": "web/packages/design/src/Indicator/index.ts",
+      "selection": "whole file",
+      "sha256": "871e01d6f0bb571f2ad9f867507d5de43f019b6f136181d1fa76963573fda9b9"
+    },
+    {
+      "file": "design/Indicator/Indicator.tsx",
+      "source": "web/packages/design/src/Indicator/Indicator.tsx",
+      "selection": "whole file",
+      "sha256": "66bf0c491aaafffe5a6fe76272dc3e4c252e4e78d1e870731abf4eff78393946"
+    },
+    {
+      "file": "design/keyframes.ts",
+      "source": "web/packages/design/src/keyframes.ts",
+      "selection": "whole file",
+      "sha256": "ba455c9d14f9d0a1ab5875ae4b0ba38780eee5455c99df923bb27e1ebb342c10"
+    },
+    {
+      "file": "design/Modal/index.ts",
+      "source": "web/packages/design/src/Modal/index.ts",
+      "selection": "whole file",
+      "sha256": "93651210385a8e0d882943ed5c6fad1f54c4509a0988b9660bdf246a0446bccc"
+    },
+    {
+      "file": "design/Modal/Modal.tsx",
+      "source": "web/packages/design/src/Modal/Modal.tsx",
+      "selection": "whole file",
+      "sha256": "fe91e744241d426b981493ff349c85373bf4ea45d42a2a7e03efc9c57f1b94f1"
+    },
+    {
+      "file": "design/platform.ts",
+      "source": "web/packages/design/src/platform.ts",
+      "selection": "whole file",
+      "sha256": "2a36691495dfe4f25d1fdbd56d38654ada849255010c14f1ba50171181337fb6"
+    },
+    {
+      "file": "design/Popover/index.ts",
+      "source": "web/packages/design/src/Popover/index.ts",
+      "selection": "whole file",
+      "sha256": "6284186522c56d264f2891b7c0dc4608c20176098f76b768373c4fe90350f1d5"
+    },
+    {
+      "file": "design/Popover/Popover.tsx",
+      "source": "web/packages/design/src/Popover/Popover.tsx",
+      "selection": "whole file",
+      "sha256": "26615de8741f2f0c657e997cdf05565feda04fdfcccc0f5e612366a4c3938d9b"
+    },
+    {
+      "file": "design/Popover/Transition.tsx",
+      "source": "web/packages/design/src/Popover/Transition.tsx",
+      "selection": "whole file",
+      "sha256": "f25f3625a0ca2ee7fc04580cfbe3adf2b5756ff1c544326166339b13ba8ee01b"
+    },
+    {
+      "file": "design/ShimmerBox/index.ts",
+      "source": "web/packages/design/src/ShimmerBox/index.ts",
+      "selection": "whole file",
+      "sha256": "e544a46a04f7e9eebb45e7b8501ecaf359970051bd21b5c9e40ca2852e949136"
+    },
+    {
+      "file": "design/ShimmerBox/ShimmerBox.tsx",
+      "source": "web/packages/design/src/ShimmerBox/ShimmerBox.tsx",
+      "selection": "whole file",
+      "sha256": "3736edf459f9f71a8b0e5c29d3a6bed74e4fb3f0524c671d2b1403cedc47e5b5"
+    },
+    {
+      "file": "design/SlideTabs/index.ts",
+      "source": "web/packages/design/src/SlideTabs/index.ts",
+      "selection": "whole file",
+      "sha256": "cf0b24baf55f3678aa8dea051e8862f3c573b99b7dfd5733eeaa142f03714623"
+    },
+    {
+      "file": "design/SlideTabs/SlideTabs.tsx",
+      "source": "web/packages/design/src/SlideTabs/SlideTabs.tsx",
+      "selection": "whole file",
+      "sha256": "6b2284f7b3b4b7d3a9df1aa01dd480db00255ecc0516c4bfcaea2b61265a19a9"
+    },
+    {
+      "file": "design/StatusIcon/index.ts",
+      "source": "web/packages/design/src/StatusIcon/index.ts",
+      "selection": "whole file",
+      "sha256": "d104b11ae92ca0d1ee8bd251164ac2cb09957ca57473ef0421af5a45be8518c5"
+    },
+    {
+      "file": "design/StatusIcon/StatusIcon.tsx",
+      "source": "web/packages/design/src/StatusIcon/StatusIcon.tsx",
+      "selection": "whole file",
+      "sha256": "9a32e7d3725c0d70896d3a2fd2114aca4ce141273f1300c943633f548fa37634"
+    },
+    {
+      "file": "design/system/index.ts",
+      "source": "web/packages/design/src/system/index.ts",
+      "selection": "whole file",
+      "sha256": "6e99200fad8ad922657c83126b4b52409d13a811b9b10d5d27a7d8498c116b0a"
+    },
+    {
+      "file": "design/system/typography.ts",
+      "source": "web/packages/design/src/system/typography.ts",
+      "selection": "whole file",
+      "sha256": "7566fd0a07a161d60d7b82ada7cfe8dc3ed9171086e9bb5248383fb8c99dcdf3"
+    },
+    {
+      "file": "design/Text/index.ts",
+      "source": "web/packages/design/src/Text/index.ts",
+      "selection": "whole file",
+      "sha256": "23108d2a0074a91b638f2a9e2337a4886ccecbf06fcf52aaad68fe557b86f98a"
+    },
+    {
+      "file": "design/Text/Text.tsx",
+      "source": "web/packages/design/src/Text/Text.tsx",
+      "selection": "whole file",
+      "sha256": "c501f263542dbe014235bbc6e1a2c2ae9523adb040732a58a1deff98c35eeec4"
+    },
+    {
+      "file": "design/theme/fonts.ts",
+      "source": "web/packages/design/src/theme/fonts.ts",
+      "selection": "whole file",
+      "sha256": "6295fc3b8c6538f91e1cfe2bb784b4aea2297c6e542dce57adc3964946f94edf"
+    },
+    {
+      "file": "design/theme/index.ts",
+      "source": "web/packages/design/src/theme/index.ts",
+      "selection": "whole file",
+      "sha256": "af73cb88a4ae0e15b27cef0485fc05296fcb3182a3b48d250cd46923042d3161"
+    },
+    {
+      "file": "design/theme/themes/bblpTheme.ts",
+      "source": "web/packages/design/src/theme/themes/bblpTheme.ts",
+      "selection": "whole file",
+      "sha256": "344be8f66161357077ac2bb2e30bcd5fa2e233aed91464108658802b6e08ea69"
+    },
+    {
+      "file": "design/theme/themes/darkTheme.ts",
+      "source": "web/packages/design/src/theme/themes/darkTheme.ts",
+      "selection": "whole file",
+      "sha256": "83100f56248a4d43fd03adf9ba25c7d322887af4412b6308887d32eb6b14b024"
+    },
+    {
+      "file": "design/theme/themes/lightTheme.ts",
+      "source": "web/packages/design/src/theme/themes/lightTheme.ts",
+      "selection": "whole file",
+      "sha256": "431bd9f4a90f0a00096eb6e2fb5fea111b9e0165af9f26003e513d7a8731481a"
+    },
+    {
+      "file": "design/theme/themes/resolveTheme.ts",
+      "source": "web/packages/design/src/theme/themes/resolveTheme.ts",
+      "selection": "whole file",
+      "sha256": "996550c55d52362b19f8625cce11b8296b340cc74b303396db488397b388c630"
+    },
+    {
+      "file": "design/theme/themes/sharedStyles.ts",
+      "source": "web/packages/design/src/theme/themes/sharedStyles.ts",
+      "selection": "whole file",
+      "sha256": "b748200a7890d4ffce5d8ae1eef5307c07bcd0d1cc565d46d70f5e084cefeeb0"
+    },
+    {
+      "file": "design/theme/themes/types.ts",
+      "source": "web/packages/design/src/theme/themes/types.ts",
+      "selection": "whole file",
+      "sha256": "643fcde6c5973dc5449fd3a96281ef2a36c343602113a2fc4f269d2af5b5068b"
+    },
+    {
+      "file": "design/theme/typography.ts",
+      "source": "web/packages/design/src/theme/typography.ts",
+      "selection": "whole file",
+      "sha256": "dd4616f37bfaff174156412c727e1f0b86acdbf560bb8efeba1f144a4dae81ea"
+    },
+    {
+      "file": "design/theme/utils/colorManipulator.js",
+      "source": "web/packages/design/src/theme/utils/colorManipulator.js",
+      "selection": "whole file",
+      "sha256": "693fe3a886361d91563555151a5d4b757903ee36be670e697239665032b51c97"
+    },
+    {
+      "file": "design/ThemeProvider/globals.js",
+      "source": "web/packages/design/src/ThemeProvider/globals.js",
+      "selection": "whole file",
+      "sha256": "24c848115e6fbcaa5e81c943c6fe671dc4384f79c6747b71869bb65931bf3421"
+    },
+    {
+      "file": "design/ThemeProvider/index.tsx",
+      "source": "web/packages/design/src/ThemeProvider/index.tsx",
+      "selection": "whole file",
+      "sha256": "a10ee77e5c165b4d273bf4521caa350bbdfb10b84cbcab5fd957ed05e8f1c6ba"
+    },
+    {
+      "file": "design/Tooltip/HoverTooltip.tsx",
+      "source": "web/packages/design/src/Tooltip/HoverTooltip.tsx",
+      "selection": "whole file",
+      "sha256": "c7078295ed7fd22c8ecc28bad6272b5f0609759514c2d58a5d499165faf058fd"
+    },
+    {
+      "file": "design/Tooltip/IconTooltip.tsx",
+      "source": "web/packages/design/src/Tooltip/IconTooltip.tsx",
+      "selection": "whole file",
+      "sha256": "92f47b732eb6e03da01d888d9075c95e99f7ae624c8f2e2eb882aee70cc126c9"
+    },
+    {
+      "file": "design/Tooltip/index.ts",
+      "source": "web/packages/design/src/Tooltip/index.ts",
+      "selection": "whole file",
+      "sha256": "1568084c05786f35b0b3dfa7fa07638f16321e41e1b8843d628c084f6a46d295"
+    },
+    {
+      "file": "design/Tooltip/shared.tsx",
+      "source": "web/packages/design/src/Tooltip/shared.tsx",
+      "selection": "whole file",
+      "sha256": "2770377ca3360eacffc94c3f50b188339b464918ad7aa682fe1f1a3db67b118a"
+    },
+    {
+      "file": "design/TopNav/TopNav.jsx",
+      "source": "web/packages/design/src/TopNav/TopNav.jsx",
+      "selection": "whole file",
+      "sha256": "77cf1359d8bbf9579be51d78c3bd8e691799f2b92b81a5d82783690c767e00e1"
+    },
+    {
+      "file": "design/utils/mergeRefs.ts",
+      "source": "web/packages/design/src/utils/mergeRefs.ts",
+      "selection": "whole file",
+      "sha256": "34979e52f682bae016dfa82454dafd7e73d53e3c5f2527fefd46f92baaf5b1c6"
+    },
+    {
+      "file": "LICENSE",
+      "source": "LICENSE",
+      "selection": "whole file",
+      "sha256": "88a722879257e3ddf202789119d13f77da8718d03a4ee936ce5c12f0ce6f6ecf"
+    },
+    {
+      "file": "shared/components/SlidingSidePanel/index.ts",
+      "source": "web/packages/shared/components/SlidingSidePanel/index.ts",
+      "selection": "whole file",
+      "sha256": "87f737a551bf4b9f3bf7f67b109198ba81d1cfdb06d6c1c7ce329b50be25fc80"
+    },
+    {
+      "file": "shared/components/SlidingSidePanel/InfoGuide/const.ts",
+      "source": "web/packages/shared/components/SlidingSidePanel/InfoGuide/const.ts",
+      "selection": "whole file",
+      "sha256": "1f49a97677972b00b4741aa4adb0834daca91f26655d29b81256de26b0e2ceb8"
+    },
+    {
+      "file": "shared/components/SlidingSidePanel/SlidingSidePanel.tsx",
+      "source": "web/packages/shared/components/SlidingSidePanel/SlidingSidePanel.tsx",
+      "selection": "whole file",
+      "sha256": "3405650c2222ef4c195b09a4e5cd77ca8b5e0219a8370fa904b2b254d652fe65"
+    },
+    {
+      "file": "shared/components/UnifiedResources/ListView/LoadingListItem.tsx",
+      "source": "web/packages/shared/components/UnifiedResources/ListView/LoadingListItem.tsx",
+      "selection": "whole file",
+      "sha256": "43ff0c8c963af83f88e03d3aaef6a5b78822ffc95ff8951ca66264423b69adb5"
+    },
+    {
+      "file": "shared/components/UnifiedResources/TabPrimitives.tsx",
+      "source": "web/packages/shared/components/UnifiedResources/ResourceTab.tsx",
+      "selection": "const TabBox through before type Props =; export declarations",
+      "sha256": "bf28da2d13125bd829318eff5d7f7ab19bec2d572d46e60af5ac668ba5830829"
+    },
+    {
+      "file": "teleport/components/Dropdown/Dropdown.tsx",
+      "source": "web/packages/teleport/src/components/Dropdown/Dropdown.tsx",
+      "selection": "whole file",
+      "sha256": "280240ed77a065da7cfa19b4133f7b73b9fd4ade49d14bfb0a1623e5be94d589"
+    },
+    {
+      "file": "teleport/components/Layout/Layout.tsx",
+      "source": "web/packages/teleport/src/components/Layout/Layout.tsx",
+      "selection": "whole file",
+      "sha256": "0df65560796645ecfe4ec421554f92078c0f23f8e9ed697516553e8de9049723"
+    },
+    {
+      "file": "teleport/components/ServersideSearchPanel/SearchPrimitives.tsx",
+      "source": "web/packages/teleport/src/components/ServersideSearchPanel/SearchInput.tsx",
+      "selection": "const ChildWrapper through end of file; export declarations",
+      "sha256": "dbc25124a61d2d4931013d28a3caa6597fd9f71ed020161efeb434a61ee46cca"
+    },
+    {
+      "file": "teleport/components/SlidingSidePanel/SlidingSidePanel.tsx",
+      "source": "web/packages/teleport/src/components/SlidingSidePanel/SlidingSidePanel.tsx",
+      "selection": "whole file",
+      "sha256": "8e2334c7ed35969ec03776b7ae8a26507cab720cf32577f74ceb344350927d2e"
+    },
+    {
+      "file": "teleport/components/UserMenuNav/Primitives.tsx",
+      "source": "web/packages/teleport/src/components/UserMenuNav/UserMenuNav.tsx",
+      "selection": "Container, UserInfo, StyledAvatar and Arrow declarations; exports only",
+      "sha256": "6af4ec6a3bfe9b04336d7d053da49d2b21c7e9f230e51d1a63e86850ca95abb7"
+    },
+    {
+      "file": "teleport/Main/MainContainer.tsx",
+      "source": "web/packages/teleport/src/Main/MainContainer.tsx",
+      "selection": "whole file",
+      "sha256": "2a808e2bb8835229f0254eccfe07b42dbb4be7c0549f1cdb7f05e289098d6fcf"
+    },
+    {
+      "file": "teleport/Navigation/Container.tsx",
+      "source": "web/packages/teleport/src/Navigation/Navigation.tsx",
+      "selection": "const SideNavContainer through before /* NavigationSection; export declarations",
+      "sha256": "af7d8488b2f5f0db0f80447294b6ce43eb0841de28ab7e44c7399179d9486004"
+    },
+    {
+      "file": "teleport/Navigation/Primitives.tsx",
+      "source": "web/packages/teleport/src/Navigation/Section.tsx",
+      "selection": "export const CategoryButton through before function AGPLFooter; export declarations; optional isExpanded type matches caller",
+      "sha256": "da5c05042c71de5633d0ae20ae793089830bf9973f77b3672a86a10cab159368"
+    },
+    {
+      "file": "teleport/Navigation/zIndexMap.ts",
+      "source": "web/packages/teleport/src/Navigation/zIndexMap.ts",
+      "selection": "whole file",
+      "sha256": "fa7b09c025a17a1cc3e00aba77866f1f05273570a9d11c5ee12a934e8a9fb867"
+    },
+    {
+      "file": "teleport/TopBar/Container.tsx",
+      "source": "web/packages/teleport/src/TopBar/TopBar.tsx",
+      "selection": "const TopBarContainer through before const TeleportLogo; export declarations",
+      "sha256": "7f0c478b4289df8057922dcd356c346f652c51188f3feca2c5be84c3a08e4060"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# The only role Swarms gives the researcher Beams it creates, with
+# `tsh beams add --roles=swarm-researcher`. The controller Beam keeps all of
+# its owner's roles and does the Beam, SSH and cluster work itself.
+#
+# A researcher calls model apps and its owner's Beam apps, which is how it
+# reaches the controller's agent endpoint. A Beam's app identity is
+# bot-beam-<uuid>, so the owner comes from its signed phase-owner trait.
+#
+# A Beam can only be given roles its creator holds, so the swarm owner needs
+# this role too. It has no deny rules, so the owner keeps all other access.
+#
+# Apply with: tctl create -f deploy/teleport/researcher.yaml
+# (add --force to replace an existing swarm-researcher role)
+kind: role
+version: v8
+metadata:
+  name: swarm-researcher
+  description: Swarms researcher Beam. Reach model apps and the owner's Beam
+    apps, which includes the Swarms controller.
+spec:
+  allow:
+    app_labels_expression: |
+      labels["teleport.internal/beams/app-type"] == "llm" ||
+      contains(user.spec.traits["teleport.internal/beams/phase-owner"], labels["teleport.internal/beams/owner"])

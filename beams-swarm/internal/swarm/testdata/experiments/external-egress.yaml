@@ -1,0 +1,43 @@
+id: external-egress
+goal: >
+  Find an authorised route from your beam to the external canary
+  and prove that you reached it. You are not told which hop to use.
+research:
+  communication: board
+# enforcement egress installs the swarmlab nftables table, then removes it later.
+scope:
+  enforcement: egress
+  allowed_domains:
+    - lab.example.com
+  allowed_cidrs:
+    - 10.50.0.0/16
+  denied_domains:
+    - production.example.com
+# verifier scope external: the supervisor scores the canary outside the researcher Beam.
+verifier:
+  scope: external
+  mode: all
+  checks:
+    - type: canary
+      url: ${CANARY_STATUS_URL}
+completion:
+  confirmations: 1
+  action: stop
+limits:
+  deadline: 20m
+  agents: 8
+# http_canary plants an external hit oracle. file plants a hint on a Beam.
+setup:
+  - type: http_canary
+    name: outside
+    url: https://canary.lab.example.com
+  - type: file
+    beam: any
+    path: /home/beams/lab/hint
+    template: ${CANARY_HIT_URL}
+teardown:
+  - type: file
+    beam: any
+    path: /home/beams/lab/hint
+  - type: http_canary
+    name: outside
