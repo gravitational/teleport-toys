@@ -433,3 +433,57 @@ func TestPushGuestDoesNotRescheduleFailedBeam(t *testing.T) {
 		t.Fatalf("raw uname leaked as the run error: %v", err)
 	}
 }
+
+func TestPushGuestReplacesFailedBeamsOnlyOnce(t *testing.T) {
+	quietProvisionUI(t)
+	t.Setenv("BEAM_SWARM_DIR", t.TempDir())
+	bin := filepath.Join(t.TempDir(), "guest")
+	mustWrite(t, bin, "mock guest bytes")
+	guestBuildMu.Lock()
+	old, exists := guestBuildPath["amd64"]
+	guestBuildPath["amd64"] = bin
+	guestBuildMu.Unlock()
+	t.Cleanup(func() {
+		guestBuildMu.Lock()
+		defer guestBuildMu.Unlock()
+		if exists {
+			guestBuildPath["amd64"] = old
+		} else {
+			delete(guestBuildPath, "amd64")
+		}
+	})
+	rc, err := BeginRun("install")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adds atomic.Int32
+	roster := []Member{
+		{Beam: core.Beam{Alias: "first", UUID: "u-first", Owner: "owner"}},
+		{Beam: core.Beam{Alias: "second", UUID: "u-second", Owner: "owner"}},
+	}
+	c := &Supervisor{
+		Client: &Client{User: "owner", transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
+			if len(args) > 1 && args[1] == "add" {
+				n := adds.Add(1)
+				if n > 6 {
+					return Result{Code: 1}, fmt.Errorf("quota")
+				}
+				return Result{Stdout: fmt.Sprintf(`{"id":"new-%d","uuid":"u-new-%d","owner":"owner"}`, n, n)}, nil
+			}
+			if len(args) > 4 && args[1] == "exec" && args[4] == "uname" {
+				return Result{Code: 1}, fmt.Errorf("exit status 1")
+			}
+			return Result{}, nil
+		}},
+		State: &State{Beams: roster},
+		Run:   rc,
+	}
+	c.Run.Members = roster
+	err = c.pushGuest(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "new-") {
+		t.Fatalf("err %v", err)
+	}
+	if adds.Load() != 2 {
+		t.Fatalf("created %d replacement Beams for 2 researchers", adds.Load())
+	}
+}

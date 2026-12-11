@@ -61,8 +61,8 @@ func (c *Supervisor) pushGuest(ctx context.Context) error {
 	p := ui.Active.BeginProgress(fmt.Sprintf("Researchers (%d desired)", want), resources, ui.ProgressOptions{Started: c.provisionStarted})
 	defer p.Close()
 	pending := roster
-	skip := map[string]struct{}{}
-	for {
+	// One replacement round: a Beam set that keeps failing must not keep buying VMs.
+	for round := 0; ; round++ {
 		failed, err := c.installMembers(ctx, p, pending)
 		if err != nil {
 			return err
@@ -70,7 +70,10 @@ func (c *Supervisor) pushGuest(ctx context.Context) error {
 		if len(failed) == 0 {
 			return ctx.Err()
 		}
-		next, swapErr := c.scheduleReplacements(ctx, p, failed, skip)
+		if round > 0 {
+			return fmt.Errorf("runtime install failed on %s after replacing failed Beams once", strings.Join(memberNames(failed), ", "))
+		}
+		next, swapErr := c.scheduleReplacements(ctx, p, failed, nil)
 		if swapErr != nil {
 			return swapErr
 		}
