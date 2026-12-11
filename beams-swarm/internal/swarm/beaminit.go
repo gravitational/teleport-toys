@@ -7,29 +7,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
 
 const (
-	defaultBeamInitSocket = "/run/beam-init"
+	beamctlBin            = "/usr/local/bin/beamctl"
 	beamInitResponseLimit = 1 << 20
-	beamInitTimeout       = 5 * time.Second
 )
 
-var beamInitSocket = defaultBeamInitSocket
-
-type beamInitCreateService struct {
-	Cmd      string            `json:"cmd"`
-	Args     []string          `json:"args"`
-	Env      map[string]string `json:"env"`
-	Liveness any               `json:"liveness"`
-	PTY      bool              `json:"pty"`
-	Labels   map[string]string `json:"labels"`
+// runBeamctl runs the Beam's service manager client. Tests replace it, as
+// Client.transport replaces tsh. Errors leave out the argv, which holds env.
+var runBeamctl = func(ctx context.Context, args ...string) ([]byte, error) {
+	out, err := exec.CommandContext(ctx, beamctlBin, append([]string{"--json"}, args...)...).Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return out, fmt.Errorf("beamctl %s: %w: %s", args[0], err, bytes.TrimSpace(exit.Stderr))
+		}
+		return out, fmt.Errorf("beamctl %s: %w", args[0], err)
+	}
+	return out, nil
 }
 
 type beamInitService struct {
@@ -40,78 +40,12 @@ type beamInitService struct {
 	Labels                   map[string]string `json:"labels"`
 }
 
-func beamInitClient() *http.Client {
-	dialer := &net.Dialer{}
-	return &http.Client{
-		Timeout: beamInitTimeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return dialer.DialContext(ctx, "unix", beamInitSocket)
-			},
-		},
-	}
-}
-
-func beamInitRequest(ctx context.Context, method, path string, body any, out any) error {
-	var reader io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://beam-init"+path, reader)
-	if err != nil {
-		return err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := beamInitClient().Do(req)
-	if err != nil {
-		return fmt.Errorf("beam-init %s %s: %w", method, path, err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, beamInitResponseLimit+1))
-	if err != nil {
-		return fmt.Errorf("beam-init %s %s: %w", method, path, err)
-	}
-	if len(data) > beamInitResponseLimit {
-		return fmt.Errorf("beam-init %s %s response too large", method, path)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &beamInitHTTPError{Method: method, Path: path, Status: resp.StatusCode, Body: strings.TrimSpace(string(data))}
-	}
-	if out != nil && len(bytes.TrimSpace(data)) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("beam-init %s %s invalid json: %w", method, path, err)
-		}
-	}
-	return nil
-}
-
-type beamInitHTTPError struct {
-	Method string
-	Path   string
-	Status int
-	Body   string
-}
-
-func (e *beamInitHTTPError) Error() string {
-	if e.Body == "" {
-		return fmt.Sprintf("beam-init %s %s: HTTP %d", e.Method, e.Path, e.Status)
-	}
-	return fmt.Sprintf("beam-init %s %s: HTTP %d: %s", e.Method, e.Path, e.Status, e.Body)
-}
-
-func beamInitServicePath(name string) string {
-	return "/service/" + url.PathEscape(strings.TrimSpace(name))
-}
-
 func beamInitShow(ctx context.Context, name string) (beamInitService, error) {
 	var service beamInitService
-	err := beamInitRequest(ctx, http.MethodPost, beamInitServicePath(name)+"/show", nil, &service)
+	out, err := runBeamctl(ctx, "show", name)
+	if err == nil {
+		err = json.Unmarshal(out, &service)
+	}
 	return service, err
 }
 
@@ -120,34 +54,30 @@ func beamInitServiceActive(service beamInitService) bool {
 	return strings.Contains(raw, "running") || strings.Contains(raw, "frozen") || strings.Contains(raw, "restarting") || strings.Contains(raw, "stopping")
 }
 
+// beamInitServiceOutcome reads the status beam-init 0.2 reports: "stopped",
+// {"exited":{"reason":"exited","code":N}}, {"exited":{"reason":"signaled",...}}
+// or {"error":"..."}. Running and frozen services are not done.
 func beamInitServiceOutcome(service beamInitService) (done, success bool, detail string) {
 	raw := bytes.TrimSpace(service.Status)
-	if len(raw) == 0 {
-		return false, false, ""
+	var label string
+	if json.Unmarshal(raw, &label) == nil {
+		return true, false, label
 	}
-	var status map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &status); err != nil {
-		var label string
-		if json.Unmarshal(raw, &label) == nil {
-			return true, false, label
-		}
+	var status struct {
+		Exited *struct {
+			Reason string `json:"reason"`
+			Code   int    `json:"code"`
+		} `json:"exited"`
+		Error *string `json:"error"`
+	}
+	if json.Unmarshal(raw, &status) != nil {
 		return false, false, string(raw)
 	}
-	if _, ok := status["Running"]; ok {
-		return false, false, ""
+	if status.Exited != nil {
+		return true, status.Exited.Reason == "exited" && status.Exited.Code == 0, string(raw)
 	}
-	if _, ok := status["Frozen"]; ok {
-		return false, false, ""
-	}
-	if v, ok := status["Exited"]; ok {
-		var code int
-		_ = json.Unmarshal(v, &code)
-		return true, code == 0, ""
-	}
-	if v, ok := status["Error"]; ok {
-		var msg string
-		_ = json.Unmarshal(v, &msg)
-		return true, false, msg
+	if status.Error != nil {
+		return true, false, *status.Error
 	}
 	return false, false, ""
 }
@@ -156,105 +86,56 @@ func beamInitEnsureService(ctx context.Context, name, cmd string, args []string,
 	if strings.TrimSpace(name) == "" || strings.TrimSpace(cmd) == "" {
 		return fmt.Errorf("beam-init service needs name and command")
 	}
-	if service, err := beamInitShow(ctx, name); err == nil {
-		if beamInitServiceActive(service) {
-			return nil
-		}
-		if err := beamInitRequest(ctx, http.MethodDelete, beamInitServicePath(name), nil, nil); err != nil {
-			return err
-		}
-	} else {
-		var httpErr *beamInitHTTPError
-		if !errors.As(err, &httpErr) || httpErr.Status != http.StatusNotFound {
-			return err
-		}
+	out, err := runBeamctl(ctx, "list")
+	var services map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(out, &services)
 	}
-	return beamInitRequest(ctx, http.MethodPost, beamInitServicePath(name), beamInitCreateService{
-		Cmd: cmd, Args: append([]string(nil), args...), Env: env, Liveness: nil, PTY: false, Labels: labels,
-	}, nil)
-}
-
-func beamInitStopService(ctx context.Context, name string, prune bool) error {
-	path := beamInitServicePath(name)
-	if prune {
-		err := beamInitRequest(ctx, http.MethodDelete, path, nil, nil)
-		var httpErr *beamInitHTTPError
-		if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
-			return nil
-		}
+	if err != nil {
 		return err
 	}
-	err := beamInitRequest(ctx, http.MethodPost, path+"/stop", nil, nil)
-	var httpErr *beamInitHTTPError
-	if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
+	if status, ok := services[name]; ok {
+		if beamInitServiceActive(beamInitService{Status: status}) {
+			return nil
+		}
+		if err := beamInitStopService(ctx, name); err != nil {
+			return err
+		}
+	}
+	argv := []string{"start", "--name", name}
+	for key, value := range labels {
+		argv = append(argv, "--labels", key+"="+value)
+	}
+	for key, value := range env {
+		argv = append(argv, "--env", key+"="+value)
+	}
+	_, err = runBeamctl(ctx, append(append(argv, "--", cmd), args...)...)
+	return err
+}
+
+// beamInitStopService stops and removes a service; a missing one is already gone.
+func beamInitStopService(ctx context.Context, name string) error {
+	_, err := runBeamctl(ctx, "stop", "--prune", name)
+	// shortcut: matches beamctl's message, exit code 1 is shared; switch if beamctl gets a not-found code.
+	if err != nil && strings.Contains(err.Error(), "was not found") {
 		return nil
 	}
 	return err
 }
 
 func beamInitLogs(ctx context.Context, name string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://beam-init"+beamInitServicePath(name)+"/logs?follow=false", nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := beamInitClient().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, beamInitResponseLimit+1))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &beamInitHTTPError{Method: http.MethodGet, Path: beamInitServicePath(name) + "/logs", Status: resp.StatusCode, Body: strings.TrimSpace(string(data))}
-	}
-	if len(data) > beamInitResponseLimit {
-		data = data[:beamInitResponseLimit]
-	}
-	return string(data), nil
+	out, err := runBeamctl(ctx, "logs", name)
+	return string(out[:min(len(out), beamInitResponseLimit)]), err
 }
 
-func beamInitList(ctx context.Context) (map[string]json.RawMessage, error) {
-	var services map[string]json.RawMessage
-	if err := beamInitRequest(ctx, http.MethodGet, "/services", nil, &services); err != nil {
-		return nil, err
+// beamInitPruneManaged stops and removes every service that has all labels.
+func beamInitPruneManaged(ctx context.Context, labels map[string]string) error {
+	var selector []string
+	for key, value := range labels {
+		selector = append(selector, key+"="+value)
 	}
-	if services == nil {
-		services = map[string]json.RawMessage{}
-	}
-	return services, nil
-}
-
-func beamInitPruneManaged(ctx context.Context, required map[string]string) error {
-	services, err := beamInitList(ctx)
-	if err != nil {
-		return err
-	}
-	var first error
-	for name := range services {
-		service, err := beamInitShow(ctx, name)
-		if err != nil {
-			continue
-		}
-		if service.Labels["managed-by"] != "beam-swarm" {
-			continue
-		}
-		match := true
-		for key, value := range required {
-			if service.Labels[key] != value {
-				match = false
-				break
-			}
-		}
-		if !match {
-			continue
-		}
-		if err := beamInitStopService(ctx, name, true); err != nil && first == nil {
-			first = err
-		}
-	}
-	return first
+	_, err := runBeamctl(ctx, "stop", "--prune", "--selector", strings.Join(selector, ","))
+	return err
 }
 
 func guestBeamService(args []string) error {
@@ -315,21 +196,20 @@ func guestBeamService(args []string) error {
 	defer cancel()
 	switch action {
 	case "prune-managed":
-		return beamInitPruneManaged(ctx, labelsWithoutManager(labels))
+		return beamInitPruneManaged(ctx, labels)
 	case "start":
 		if strings.TrimSpace(cmd) == "" {
 			return fmt.Errorf("beam-service start requires --cmd")
 		}
 		return beamInitEnsureService(ctx, name, cmd, commandArgs, env, labels)
 	case "stop":
-		return beamInitStopService(ctx, name, true)
+		return beamInitStopService(ctx, name)
 	case "show":
-		service, err := beamInitShow(ctx, name)
+		out, err := runBeamctl(ctx, "show", name)
 		if err != nil {
 			return err
 		}
-		data, _ := json.Marshal(service)
-		_, err = os.Stdout.Write(append(data, '\n'))
+		_, err = os.Stdout.Write(out)
 		return err
 	case "logs":
 		logs, err := beamInitLogs(ctx, name)
@@ -341,17 +221,6 @@ func guestBeamService(args []string) error {
 	default:
 		return fmt.Errorf("unknown beam-service action %q", action)
 	}
-}
-
-func labelsWithoutManager(labels map[string]string) map[string]string {
-	out := map[string]string{}
-	for key, value := range labels {
-		if key == "managed-by" {
-			continue
-		}
-		out[key] = value
-	}
-	return out
 }
 
 func managedResearcherService(runID string) string {

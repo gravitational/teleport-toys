@@ -318,7 +318,7 @@ func (l *launcher) watchManagedLaunch(v *LaunchView, launchID, service string, d
 				v.Error, v.Login = msg, login
 			})
 			pruneCtx, pruneCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_ = beamInitStopService(pruneCtx, service, true)
+			_ = beamInitStopService(pruneCtx, service)
 			pruneCancel()
 			return
 		}
