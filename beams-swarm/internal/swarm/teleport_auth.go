@@ -106,11 +106,6 @@ func (a *teleportAuth) middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// Researcher transport authenticates the owner and capability itself.
-		if strings.HasPrefix(r.URL.Path, "/api/agent/") {
-			next.ServeHTTP(w, r)
-			return
-		}
 		if a == nil || len(a.roles) == 0 {
 			http.Error(w, "This dashboard could not establish Teleport operator authentication.", http.StatusForbidden)
 			return

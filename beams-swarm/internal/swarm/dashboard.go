@@ -403,8 +403,6 @@ func dashboardMux(store *RunStore, auth *teleportAuth, runs *launcher, beams *be
 		}
 		writeJSONStatus(w, http.StatusAccepted, map[string]string{"id": id, "status": "requested"})
 	})
-	mux.HandleFunc("POST "+agentTransportPath, agentExchangeHandler(auth))
-	mux.HandleFunc("GET "+agentArtifactPath, agentArtifactHandler(auth))
 	mux.HandleFunc("POST /api/runs/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if !dashboardWrite(w, r) {
 			return
