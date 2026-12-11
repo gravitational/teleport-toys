@@ -81,7 +81,8 @@ pull request and push to main that touches `beams-swarm/`, it runs the Go checks
 - Setup and teardown are typed fixtures (`file`, `http_canary`, ...). Never add a shell fixture.
 
 **Generated dashboard files are committed.**
-- Any change under `web/src`, `web/tests` or `web/vendor` needs `npm run build`, with the
+- Any change under `web/src`, `web/tests`, `web/vendor` or `web/scripts`, or to the web README,
+  config or package files, needs `npm run build`, with the
   regenerated `internal/swarm/dashboard/` (`observer.js`, `ui-source.tar.gz`, ...) in the same
   commit. CI fails on stale assets.
 - Reused Teleport UI comes from the pinned public commit in `web/vendor/teleport/manifest.json`.
