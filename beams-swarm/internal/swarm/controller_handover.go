@@ -53,7 +53,7 @@ func (c *Supervisor) maintainController(ctx context.Context) {
 	}
 }
 
-func (c *Supervisor) maybeSpawnSuccessor(ctx context.Context, rec SwarmRecord, now time.Time) error {
+func (c *Supervisor) maybeSpawnSuccessor(ctx context.Context, rec SwarmRecord, now time.Time) (err error) {
 	end := controllerExpires(rec, now)
 	if end.IsZero() || end.After(now.Add(successorLead)) {
 		return nil
@@ -75,15 +75,38 @@ func (c *Supervisor) maybeSpawnSuccessor(ctx context.Context, rec SwarmRecord, n
 	if !claimed {
 		return nil
 	}
-	beam, err := c.createBeam(ctx, &createGate{}, true, nil, nil)
-	if err != nil {
-		_ = withSwarm(func(cur *SwarmRecord) error {
-			if cur.Successor == "pending" {
-				cur.Successor = ""
+	// Any failure frees the claim so the next poll retries.
+	defer func() {
+		if err != nil {
+			_ = withSwarm(func(cur *SwarmRecord) error {
+				if cur.Successor == "pending" {
+					cur.Successor = ""
+				}
+				return nil
+			})
+		}
+	}()
+	// A retry finishes the Beam an earlier attempt created instead of buying another.
+	var beam core.Beam
+	if rec.SuccessorUUID != "" {
+		live, err := c.listedBeams(ctx, true)
+		if err != nil {
+			return err
+		}
+		for _, b := range live {
+			if b.UUID == rec.SuccessorUUID {
+				beam = b
 			}
-			return nil
-		})
-		return err
+		}
+	}
+	if beam.UUID == "" {
+		if beam, err = c.createBeam(ctx, &createGate{}, true, nil, nil); err != nil {
+			return err
+		}
+		// Recorded at once so runs leave it alone while it is half built.
+		if err = withSwarm(func(cur *SwarmRecord) error { cur.SuccessorUUID = beam.UUID; return nil }); err != nil {
+			return err
+		}
 	}
 	next := SwarmRecord{
 		ID:              rec.ID,

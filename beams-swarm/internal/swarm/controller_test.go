@@ -1,8 +1,10 @@
 package swarm
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,5 +233,41 @@ func TestInitSpinMatchesTshStatusLines(t *testing.T) {
 	got := initSpin("waiting", "tenant create limit", time.Now().Add(90*time.Second), "")
 	if !strings.HasPrefix(got, "Waiting on tenant create limit (1m") || !strings.HasSuffix(got, ")...") {
 		t.Fatalf("retry wait: %q", got)
+	}
+}
+
+func TestFailedSuccessorInstallRetriesOnTheSameBeam(t *testing.T) {
+	isolateLiveStore(t)
+	t.Setenv("BEAM_ALIAS", "ctl")
+	now := time.Now()
+	if err := withSwarm(func(r *SwarmRecord) error {
+		r.Role, r.Beam, r.Expires = rolePrimary, "ctl", now.Add(time.Hour).UTC().Format(time.RFC3339)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	adds := 0
+	c := &Supervisor{State: &State{}, Client: &Client{User: "owner@example.test", transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
+		switch {
+		case len(args) > 1 && args[1] == "add":
+			adds++
+			return Result{Stdout: `{"id":"next","uuid":"u-next","owner":"owner@example.test"}`}, nil
+		case len(args) > 1 && args[1] == "ls":
+			return Result{Stdout: `[{"id":"ctl","uuid":"u-ctl","owner":"owner@example.test"},{"id":"next","uuid":"u-next","owner":"owner@example.test"}]`}, nil
+		}
+		return Result{Code: 1, Stderr: `ERROR: beam "next" is not ready to accept SSH connections`}, fmt.Errorf("exit status 1")
+	}}}
+	for attempt := 1; attempt <= 2; attempt++ {
+		rec, err := LoadSwarmRecord()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.maybeSpawnSuccessor(context.Background(), rec, now); err == nil {
+			t.Fatal("install on an unready Beam succeeded")
+		}
+		rec, _ = LoadSwarmRecord()
+		if rec.Successor != "" || rec.SuccessorUUID != "u-next" || adds != 1 {
+			t.Fatalf("attempt %d: successor=%q uuid=%q adds=%d", attempt, rec.Successor, rec.SuccessorUUID, adds)
+		}
 	}
 }
