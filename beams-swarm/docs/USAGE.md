@@ -156,7 +156,7 @@ measure a collaboration advantage.
 
 A trial is valid when the harness completed normally. Failure to solve the objective is a valid failed trial. Infrastructure failures, cancellation and incomplete runs are recorded as invalid and excluded from suite success-rate denominators.
 
-Summaries show valid/invalid counts, invalid reasons, success fractions and 95% Wilson intervals, plus median first-pass time among successful valid trials and its timing coverage. Reported resource use includes invalid trials. Configured agent-time budgets are not matched compute budgets. See [Evaluation changes and remaining work](EVALUATION_INTEGRITY.md) for assumptions and missing coverage.
+Summaries show valid/invalid counts, invalid reasons, success fractions and 95% Wilson intervals, plus median first-pass time among successful valid trials and its timing coverage. Reported resource use includes invalid trials. Configured agent-time budgets are not matched compute budgets. See [Runtime integrity](RUNTIME_INTEGRITY.md#performance-and-comparisons) for the interval assumptions.
 
 ## Grading
 

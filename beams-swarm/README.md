@@ -1,6 +1,6 @@
 # Teleport Swarms
 
-[![Teleport Swarms: many Beams, one goal. Watch the 20 second intro.](docs/media/swarms-poster.jpg)](swarms.mp4)
+![Teleport Swarms: many Beams, one goal.](docs/media/swarms-poster.jpg)
 
 **Many Beams. One goal.**
 
@@ -175,8 +175,7 @@ CI runs from [`.github/workflows/beams-swarm.yml`](../.github/workflows/beams-sw
 - **[Usage](docs/USAGE.md)**: install, configure, run, observe and operate
 - **[Experiment fields](docs/EXPERIMENT.md)**: every experiment YAML field
 - **[Observer telemetry](docs/OBSERVER.md)**: dashboard metrics, traces, live summary and suite controls
-- **[Runtime integrity](docs/RUNTIME_INTEGRITY.md)**: lifecycle and containment guarantees
-- **[Evaluation integrity](docs/EVALUATION_INTEGRITY.md)**: what comparisons and verifier results do and do not prove
+- **[Runtime integrity](docs/RUNTIME_INTEGRITY.md)**: lifecycle, containment and verification guarantees, and what suite comparisons prove
 - **[Dashboard development](web/README.md)**: Teleport UI component provenance and frontend development
 
 ---

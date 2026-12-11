@@ -65,7 +65,7 @@ CI lives at the repo root in `.github/workflows/beams-swarm.yml`, not in this di
   the supervisor from its own recorded check definitions before they score. Don't add a path
   where guest output becomes a score without that recheck.
 - Don't count invalid trials as failures or successes, and don't hide their cost. See
-  [docs/EVALUATION_INTEGRITY.md](docs/EVALUATION_INTEGRITY.md) before changing suites or scoring.
+  [docs/RUNTIME_INTEGRITY.md](docs/RUNTIME_INTEGRITY.md) before changing suites or scoring.
 
 **Teleport is the boundary.**
 - Researchers get Beams with Teleport identity; never copy long-lived credentials onto a Beam.

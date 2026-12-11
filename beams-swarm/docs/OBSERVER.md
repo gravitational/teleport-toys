@@ -232,8 +232,8 @@ Report/worker SHA256 values identify source bytes before presentation scrubbing;
 downloaded scrubbed previews can therefore have a different digest. Artifact-set
 stamps and per-recipient `copied` / aggregate `distributed` journal observations
 describe transport. They do not prove that a model read, used, or confirmed the
-bytes. Per-recipient retries, deletion mirroring, and independent artifact replay
-remain future work.
+bytes. Delivery does not retry per recipient, mirror deletions, or replay
+artifacts independently.
 
 Outbox writers and rotation share an inode-independent lock. A pending drain
 batch stays unchanged until canonical persistence succeeds and the supervisor
@@ -274,36 +274,9 @@ trials, with timing coverage. Failed/invalid trials still retain reported resour
 use. Configured deadlines times root count are a budget proxy; local workers and
 different providers can consume different compute under that proxy.
 
-`swarm suite show runtime-ablation` validates the new Codex-primary,
+`swarm suite show runtime-ablation` validates the Codex-primary,
 Claude-primary, mixed-primary, and bounded-worker smoke fixture without running
 models or creating memory snapshots. Its answer is visible in the verifier.
 Running it checks plumbing; it does not measure collaboration advantage. Blinded
 engineering tasks, sufficient repetitions, matched actual resource budgets, and
 dependence-aware analysis are still needed for that claim.
-
-## Scope and validation limits
-
-These changes adapt Fusion Harness's explicit consumption/timing accounting and
-controlled comparisons, and Herdr's focused selection, independent result
-attention, and freshness display. They use Beam Swarm's existing structured
-provider streams rather than adding another agent runtime, a PTY server, or a
-central planner.
-
-Reference revisions: [Fusion Harness](https://github.com/disler/fusion-harness/tree/01a348202482cad0e7d3c34eada180f711aaddd7)
-and [Herdr](https://github.com/herdrdev/herdr/tree/d6b40d4edd550ccea081f089605a64314f8c8b27).
-The implementation adds operator observability, accounting, durable transport,
-and evaluation controls. It does not add new task strategies, automatic native
-resume, global workspace locking, contribution rewards, or paid acknowledgement
-rounds.
-
-Lifetime reductions currently read full canonical board/journal histories before
-trimming the displayed payload. Their CPU/memory cost grows with history; the
-existing bounded tail helper benchmark does not measure this dashboard path.
-Incremental lifetime reductions remain a performance follow-up.
-
-Same-run collective-context reset on retry/resume remains an existing limitation.
-CLI version availability, native event schemas, clock differences, and remote
-failure behavior require disposable-Beam integration validation. Local fixtures,
-race tests, vet, builds, and headless-browser checks cannot prove live containment,
-actual model quality, or scientific benefit. No live Beams, paid model sessions,
-or external targets are exercised by the regression tests.
