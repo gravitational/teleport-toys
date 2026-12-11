@@ -73,7 +73,8 @@ The build writes deterministic production assets and a source archive to
 
 For hot reload, start `swarm dashboard` on port 7777, then `npm run dev`. Vite
 proxies only the observer API to that local server. Browser regressions start the
-Vite dev server and answer `/api` from the fixtures in `tests/fixtures.ts`:
+Vite dev server and answer `/api` from the fixtures in `tests/fixtures.ts`. With
+`CI` set they serve the built bundle instead, so run `npm run build` first:
 
 ```sh
 npm exec -- playwright install --with-deps chromium

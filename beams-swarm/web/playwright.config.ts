@@ -18,7 +18,9 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 7780',
+    // CI tests the bundle its build step made. Under 4 workers on a 4-vCPU runner, the dev server's
+    // React development build re-renders too slowly and the tests time out.
+    command: process.env.CI ? 'npm exec -- vite preview --host 127.0.0.1 --port 7780' : 'npm run dev -- --host 127.0.0.1 --port 7780',
     url: 'http://127.0.0.1:7780',
     reuseExistingServer: !process.env.CI,
     env: { BEAM_SWARM_DIR: mkdtempSync(join(tmpdir(), 'beam-swarm-ui-')) },
