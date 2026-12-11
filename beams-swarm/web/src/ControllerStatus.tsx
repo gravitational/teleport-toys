@@ -2,7 +2,7 @@ import { ArrowSquareOutIcon, Box, ButtonSecondary, ComposedPopover, Flex, Popove
 import type { ReactNode } from 'react';
 import type { Controller, Tone } from './types';
 import { dateTime, relative } from './model';
-import { ToneTag } from './ui';
+import { ToneTag, toneColor } from './ui';
 
 const writeStates: Record<string, { label: string; tone: Tone }> = {
   allowed: { label: 'Accepting swarms', tone: 'success' },
@@ -11,13 +11,6 @@ const writeStates: Record<string, { label: string; tone: Tone }> = {
   handed_off: { label: 'Handed off', tone: 'warning' },
   denied: { label: 'Laptop is not the store', tone: 'warning' },
   unknown: { label: 'Unavailable', tone: 'danger' },
-};
-const dotColor: Record<Tone, string> = {
-  success: 'interactive.solid.success.default',
-  warning: 'interactive.solid.alert.default',
-  danger: 'interactive.solid.danger.default',
-  info: 'interactive.solid.primary.default',
-  neutral: 'text.muted',
 };
 
 // ControllerStatus is the top bar badge for the Beam that hosts this swarm.
@@ -41,7 +34,7 @@ export function ControllerStatus({ controller: c, now }: { controller: Controlle
   if (c.error) facts.push(['Last error', c.error]);
   return <ComposedPopover placement="bottom-end" gutter={8} showArrow={false} contentProps={{ w: '340px', maxW: 'calc(100vw - 24px)' }} trigger={
     <ButtonSecondary size="sm" textTransform="none" fontWeight="regular" gap={2} aria-label={`Controller ${[name, left, state.label].filter(Boolean).join(', ')}`}>
-      <Box as="span" w="8px" h="8px" borderRadius="full" bg={dotColor[tone]} flexShrink={0} aria-hidden="true" />
+      <Box as="span" w="8px" h="8px" borderRadius="full" bg={toneColor[tone]} flexShrink={0} aria-hidden="true" />
       <Box as="span" className="controller-name" fontWeight="medium">{name}</Box>
       {left && <Box as="span" color="text.slightlyMuted">{left}</Box>}
     </ButtonSecondary>

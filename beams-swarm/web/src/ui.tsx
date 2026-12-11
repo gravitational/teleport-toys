@@ -45,8 +45,16 @@ export function State({ value, label }: { value?: string; label?: string }) {
   const text = label || names[value ?? ''] || (value ? value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ') : 'Not reported');
   return <Tag>{text}</Tag>;
 }
-export function ToneTag({ children }: { tone?: Tone; children: ReactNode }) {
-  return <Tag>{children}</Tag>;
+export const toneColor: Record<Tone, string> = {
+  success: 'interactive.solid.success.default',
+  warning: 'interactive.solid.alert.default',
+  danger: 'interactive.solid.danger.default',
+  info: 'interactive.solid.primary.default',
+  neutral: 'text.muted',
+};
+// Tone shows as the same dot the controller badge uses.
+export function ToneTag({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
+  return <Tag><Box as="span" w="8px" h="8px" mr={2} borderRadius="full" bg={toneColor[tone]} flexShrink={0} aria-hidden="true" />{children}</Tag>;
 }
 export function OutcomeTag({ outcome }: { outcome?: Outcome }) {
   if (!outcome?.label) return <Tag>Not reported</Tag>;

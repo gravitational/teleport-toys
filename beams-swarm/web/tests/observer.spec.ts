@@ -955,6 +955,9 @@ test('the controller badge sits in the top bar, never shows its own URL, and pau
   await badge.click();
   await expect(page.getByText(/near expiry, so new swarms are paused/)).toBeVisible();
   await expect(page.getByText('Handing over', { exact: true }).first()).toBeVisible();
+  const dot = 'span[aria-hidden="true"]';
+  const tagDot = await page.getByText('Handing over', { exact: true }).first().locator(dot).evaluate(e => getComputedStyle(e).backgroundColor);
+  expect(tagDot).toBe(await badge.locator(dot).evaluate(e => getComputedStyle(e).backgroundColor));
   await expect(page.getByText(/127\.0\.0\.1/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Open controller dashboard/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
