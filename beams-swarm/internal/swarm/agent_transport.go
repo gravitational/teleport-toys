@@ -147,8 +147,8 @@ func transportExpired(rec agentTransportRecord, now time.Time) bool {
 }
 
 // prepareAgentTransport creates a capability bound to one Beam and one run.
-// Teleport authenticates the owner. When Beam attribution traits are present
-// in the signed app JWT, the controller additionally binds them to this record.
+// Teleport signs the calling Beam's identity; the controller binds its Beam ID
+// to this record.
 func (c *Supervisor) prepareAgentTransport(m Member) AgentTransportConfig {
 	if c == nil || c.Run == nil || !onControllerBeam() {
 		return AgentTransportConfig{}
@@ -211,12 +211,9 @@ func (c *Supervisor) agentTransportLive(alias string) bool {
 }
 
 func signedTraitMatches(id teleportIdentity, key, want string) bool {
-	values := id.Traits[key]
-	if len(values) == 0 {
-		return true
-	}
-	for _, value := range values {
-		if strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(want)) {
+	want = strings.TrimSpace(want)
+	for _, value := range id.Traits[key] {
+		if want != "" && strings.EqualFold(strings.TrimSpace(value), want) {
 			return true
 		}
 	}
@@ -234,11 +231,6 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 			http.Error(w, "Teleport identity could not be verified.", http.StatusUnauthorized)
 			return
 		}
-		if strings.TrimSpace(auth.user) == "" || !sameOwner(id.User, auth.user) {
-			http.Error(w, "Teleport identity is not the swarm owner.", http.StatusForbidden)
-			return
-		}
-
 		var req agentExchangeRequest
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, agentTransportMaxBody))
 		dec.DisallowUnknownFields()
@@ -251,6 +243,11 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 		req.BeamUUID = strings.TrimSpace(req.BeamUUID)
 		if !safeRunID(req.RunID) || req.Alias == "" || req.BoardOffset < 0 {
 			http.Error(w, "invalid agent identity", http.StatusBadRequest)
+			return
+		}
+		// A researcher calls as its own Beam, bot-beam-<uuid>, with that uuid in a signed trait.
+		if !rosterIdentityOK(id.User, auth.user, req.BeamUUID) || !signedTraitMatches(id, beamIDTrait, req.BeamUUID) {
+			http.Error(w, "Teleport Beam identity does not match researcher capability", http.StatusForbidden)
 			return
 		}
 		rc, err := OpenRun(req.RunID)
@@ -269,14 +266,10 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 		}
 		tr, err := readAgentTransportRecord(rc, req.Alias)
 		if err != nil || tr.RunID != req.RunID || tr.Alias != req.Alias ||
-			(tr.BeamUUID != "" && tr.BeamUUID != req.BeamUUID) ||
+			tr.BeamUUID != req.BeamUUID ||
 			transportExpired(tr, time.Now()) ||
 			!capabilityMatches(tr.TokenSHA256, r.Header.Get(agentTransportHeader)) {
 			http.Error(w, "agent capability rejected", http.StatusForbidden)
-			return
-		}
-		if !signedTraitMatches(id, beamIDTrait, tr.BeamUUID) || !signedTraitMatches(id, beamAliasTrait, tr.Alias) {
-			http.Error(w, "Teleport Beam identity does not match researcher capability", http.StatusForbidden)
 			return
 		}
 		if exchangeRequestIdle(req) && req.State != "" {
@@ -285,7 +278,7 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 		if len(rc.Members) > 0 {
 			memberOK := false
 			for _, m := range rc.Members {
-				if m.Alias == req.Alias && (req.BeamUUID == "" || m.UUID == req.BeamUUID) {
+				if m.Alias == req.Alias && m.UUID == req.BeamUUID {
 					memberOK = true
 					break
 				}

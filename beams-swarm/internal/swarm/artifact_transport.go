@@ -99,9 +99,6 @@ func validateAgentCapabilityRequest(auth *teleportAuth, r *http.Request, runID, 
 	if err != nil {
 		return nil, agentTransportRecord{}, fmt.Errorf("Teleport identity could not be verified")
 	}
-	if strings.TrimSpace(auth.user) == "" || !sameOwner(id.User, auth.user) {
-		return nil, agentTransportRecord{}, fmt.Errorf("Teleport identity is not the swarm owner")
-	}
 	if !safeRunID(strings.TrimSpace(runID)) || strings.TrimSpace(alias) == "" {
 		return nil, agentTransportRecord{}, fmt.Errorf("invalid agent identity")
 	}
@@ -121,7 +118,7 @@ func validateAgentCapabilityRequest(auth *teleportAuth, r *http.Request, runID, 
 		!capabilityMatches(rec.TokenSHA256, r.Header.Get(agentTransportHeader)) {
 		return nil, agentTransportRecord{}, fmt.Errorf("agent capability rejected")
 	}
-	if !signedTraitMatches(id, beamIDTrait, rec.BeamUUID) || !signedTraitMatches(id, beamAliasTrait, rec.Alias) {
+	if !rosterIdentityOK(id.User, auth.user, rec.BeamUUID) || !signedTraitMatches(id, beamIDTrait, rec.BeamUUID) {
 		return nil, agentTransportRecord{}, fmt.Errorf("Teleport Beam identity does not match researcher capability")
 	}
 	return rc, rec, nil

@@ -35,9 +35,8 @@ func TestAgentExchangeBindsTeleportOwnerCapabilityAndAlias(t *testing.T) {
 	}
 
 	cluster := newTestCluster(t)
-	cluster.auth.user = "swarm"
 	h := dashboardHandler(&RunStore{root: t.TempDir()}, cluster.auth)
-	jwt := cluster.sign("ES256", "ec", cluster.claims("swarm", "researcher"))
+	jwt := beamToken(cluster, member.UUID, member.UUID)
 
 	exchange := func(alias, capability string) *httptest.ResponseRecorder {
 		body, err := json.Marshal(agentExchangeRequest{
@@ -95,20 +94,25 @@ func TestAgentExchangeRejectsDifferentTeleportOwner(t *testing.T) {
 	}
 	token, _ := newAgentCapability()
 	if err := writeAgentTransportRecord(rc, agentTransportRecord{
-		RunID: rc.ID, Alias: "alpha", TokenSHA256: capabilitySHA256(token),
+		RunID: rc.ID, Alias: "alpha", BeamUUID: "beam-alpha", TokenSHA256: capabilitySHA256(token),
 		Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	cluster := newTestCluster(t)
-	cluster.auth.user = "swarm"
 	h := dashboardHandler(&RunStore{root: t.TempDir()}, cluster.auth)
-	body, _ := json.Marshal(agentExchangeRequest{RunID: rc.ID, Alias: "alpha"})
-	req := published(http.MethodPost, agentTransportPath,
-		cluster.sign("ES256", "ec", cluster.claims("mallory", "researcher")), string(body))
-	req.Header.Set(agentTransportHeader, token)
-	if w := serve(h, req); w.Code != http.StatusForbidden {
-		t.Fatalf("different owner: %d %s", w.Code, w.Body)
+	body, _ := json.Marshal(agentExchangeRequest{RunID: rc.ID, Alias: "alpha", BeamUUID: "beam-alpha"})
+	for name, jwt := range map[string]string{
+		"another user":  cluster.sign("ES256", "ec", cluster.claims("mallory", "researcher")),
+		"another Beam":  beamToken(cluster, "beam-other", "beam-alpha"),
+		"wrong trait":   beamToken(cluster, "beam-alpha", "beam-other"),
+		"no Beam trait": cluster.sign("ES256", "ec", cluster.claims("bot-beam-beam-alpha", "swarm-researcher")),
+	} {
+		req := published(http.MethodPost, agentTransportPath, jwt, string(body))
+		req.Header.Set(agentTransportHeader, token)
+		if w := serve(h, req); w.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
 	}
 }
 
@@ -124,9 +128,8 @@ func TestAgentExchangeRejectsExpiredAndTerminatedCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	cluster := newTestCluster(t)
-	cluster.auth.user = "swarm"
 	h := dashboardHandler(&RunStore{root: t.TempDir()}, cluster.auth)
-	jwt := cluster.sign("ES256", "ec", cluster.claims("swarm", "researcher"))
+	jwt := beamToken(cluster, member.UUID, member.UUID)
 	token, _ := newAgentCapability()
 	write := func(expires time.Time) {
 		t.Helper()
@@ -159,39 +162,12 @@ func TestAgentExchangeRejectsExpiredAndTerminatedCapabilities(t *testing.T) {
 	}
 }
 
-func TestAgentExchangeUsesSignedBeamTraitsWhenPresent(t *testing.T) {
-	t.Setenv("BEAM_SWARM_DIR", t.TempDir())
-	rc, err := BeginRun("transport-trait-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	member := Member{Beam: core.Beam{Alias: "alpha", UUID: "beam-alpha", Owner: "swarm"}}
-	rc.Members = []Member{member}
-	if err := rc.SaveRecord(RunRecord{RunID: rc.ID, Members: rc.Members}); err != nil {
-		t.Fatal(err)
-	}
-	token, _ := newAgentCapability()
-	if err := writeAgentTransportRecord(rc, agentTransportRecord{
-		RunID: rc.ID, Alias: member.Alias, BeamUUID: member.UUID,
-		TokenSHA256: capabilitySHA256(token),
-		Expires:     time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	cluster := newTestCluster(t)
-	cluster.auth.user = "swarm"
-	claims := cluster.claims("swarm", "researcher")
-	claims["traits"] = map[string][]string{
-		beamIDTrait:    {"different-beam"},
-		beamAliasTrait: {member.Alias},
-	}
-	jwt := cluster.sign("ES256", "ec", claims)
-	body, _ := json.Marshal(agentExchangeRequest{RunID: rc.ID, Alias: member.Alias, BeamUUID: member.UUID})
-	req := published(http.MethodPost, agentTransportPath, jwt, string(body))
-	req.Header.Set(agentTransportHeader, token)
-	if w := serve(dashboardHandler(&RunStore{root: t.TempDir()}, cluster.auth), req); w.Code != http.StatusForbidden {
-		t.Fatalf("mismatched signed beam trait: %d %s", w.Code, w.Body)
-	}
+// beamToken is the app JWT a researcher Beam sends: its bot user and its
+// signed Beam ID trait.
+func beamToken(c *testCluster, beamID, trait string) string {
+	claims := c.claims("bot-beam-"+beamID, "swarm-researcher")
+	claims["traits"] = map[string][]string{beamIDTrait: {trait}}
+	return c.sign("ES256", "ec", claims)
 }
 
 func TestAgentStateTokenChangesWithControlAndBoard(t *testing.T) {
