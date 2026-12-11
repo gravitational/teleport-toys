@@ -350,12 +350,12 @@ func (g *budgetGateway) forwardFree(w http.ResponseWriter, r *http.Request, prov
 }
 
 type gatewayUsage struct {
-	input, output, cacheRead, cacheWrite   int64
-	inputSeen, outputSeen, complete, valid bool
+	input, output, cacheRead, cacheWrite     int64
+	inputSeen, outputSeen, complete, invalid bool
 }
 
 func (u gatewayUsage) measured() bool {
-	return u.complete && u.inputSeen && u.outputSeen && u.valid
+	return u.complete && u.inputSeen && u.outputSeen && !u.invalid
 }
 
 func (u *gatewayUsage) consume(provider string, data []byte) {
@@ -384,7 +384,7 @@ func (u *gatewayUsage) consume(provider string, data []byte) {
 		if v, ok := usage[key]; ok {
 			n, ok := v.(float64)
 			if !ok || n < 0 || n > 1e9 || n != math.Trunc(n) {
-				u.valid = false
+				u.invalid = true
 				return
 			}
 			*dest = int64(n)
@@ -392,9 +392,6 @@ func (u *gatewayUsage) consume(provider string, data []byte) {
 				*seen = true
 			}
 		}
-	}
-	if !u.inputSeen && !u.outputSeen {
-		u.valid = true
 	}
 	read("input_tokens", &u.input, &u.inputSeen)
 	read("output_tokens", &u.output, &u.outputSeen)
@@ -407,7 +404,7 @@ func (u *gatewayUsage) consume(provider string, data []byte) {
 				if v, ok := details[key]; ok {
 					n, ok := v.(float64)
 					if !ok || n < 0 || n > float64(u.input) || math.Trunc(n) != n {
-						u.valid = false
+						u.invalid = true
 					} else {
 						*dest = int64(n)
 					}
@@ -415,7 +412,7 @@ func (u *gatewayUsage) consume(provider string, data []byte) {
 			}
 		}
 		if u.cacheRead+u.cacheWrite > u.input {
-			u.valid = false
+			u.invalid = true
 		} else {
 			u.input -= u.cacheRead + u.cacheWrite
 		}

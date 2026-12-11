@@ -778,3 +778,51 @@ func TestUnbudgetedGuestSkipsGatewayAndPreservesProviderRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayUsageAndCost(t *testing.T) {
+	priced := ModelPricing{InputUSD: 2, OutputUSD: 10, CacheReadUSD: 0.5, CacheWriteUSD: 3}
+	for _, tc := range []struct {
+		name, provider string
+		price          ModelPricing
+		frames         []string
+		want           int64 // microUSD; -1 means unmeasured
+	}{
+		{"claude stream", "claude", priced, []string{
+			`{"type":"message_start","message":{"usage":{"input_tokens":700,"output_tokens":0,"cache_read_input_tokens":200,"cache_creation_input_tokens":100}}}`,
+			`{"type":"message_delta","usage":{"output_tokens":100}}`, `{"type":"message_stop"}`}, 2800},
+		{"codex json disjoint cache", "codex", priced, []string{`{"usage":{"input_tokens":1000,"output_tokens":100,"input_tokens_details":{"cached_tokens":200,"cache_write_tokens":100}}}`}, 2800},
+		{"codex incomplete is finished", "codex", priced, []string{`{"type":"response.incomplete","response":{"usage":{"input_tokens":100,"output_tokens":10}}}`}, 300},
+		{"unset cache prices charge input", "claude", ModelPricing{InputUSD: 2, OutputUSD: 10}, []string{`{"type":"message","usage":{"input_tokens":100,"output_tokens":10,"cache_read_input_tokens":50,"cache_creation_input_tokens":50}}`}, 500},
+		{"negative output", "claude", priced, []string{`{"type":"message","usage":{"input_tokens":10,"output_tokens":-1000000}}`}, -1},
+		{"invalid count is not forgotten", "claude", priced, []string{
+			`{"type":"message_start","message":{"usage":{"output_tokens":-1000000}}}`,
+			`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`, `{"type":"message_stop"}`}, -1},
+		{"fractional tokens", "claude", priced, []string{`{"type":"message","usage":{"input_tokens":10.5,"output_tokens":5}}`}, -1},
+		{"codex cache above input", "codex", priced, []string{`{"usage":{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":40}}}`}, -1},
+		{"codex negative cache", "codex", priced, []string{`{"usage":{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cached_tokens":-5}}}`}, -1},
+		{"missing output", "claude", priced, []string{`{"type":"message","usage":{"input_tokens":10}}`}, -1},
+		{"stream never stopped", "claude", priced, []string{`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":5}}}`}, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var u gatewayUsage
+			for _, f := range tc.frames {
+				u.consume(tc.provider, []byte(f))
+			}
+			got := int64(-1)
+			if u.measured() {
+				got = gatewayCost(tc.price, u)
+			}
+			if got != tc.want {
+				t.Fatalf("cost = %d, want %d (usage %+v)", got, tc.want, u)
+			}
+		})
+	}
+}
+
+func TestLatestBudgetPrefersTheNewerSnapshot(t *testing.T) {
+	older := &BudgetSnapshot{Updated: "2026-10-05T10:00:00Z", EstimatedUSD: 1}
+	newer := &BudgetSnapshot{Updated: "2026-10-05T10:00:01.5Z", EstimatedUSD: 2}
+	if latestBudget(older, newer) != newer || latestBudget(newer, older) != newer || latestBudget(nil, older) != older || latestBudget(older, nil) != older {
+		t.Fatal("latestBudget kept a stale snapshot")
+	}
+}
