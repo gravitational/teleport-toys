@@ -18,7 +18,7 @@ import (
 )
 
 func testBudgetConfig(limit float64) guestBudget {
-	return guestBudget{RunID: "run-budget001", LimitUSD: limit, Policy: BudgetPolicy{AgentBudgetUSD: limit, MaxOutputTokens: 128, MaxInputTokens: 128000,
+	return guestBudget{RunID: "run-budget001", LimitUSD: limit, Policy: BudgetPolicy{AgentBudgetUSD: limit,
 		Models: map[string]ModelPricing{"codex/test-model": {InputUSD: 2, OutputUSD: 10, CacheReadUSD: 0.5, CacheWriteUSD: 3}, "claude/test-model": {InputUSD: 2, OutputUSD: 10, CacheReadUSD: 0.5, CacheWriteUSD: 3}}}}
 }
 
@@ -548,7 +548,6 @@ func TestBudgetForwardsImagesWithoutAnyTokenCountPreflight(t *testing.T) {
 			}))
 			defer upstream.Close()
 			cfg := testBudgetConfig(1)
-			cfg.Policy.MaxInputTokens = 1 // Legacy field cannot reject media.
 			g, _ := testGateway(t, cfg, upstream)
 			w := httptest.NewRecorder()
 			g.ServeHTTP(w, httptest.NewRequest("POST", route, strings.NewReader(string(body))))

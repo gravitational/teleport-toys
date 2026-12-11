@@ -25,11 +25,9 @@ func isBudgetLimitError(err error) bool {
 // Budgets track best-effort inference cost at explicitly configured rates. They
 // are cooperative guardrails, not a billing authority or an OS security boundary.
 type BudgetPolicy struct {
-	AgentBudgetUSD  float64                 `yaml:"agent_budget_usd,omitempty" json:"agent_budget_usd,omitempty"`
-	MaxOutputTokens int64                   `yaml:"max_output_tokens,omitempty" json:"max_output_tokens,omitempty"` // Legacy field; output limits are left to the model harness.
-	MaxInputTokens  int64                   `yaml:"max_input_tokens,omitempty" json:"max_input_tokens,omitempty"`   // Legacy field; best-effort admission does not count inputs.
-	PricingFile     string                  `yaml:"pricing_file,omitempty" json:"pricing_file,omitempty"`
-	Models          map[string]ModelPricing `yaml:"models,omitempty" json:"models"`
+	AgentBudgetUSD float64                 `yaml:"agent_budget_usd,omitempty" json:"agent_budget_usd,omitempty"`
+	PricingFile    string                  `yaml:"pricing_file,omitempty" json:"pricing_file,omitempty"`
+	Models         map[string]ModelPricing `yaml:"models,omitempty" json:"models"`
 }
 
 type ModelPricing struct {

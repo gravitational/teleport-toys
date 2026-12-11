@@ -160,9 +160,7 @@ reservations fill the rest of the allowance waits for them to settle. The
 gateway does not call a token-count API or estimate input or image tokens. Images
 and text are forwarded normally, and complete streamed/JSON usage is charged
 after the response using disjoint token/cache categories. Output and reasoning
-limits are left to the model harness and provider. The former `max_output_tokens`
-and `max_input_tokens` budget fields are accepted for older experiment files but
-no longer enforced.
+limits are left to the model harness and provider.
 
 Admission and charging share a durable ledger across the root, workers, and
 fallbacks. A lone request is admitted whatever its reservation, and input cost is
