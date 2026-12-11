@@ -271,3 +271,24 @@ func TestFailedSuccessorInstallRetriesOnTheSameBeam(t *testing.T) {
 		}
 	}
 }
+
+func TestControllerShellFindsTheStoreOutsideACheckout(t *testing.T) {
+	home := t.TempDir()
+	old := remoteSwarmHome
+	remoteSwarmHome = home
+	t.Cleanup(func() { remoteSwarmHome = old })
+	for _, k := range []string{"BEAM_SWARM_DIR", "SWARM_CONTROLLER_BEAM", "BEAM_ALIAS", "BEAM_ID"} {
+		t.Setenv(k, "")
+	}
+	t.Chdir(t.TempDir())
+	if _, err := SwarmDir(); err == nil || onControllerBeam() {
+		t.Fatal("a plain directory is not a controller")
+	}
+	mustWrite(t, filepath.Join(home, ".swarm", "swarm.json"), "{}")
+	if dir, err := SwarmDir(); err != nil || dir != filepath.Join(home, ".swarm") {
+		t.Fatalf("store %q %v", dir, err)
+	}
+	if got := storeExperimentsDir(); got != filepath.Join(home, ".swarm", experimentsDir) {
+		t.Fatalf("catalog %q", got)
+	}
+}

@@ -166,6 +166,10 @@ func SwarmDir() (string, error) {
 	}
 	root, err := core.FindRepoRoot()
 	if err != nil {
+		// Outside a checkout on the controller, use the store swarm init made there.
+		if onControllerBeam() {
+			return remoteDataDir(), nil
+		}
 		return "", err
 	}
 	return filepath.Join(root, ".swarm"), nil

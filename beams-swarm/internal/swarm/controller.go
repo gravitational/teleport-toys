@@ -22,11 +22,11 @@ const (
 	roleStandby   = "standby"
 	roleHandedOff = "handed_off"
 
-	remoteSwarmHome = "/home/beams/swarm"
-	remoteListen    = "127.0.0.1:8080"
+	remoteListen = "127.0.0.1:8080"
 )
 
 var (
+	remoteSwarmHome            = "/home/beams/swarm" // a var so tests can point it at a temp dir
 	drainLead                  = 2 * time.Hour
 	successorLead              = 3 * time.Hour
 	handoverPoll               = 20 * time.Second
@@ -115,7 +115,9 @@ func onControllerBeam() bool {
 			return true
 		}
 	}
-	return false
+	// A shell on the controller may not carry those variables; swarm init left its store here.
+	_, err := os.Stat(filepath.Join(remoteDataDir(), "swarm.json"))
+	return err == nil
 }
 
 func selfBeamName() string {
