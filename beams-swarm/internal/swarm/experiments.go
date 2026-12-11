@@ -32,7 +32,12 @@ func (c *Supervisor) sharedObjective(goal string) (id string, checks CheckSet, b
 		if bound == "" {
 			bound = ch.agentGoal()
 		}
-		return id, ch.guestChecks(), bound
+		guest := ch.guestChecks()
+		// The guest reports a candidate; only the supervisor's recheck knows the expected value.
+		for i := range guest.Checks {
+			guest.Checks[i].Contains = ""
+		}
+		return id, guest, bound
 	}
 	if goal == "" {
 		goal = "Achieve the objective in this environment."

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -448,6 +449,36 @@ func TestOrchestrateUsesRosterAndPersistsGuestConfirmations(t *testing.T) {
 	book, _ := loadLeases()
 	if len(book.Beams) != 0 {
 		t.Fatal("leases were not released after acknowledged termination")
+	}
+}
+
+func TestGuestNeverReceivesTheExpectedValue(t *testing.T) {
+	// The recheck reads "independently observed local result" from the Beam.
+	for want, verdict := range map[string]string{"independently observed": "pass", "beam-swarm-smoke-ok": "fail"} {
+		c := fakeSupervisor(t, func(context.Context, string) (Result, error) { return fakeWork(VerdictPass), nil })
+		c.Experiment.Verifier.Checks[0].Contains = want
+		var mu sync.Mutex
+		var sent strings.Builder
+		original := c.Client.transport
+		c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
+			if len(args) > 3 && args[1] == "scp" && (strings.HasSuffix(args[3], "task.json") || strings.HasSuffix(args[3], "identity.json")) {
+				data, _ := os.ReadFile(args[2])
+				mu.Lock()
+				sent.Write(data)
+				mu.Unlock()
+			}
+			return original(ctx, args, d)
+		}
+		if err := c.Orchestrate(context.Background(), ""); err != nil {
+			t.Fatal(err)
+		}
+		// task.json and identity.json for both researchers carry the check, never its value.
+		if body := sent.String(); strings.Contains(body, want) || strings.Count(body, "/tmp/local-result") < 4 {
+			t.Fatalf("guest files: %s", body)
+		}
+		if rec, err := c.Run.LoadRecord(); err != nil || rec.Verdict != verdict {
+			t.Fatalf("contains %q: record %+v %v", want, rec, err)
+		}
 	}
 }
 

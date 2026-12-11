@@ -372,6 +372,9 @@ Check types:
 
 Per-check `scope` may override the verifier scope (`guest`, `supervisor`, `external`).
 
+Researcher Beams receive their guest checks without `contains`. The guest reports a
+candidate pass, and the supervisor rechecks it with the full check, `contains` included.
+
 ### `graders`
 
 Extra scores. They never replace the primary verdict. `type` must be `verifier`.
