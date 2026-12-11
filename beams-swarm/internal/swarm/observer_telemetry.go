@@ -197,7 +197,6 @@ func (s *RunStore) attachObserverTelemetry(v *RunView, rec RunRecord, active boo
 			a.Usage = a.RootUsage.add(a.WorkerUsage)
 		}
 		a.TokenStatus, a.CostStatus = a.Usage.TokenStatus(), a.Usage.CostStatus()
-		a.Budget = budgetWithUsage(a.Budget, a.Usage)
 		sort.SliceStable(a.Subagents, func(i, j int) bool { return a.Subagents[i].Started < a.Subagents[j].Started })
 	}
 }

@@ -182,8 +182,7 @@ finalized report; response bodies are not stored in the budget ledger. Usage and
 restart, and a retry cannot reset or enlarge its original allowance.
 An invocation with no gateway traffic is recorded as `untracked_invocations`
 with `budget_gateway_untracked`. Its request count and spend are unknown, even
-if the harness separately reports a cost. Dashboard views also identify this
-gap in older zero-request ledgers; they do not reconstruct or invent charges.
+if the harness separately reports a cost.
 
 Unknown models, unsupported inference routes, and invalid accounting stop with
 a budget error. OpenAI Responses and Anthropic Messages generation are supported.

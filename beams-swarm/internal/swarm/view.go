@@ -527,7 +527,6 @@ func (s *RunStore) Follow(ctx context.Context, w io.Writer, id string, fromStart
 }
 
 func (s *RunStore) viewRecord(rec RunRecord) RunView {
-	rec = recordBudgetAccounting(rec)
 	id := rec.RunID
 	ctrl := s.readControl(id)
 	snap := experimentSnap{}
@@ -782,7 +781,6 @@ func counted(n int, one, many string) string {
 }
 
 func summaryOf(rec RunRecord, ctrl RunControl) RunSummary {
-	rec = recordBudgetAccounting(rec)
 	experiment := strings.TrimSpace(rec.ExperimentID)
 	if experiment == "" {
 		experiment = "-"

@@ -283,27 +283,3 @@ func TestBudgetDetectsUntrackedInvocationWithoutInventingSpend(t *testing.T) {
 		})
 	}
 }
-
-func TestLegacyZeroLedgersAreUnknownInDashboardAndHistory(t *testing.T) {
-	root := t.TempDir()
-	id := "run-budgetlegacy"
-	b := &BudgetSnapshot{RunID: id, LimitUSD: 5, RemainingUSD: 5}
-	r := RunRecord{RunID: id, Agents: 1, TerminatedAt: "2026-10-05T19:44:52Z", TerminationReason: "deadline", Budget: &BudgetSnapshot{RunID: id, LimitUSD: 20, RemainingUSD: 20}, Researchers: []ResearcherRecord{{Alias: "alpha", Finished: "2026-10-05T19:43:49Z", Budget: b, Usage: Usage{Attempts: 1, CostReported: true, CostUSD: 0.74}}}, Summary: &SummaryRecord{Master: "alpha", Status: "completed", Report: "Original summary", Budget: b, Usage: Usage{Attempts: 1}}}
-	data, _ := json.Marshal(r)
-	mustWrite(t, filepath.Join(root, "runs", id, "run.json"), string(data))
-	s := &RunStore{root: root}
-	v, err := s.View(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Budget.UntrackedInvocations != 2 || v.Researchers[0].Budget.UntrackedInvocations != 1 || v.Summary.Budget.UntrackedInvocations != 1 || v.Researchers[0].Usage.CostUSD != 0.74 {
-		t.Fatalf("legacy gap hidden or native cost changed: %+v", v.Budget)
-	}
-	rows, err := s.List()
-	if err != nil || len(rows) != 1 || rows[0].Budget.UntrackedInvocations != 2 {
-		t.Fatalf("history gap hidden: %+v %v", rows, err)
-	}
-	if b.UntrackedInvocations != 0 {
-		t.Fatal("read-only annotation mutated original ledger")
-	}
-}
