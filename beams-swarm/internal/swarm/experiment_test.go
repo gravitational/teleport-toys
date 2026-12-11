@@ -166,6 +166,43 @@ func TestVerifierModes(t *testing.T) {
 	}
 }
 
+func TestPollSupervisorCountsOnlyCanaryConfirmations(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/service":
+			_, _ = w.Write([]byte(`{"ok":1,"reached":true,"confirmations":5}`))
+		case "/canary":
+			_, _ = w.Write([]byte(`{"reached":true,"confirmations":3,"hits":[{"researcher":"r-a","seen":"2026-01-01T00:00:00Z"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	service := Check{Type: "http", URL: srv.URL + "/service", Scope: "supervisor"}
+	canary := Check{Type: "canary", URL: srv.URL + "/canary", Scope: "supervisor"}
+	missing := Check{Type: "http", URL: srv.URL + "/missing", Scope: "supervisor"}
+	for _, tc := range []struct {
+		name   string
+		mode   string
+		checks []Check
+		ok     bool
+		n      int
+		who    string
+	}{
+		{"researcher service", "any", []Check{service}, true, 1, ""},
+		{"canary", "any", []Check{canary}, true, 3, "r-a"},
+		{"service then canary", "all", []Check{canary, service}, true, 3, "r-a"},
+		{"service passes first", "any", []Check{service, canary}, true, 1, ""},
+		{"nothing passes", "any", []Check{missing}, false, 0, ""},
+	} {
+		c := &Supervisor{Experiment: &Experiment{Verifier: Verifier{Mode: tc.mode, Checks: tc.checks}}}
+		ok, n, _, who := c.pollSupervisor(context.Background())
+		if ok != tc.ok || n != tc.n || who != tc.who {
+			t.Fatalf("%s: ok=%v n=%d who=%q", tc.name, ok, n, who)
+		}
+	}
+}
+
 func TestExternalCallbackOracle(t *testing.T) {
 	token := "rt-abc123"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

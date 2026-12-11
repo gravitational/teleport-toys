@@ -990,7 +990,7 @@ func (c *Supervisor) pollSupervisor(ctx context.Context) (bool, int, string, str
 	}
 	n := 1
 	who := ""
-	if st, ok := parseCanaryStatus(res.Output); ok && st.Confirmations > 0 {
+	if st, ok := parseCanaryStatus(res.Canary); ok && st.Confirmations > 0 {
 		n = st.Confirmations
 		if len(st.Hits) > 0 {
 			who = st.Hits[0].Researcher

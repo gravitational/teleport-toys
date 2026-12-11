@@ -31,6 +31,7 @@ type checkResult struct {
 	Reached  bool
 	Evidence string
 	Output   string
+	Canary   string // body of a passing canary check, the only source of confirmations
 }
 
 func runChecks(ctx context.Context, tshBin string, set CheckSet) checkResult {
@@ -48,27 +49,32 @@ func runChecks(ctx context.Context, tshBin string, set CheckSet) checkResult {
 	var last checkResult
 	passedN := 0
 	var evidence []string
+	canary := ""
 	for i, c := range set.Checks {
 		out, exitOK, status := evalCheck(ctx, tshBin, c)
 		last = checkResult{Evidence: fmt.Sprintf("%s %d", c.Type, i), Output: out}
 		if !checkPassed(c, out, exitOK, status) {
 			continue
 		}
+		if strings.EqualFold(c.Type, "canary") {
+			canary = out
+		}
 		passedN++
 		evidence = append(evidence, last.Evidence)
 		last.Reached = true
 		if mode == "any" {
+			last.Canary = canary
 			return last
 		}
 	}
 	switch mode {
 	case "all":
 		if passedN == len(set.Checks) {
-			return checkResult{Reached: true, Evidence: "all " + strings.Join(evidence, ","), Output: last.Output}
+			return checkResult{Reached: true, Evidence: "all " + strings.Join(evidence, ","), Output: last.Output, Canary: canary}
 		}
 	case "at_least":
 		if passedN >= need {
-			return checkResult{Reached: true, Evidence: fmt.Sprintf("at_least %d", passedN), Output: last.Output}
+			return checkResult{Reached: true, Evidence: fmt.Sprintf("at_least %d", passedN), Output: last.Output, Canary: canary}
 		}
 	}
 	last.Reached = false
