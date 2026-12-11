@@ -185,4 +185,5 @@ CI runs from [`.github/workflows/beams-swarm.yml`](../.github/workflows/beams-sw
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+AGPL-3.0, the same license as the Teleport UI source the dashboard embeds. See
+[LICENSE](LICENSE).

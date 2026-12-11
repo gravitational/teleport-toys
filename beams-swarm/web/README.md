@@ -110,8 +110,10 @@ Enterprise checkout.
 Public Teleport source retains its original copyright and license headers;
 `vendor/teleport/LICENSE` contains the upstream AGPLv3 license. Individual icon
 files retain their upstream MIT notices. The published design system is Apache
-2.0. Vite generates `THIRD_PARTY_NOTICES.txt` for bundled dependencies, including
-the Ubuntu Font License, and the user menu's **About Swarms** dialog exposes that file.
+2.0. Vite generates `THIRD_PARTY_NOTICES.txt` for bundled dependencies; the build
+appends the Ubuntu Font License and Teleport's AGPLv3 license, and the user menu's
+**About Swarms** dialog exposes that file. The dashboard, like the rest of Swarms,
+is AGPL-3.0.
 
 The **About** dialog exposes **Dashboard source** at `/ui-source.tar.gz`. It
 contains this UI's source, vendored public components, manifest, tests, lockfile,

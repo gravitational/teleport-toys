@@ -67,10 +67,12 @@ if (process.argv[2] === 'stash') {
   if (existsSync(archive)) copyFileSync(archive, stash); else rmSync(stash, { force: true });
   process.exit(0);
 }
-// Vite's notice collector covers JavaScript modules. The font assets need their
-// own license as well, because their stylesheet is not part of that module list.
+// Vite's notice collector covers npm packages imported as JavaScript. The font
+// stylesheet and the vendored Teleport source are not in that list.
 const noticePath = join(output, 'THIRD_PARTY_NOTICES.txt');
-writeFileSync(noticePath, readFileSync(noticePath, 'utf8') + '\n## Ubuntu font assets (@fontsource/ubuntu)\n\n' + readFileSync(join(root, 'node_modules/@fontsource/ubuntu/LICENSE'), 'utf8'));
+writeFileSync(noticePath, readFileSync(noticePath, 'utf8')
+  + '\n## Ubuntu font assets (@fontsource/ubuntu)\n\n' + readFileSync(join(root, 'node_modules/@fontsource/ubuntu/LICENSE'), 'utf8')
+  + '\n\n## Teleport UI source in vendor/teleport, Copyright (C) Gravitational, Inc. (AGPL-3.0-or-later)\n\n' + readFileSync(join(root, 'vendor/teleport/LICENSE'), 'utf8'));
 const chunks = [];
 files.push('THIRD_PARTY_NOTICES.txt');
 for (const file of files.sort()) {

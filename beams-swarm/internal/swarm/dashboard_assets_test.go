@@ -40,7 +40,7 @@ func TestEmbeddedDashboardShipsOfflineAssetsAndSources(t *testing.T) {
 		t.Fatal("dashboard requires externally hosted fonts or assets")
 	}
 	notices := string(dashboardAsset("THIRD_PARTY_NOTICES.txt"))
-	for _, name := range []string{"@gravitational/design-system", "Apache License", "UBUNTU FONT LICENCE"} {
+	for _, name := range []string{"@gravitational/design-system", "Apache License", "UBUNTU FONT LICENCE", "GNU AFFERO GENERAL PUBLIC LICENSE"} {
 		if !strings.Contains(notices, name) {
 			t.Errorf("bundled dependency notice missing %s", name)
 		}
