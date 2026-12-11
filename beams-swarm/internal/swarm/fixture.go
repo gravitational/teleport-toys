@@ -156,8 +156,6 @@ func (c *Supervisor) teardownLab(ctx context.Context) error {
 	c.lab.files = nil
 	if c.lab.canary != nil {
 		c.lab.canary.Drop(c.RunToken)
-	} else if c.lab.base != "" && c.RunToken != "" {
-		note(postCanary(ctx, http.MethodDelete, c.lab.base+"/v1/run/"+c.RunToken))
 	}
 	if c.lab.server != nil {
 		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)

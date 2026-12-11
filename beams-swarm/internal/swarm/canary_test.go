@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,44 @@ func TestCanaryCountsDistinctResearchers(t *testing.T) {
 	loaded := again.status("rt-lab")
 	if loaded.Confirmations != 2 {
 		t.Fatalf("persisted %+v", loaded)
+	}
+}
+
+func TestCanaryResearchersCannotRegisterOrDelete(t *testing.T) {
+	s := NewCanary()
+	if !s.Open("rt-lab") || !s.Allow("rt-lab", []string{"r-one"}) {
+		t.Fatal("supervisor setup")
+	}
+	if s.Allow("rt-lab", []string{"f1", "f2"}) {
+		t.Fatal("a second researcher list was accepted")
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPost, "/v1/run/rt-lab/hit", `{"researcher":"r-one"}`, http.StatusOK},
+		{http.MethodPost, "/v1/run/rt-lab/researchers", `{"researchers":["f1","f2"]}`, http.StatusNotFound},
+		{http.MethodPost, "/v1/run/rt-lab/hit", `{"researcher":"f1"}`, http.StatusNotFound},
+		{http.MethodDelete, "/v1/run/rt-lab", "", http.StatusNotFound},
+		{http.MethodPost, "/v1/run/rt-lab/open", "", http.StatusNotFound},
+	} {
+		req, err := http.NewRequest(tc.method, srv.URL+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Fatalf("%s %s: status %d, want %d", tc.method, tc.path, resp.StatusCode, tc.want)
+		}
+	}
+	if st := s.status("rt-lab"); st.Confirmations != 1 || st.Hits[0].Researcher != "r-one" {
+		t.Fatalf("status %+v", st)
 	}
 }
 

@@ -100,12 +100,11 @@ func (s *Canary) Allow(token string, ids []string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	run, ok := s.runs[token]
-	if !ok {
+	// The supervisor registers once per run; a later list could add forged ids.
+	if !ok || len(run.allow) > 0 {
 		return false
 	}
-	if run.allow == nil {
-		run.allow = map[string]struct{}{}
-	}
+	run.allow = map[string]struct{}{}
 	n := 0
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
@@ -128,13 +127,12 @@ func (s *Canary) Drop(token string) {
 	delete(s.runs, token)
 }
 
+// Handler serves the researcher routes only. An in-process supervisor calls
+// Open, Allow and Drop directly.
 func (s *Canary) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/run/{token}/open", s.handleOpen)
-	mux.HandleFunc("POST /v1/run/{token}/researchers", s.handleAllow)
 	mux.HandleFunc("POST /v1/run/{token}/hit", s.handleHit)
 	mux.HandleFunc("GET /v1/run/{token}/status", s.handleStatus)
-	mux.HandleFunc("DELETE /v1/run/{token}", s.handleDrop)
 	mux.HandleFunc("GET /v1/run/{token}/hit", methodNotAllowed)
 	mux.HandleFunc("POST /hit/{token}", s.handleHit)
 	mux.HandleFunc("GET /status/{token}", s.handleStatus)
@@ -162,16 +160,6 @@ func (s *Canary) handleAllow(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Canary) handleDrop(w http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
-	if !validCanaryToken(token) {
-		http.NotFound(w, r)
-		return
-	}
-	s.Drop(token)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -351,7 +339,15 @@ func ServeCanary(ctx context.Context, listen, dir string) error {
 	}
 	canary := NewCanary()
 	canary.persistDir = strings.TrimSpace(dir)
-	srv := &http.Server{Addr: listen, Handler: canary.Handler()}
+	// Researchers share this listener: open is a no-op on a known token, Allow
+	// refuses a second list, and no route deletes hits.
+	// shortcut: runs stay in memory until restart, and a restart without --dir lets
+	// anyone who knows a token reopen and register it; add supervisor-only auth then.
+	mux := http.NewServeMux()
+	mux.Handle("/", canary.Handler())
+	mux.HandleFunc("POST /v1/run/{token}/open", canary.handleOpen)
+	mux.HandleFunc("POST /v1/run/{token}/researchers", canary.handleAllow)
+	srv := &http.Server{Addr: listen, Handler: mux}
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
