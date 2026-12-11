@@ -793,6 +793,8 @@ func TestGatewayUsageAndCost(t *testing.T) {
 		{"codex json disjoint cache", "codex", priced, []string{`{"usage":{"input_tokens":1000,"output_tokens":100,"input_tokens_details":{"cached_tokens":200,"cache_write_tokens":100}}}`}, 2800},
 		{"codex incomplete is finished", "codex", priced, []string{`{"type":"response.incomplete","response":{"usage":{"input_tokens":100,"output_tokens":10}}}`}, 300},
 		{"unset cache prices charge input", "claude", ModelPricing{InputUSD: 2, OutputUSD: 10}, []string{`{"type":"message","usage":{"input_tokens":100,"output_tokens":10,"cache_read_input_tokens":50,"cache_creation_input_tokens":50}}`}, 500},
+		{"null fields are unreported", "claude", priced, []string{`{"type":"message","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":null}}`}, 70},
+		{"codex null cache detail", "codex", priced, []string{`{"usage":{"input_tokens":10,"output_tokens":5,"input_tokens_details":{"cached_tokens":null}}}`}, 70},
 		{"negative output", "claude", priced, []string{`{"type":"message","usage":{"input_tokens":10,"output_tokens":-1000000}}`}, -1},
 		{"invalid count is not forgotten", "claude", priced, []string{
 			`{"type":"message_start","message":{"usage":{"output_tokens":-1000000}}}`,

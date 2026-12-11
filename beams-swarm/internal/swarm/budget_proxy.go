@@ -379,9 +379,9 @@ func (u *gatewayUsage) consume(provider string, data []byte) {
 	if usage == nil {
 		return
 	}
-	// Only explicitly reported nonnegative integer categories are usable.
+	// Only explicitly reported nonnegative integer categories are usable; null means not reported.
 	read := func(key string, dest *int64, seen *bool) {
-		if v, ok := usage[key]; ok {
+		if v, ok := usage[key]; ok && v != nil {
 			n, ok := v.(float64)
 			if !ok || n < 0 || n > 1e9 || n != math.Trunc(n) {
 				u.invalid = true
@@ -401,7 +401,7 @@ func (u *gatewayUsage) consume(provider string, data []byte) {
 	} else {
 		if details, ok := usage["input_tokens_details"].(map[string]any); ok {
 			for key, dest := range map[string]*int64{"cached_tokens": &u.cacheRead, "cache_write_tokens": &u.cacheWrite} {
-				if v, ok := details[key]; ok {
+				if v, ok := details[key]; ok && v != nil {
 					n, ok := v.(float64)
 					if !ok || n < 0 || n > float64(u.input) || math.Trunc(n) != n {
 						u.invalid = true
