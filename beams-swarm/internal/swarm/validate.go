@@ -214,11 +214,8 @@ func guestCheckResult(res Result, err error) (string, bool, int, error) {
 	if err != nil && res.Stdout == "" && res.Stderr == "" {
 		return "", false, 0, err
 	}
-	text := res.Stdout
-	if text == "" {
-		text = res.Stderr
-	}
-	return text, err == nil && res.Code == 0, res.Code, nil
+	// Stderr is tsh and shell noise, never the file or program output.
+	return res.Stdout, err == nil && res.Code == 0, res.Code, nil
 }
 
 func (c *Supervisor) evalGuestCheck(ctx context.Context, alias string, check Check) (string, bool, int, error) {

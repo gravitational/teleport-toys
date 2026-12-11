@@ -557,8 +557,8 @@ func (c *Supervisor) runExecStep(ctx context.Context, s Step) error {
 	if c == nil || c.Experiment == nil || !c.Experiment.trusted {
 		return fmt.Errorf("exec fixture requires a trusted local experiment")
 	}
-	if !chTrustedArgv(s.Argv) {
-		return fmt.Errorf("exec fixture needs argv")
+	if err := validArgv(s.Argv); err != nil {
+		return fmt.Errorf("exec fixture: %w", err)
 	}
 	dir := c.Experiment.sourceDir
 	if strings.TrimSpace(dir) == "" {

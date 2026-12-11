@@ -189,6 +189,8 @@ func runOutcome(in outcomeInput) OutcomeView {
 		return OutcomeView{Key: "supervisor_lost", Label: "Supervisor lost", Tone: "danger", Detail: "The supervisor process exited before the swarm finished. Swarm stopped its researchers afterwards and released the Beams. Partial reports are kept.", Next: "Launch the experiment again.", Cleanup: rec.Cleanup}
 	case "broker_failure":
 		return OutcomeView{Key: "broker_failure", Label: "Messages failed", Tone: "danger", Detail: "Board messages between researchers stopped being delivered, so this result is not valid.", Next: "Launch the experiment again."}
+	case "researcher_error":
+		return OutcomeView{Key: "researcher_error", Label: "Researchers failed", Tone: "danger", Detail: "No researcher returned a result, so this result is not valid.", Next: "Check the researcher logs, then launch the experiment again."}
 	case "verification_error":
 		return OutcomeView{Key: "check_error", Label: "Check failed to run", Tone: "danger", Detail: "The verifier could not check a reported result, so the outcome is unknown.", Next: "Check the experiment's verifier, then launch it again."}
 	case "halt":

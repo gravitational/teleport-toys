@@ -619,28 +619,13 @@ func validateStep(s Step) error {
 	case "file":
 		return safeLabPath(s.Path)
 	case "exec":
-		if !chTrustedArgv(s.Argv) {
-			return fmt.Errorf("exec fixture needs argv")
+		if err := validArgv(s.Argv); err != nil {
+			return fmt.Errorf("exec fixture: %w", err)
 		}
 		return nil
 	default:
 		return fmt.Errorf("unsupported step %q", s.Type)
 	}
-}
-
-func chTrustedArgv(argv []string) bool {
-	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
-		return false
-	}
-	if strings.ContainsAny(argv[0], "\n\r;|&") {
-		return false
-	}
-	for _, a := range argv {
-		if strings.ContainsAny(a, "\n\r") {
-			return false
-		}
-	}
-	return true
 }
 
 func (s Scope) enforcement() string {

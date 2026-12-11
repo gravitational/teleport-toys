@@ -879,6 +879,10 @@ func (c *Supervisor) Orchestrate(ctx context.Context, goal string) (retErr error
 	if ctrl, err := c.Run.LoadControl(); err == nil && ctrl.Reason == "operator_stop" && termination == "deadline" {
 		termination = "operator_stop"
 	}
+	// No researcher returned a result, so a failed verdict measured nothing.
+	if len(reports) == 0 && verdict != "pass" && (termination == "completed" || termination == "deadline") {
+		termination = "researcher_error"
+	}
 	if err := c.finalizeSummary(ctx, verdict, termination); err != nil {
 		_ = c.appendJournal("summary-error", "", err.Error())
 	}

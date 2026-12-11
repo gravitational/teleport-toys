@@ -44,6 +44,8 @@ the experiment's supervisor-held guest-check definitions, without asking the
 guest runtime to grade itself. A rejected claim earns no confirmation or points.
 Recognized transport failures and interrupted rechecks invalidate the trial with
 `verification_error`; an ordinary failed predicate is a valid objective failure.
+A trial in which no researcher returned a result, and nothing passed, is invalid
+with `researcher_error`.
 The recheck has a 45-second total timeout.
 
 This observes current remote state, which can change between the original claim
