@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -994,6 +995,20 @@ func TestRunViewShowsTheLiveSummaryAndItsSpend(t *testing.T) {
 	writeTestJSON(t, filepath.Join(rc.Dir, liveSummaryFile), live)
 	if store.liveStamp() == before {
 		t.Fatal("dashboard push ignores live summary updates")
+	}
+	report := filepath.Join(rc.researcherDir("a"), "report.md")
+	if err := os.MkdirAll(filepath.Dir(report), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(report, bytes.Repeat([]byte("x"), 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before = store.liveStamp()
+	if err := os.WriteFile(report, bytes.Repeat([]byte("y"), 1<<20+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if store.liveStamp() == before {
+		t.Fatal("dashboard push ignores a large report update")
 	}
 }
 

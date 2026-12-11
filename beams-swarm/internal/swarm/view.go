@@ -340,14 +340,17 @@ func (s *RunStore) liveStamp() string {
 		return ""
 	}
 	var b strings.Builder
-	// NDJSON logs only grow, so size and mtime catch every append. Other files
+	// NDJSON logs only grow, so size and mtime catch every append. Small files
 	// are rewritten, which can keep both inside one coarse mtime tick, so their
-	// content is the signal.
+	// content is the signal. A researcher sets its report's size, so a big file
+	// is never read here.
 	add := func(path string) {
-		if strings.HasSuffix(path, ".ndjson") {
-			if info, err := os.Stat(path); err == nil {
-				fmt.Fprintf(&b, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
-			}
+		info, err := os.Stat(path)
+		if err != nil {
+			return
+		}
+		if strings.HasSuffix(path, ".ndjson") || info.Size() > 64<<10 {
+			fmt.Fprintf(&b, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
 		} else if data, err := os.ReadFile(path); err == nil {
 			fmt.Fprintf(&b, "%s:%x;", path, sha256.Sum256(data))
 		}
