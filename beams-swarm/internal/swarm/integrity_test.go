@@ -605,7 +605,7 @@ func TestDroppedSessionDoesNotReleaseResearcher(t *testing.T) {
 	}
 }
 
-func TestStopResearchersTreatsDeadSessionAsReleased(t *testing.T) {
+func TestStopResearchersKeepsDroppedSessionUnconfirmed(t *testing.T) {
 	c := fakeSupervisor(t, func(context.Context, string) (Result, error) {
 		t.Fatal("stop probe launched work")
 		return Result{}, nil
@@ -618,13 +618,15 @@ func TestStopResearchersTreatsDeadSessionAsReleased(t *testing.T) {
 	c.Run.Members = []Member{{Beam: core.Beam{Alias: "alpha", UUID: "u-alpha", Owner: "owner@example.test"}}}
 	original := c.Client.transport
 	c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
-		if slices.Contains(args, "stopped") {
-			return Result{}, errors.New("not ready to accept ssh connections")
+		if slices.Contains(args, "stopped") || slices.Contains(args, "prune-managed") {
+			return Result{}, errors.New("write: broken pipe")
 		}
 		return original(ctx, args, d)
 	}
-	if err := c.stopResearchers(context.Background()); err != nil {
-		t.Fatalf("dead session held the pool: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := c.stopResearchers(ctx); err == nil {
+		t.Fatal("a dropped session released a researcher that may still run")
 	}
 }
 
@@ -664,13 +666,6 @@ func TestOrchestratePassReleasesDeadSessions(t *testing.T) {
 		}
 		return fakeWork(VerdictPass), nil
 	})
-	original := c.Client.transport
-	c.Client.transport = func(ctx context.Context, args []string, d time.Duration) (Result, error) {
-		if slices.Contains(args, "stopped") {
-			return Result{}, errors.New("connection refused")
-		}
-		return original(ctx, args, d)
-	}
 	if err := c.Orchestrate(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}

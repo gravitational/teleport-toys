@@ -146,8 +146,9 @@ func (c *Supervisor) stopResearchers(ctx context.Context) error {
 			if err == nil && res.Code == 0 {
 				return nil
 			}
+			// A dropped session is not a stopped researcher: only a deleted Beam is.
 			probe := guestRunErr("stopped "+m.Alias, res, err)
-			if sessionGone(probe) || sessionGone(err) || beamDeleted(probe) {
+			if beamDeleted(probe) {
 				return nil
 			}
 			select {
@@ -184,9 +185,7 @@ func (c *Supervisor) fenceBeams(ctx context.Context) error {
 				return nil
 			}
 			probe := guestRunErr("stopped "+m.Alias, res, err)
-			// As in stopResearchers, a dropped session is not a running
-			// researcher; work.lock still keeps two from running at once.
-			if sessionGone(probe) || sessionGone(err) || beamDeleted(probe) {
+			if beamDeleted(probe) {
 				_ = c.appendJournal("fence-probe", m.Alias, probe.Error())
 				return nil
 			}
