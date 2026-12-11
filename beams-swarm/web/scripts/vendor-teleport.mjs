@@ -98,13 +98,11 @@ import { color, ColorProps, height, HeightProps, space, SpaceProps } from 'desig
 `);
 for (const file of [
   'design/ThemeProvider/index.tsx', 'design/theme/index.ts', 'design/SlideTabs/index.ts',
-  'design/Status/index.ts', 'design/assets/images/beams-dark.svg', 'design/assets/images/beams-light.svg',
-  'design/Tag/Tag.tsx', 'design/LabelState/LabelState.tsx',
+  'design/assets/images/beams-dark.svg', 'design/assets/images/beams-light.svg',
   'teleport/components/Dropdown/Dropdown.tsx',
   'teleport/Main/MainContainer.tsx', 'teleport/Navigation/zIndexMap.ts',
   'teleport/components/Layout/Layout.tsx', 'teleport/components/SlidingSidePanel/SlidingSidePanel.tsx',
   'shared/components/SlidingSidePanel/InfoGuide/const.ts',
-  'shared/components/UnifiedResources/shared/LoadingSkeleton.tsx',
   'shared/components/UnifiedResources/ListView/LoadingListItem.tsx',
 ]) copy(file);
 function moduleFile(base) {

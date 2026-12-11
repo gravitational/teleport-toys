@@ -11,8 +11,7 @@ import { FeatureBox, FeatureHeader } from 'teleport/components/Layout/Layout';
 import type { Artifact, Cleanup, Outcome, Run, Stage, Tone } from './types';
 import { fileHref, number, relative } from './model';
 
-// Native Beams draws labels and search with the same 4px corners as its
-// buttons. The vendored Teleport pills stay byte-identical to upstream.
+// Native Beams draws search with the same 4px corners as its buttons.
 const squareCorners = css`&& { border-radius: ${p => p.theme.radii[2]}px; }`;
 
 // Badges share Launch: size sm, 24px tall. Tag is the secondary mark.

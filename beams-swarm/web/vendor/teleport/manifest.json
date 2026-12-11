@@ -75,30 +75,6 @@
       "sha256": "59f409e7b75f5b25d46edf99534049f8430386cbc5c9da99a171d39d9085c7c3"
     },
     {
-      "file": "design/Icon/Icons/CircleCheck.tsx",
-      "source": "web/packages/design/src/Icon/Icons/CircleCheck.tsx",
-      "selection": "whole file",
-      "sha256": "feb2ce5caa5ef6450b51772ce9c56f44855cfb2261cc720fc9f1217e7c1c4291"
-    },
-    {
-      "file": "design/Icon/Icons/CircleCross.tsx",
-      "source": "web/packages/design/src/Icon/Icons/CircleCross.tsx",
-      "selection": "whole file",
-      "sha256": "3f8e72061bfbf7a76832a1f104da713361fc49c9b097d0f566d5463a5e2f449a"
-    },
-    {
-      "file": "design/Icon/Icons/Cross.tsx",
-      "source": "web/packages/design/src/Icon/Icons/Cross.tsx",
-      "selection": "whole file",
-      "sha256": "9b81464edc07d1d4dd0b97cd063587e9e5f5e9f1576f390400ac5ccd1a9b26d8"
-    },
-    {
-      "file": "design/Icon/Icons/Dot.tsx",
-      "source": "web/packages/design/src/Icon/Icons/Dot.tsx",
-      "selection": "whole file",
-      "sha256": "faa3c77265fd39c1ea2e2b8925fad8c43dde2a682307d26af441914b6c89ad1f"
-    },
-    {
       "file": "design/Icon/Icons/Info.tsx",
       "source": "web/packages/design/src/Icon/Icons/Info.tsx",
       "selection": "whole file",
@@ -109,12 +85,6 @@
       "source": "web/packages/design/src/Icon/Icons/Notification.tsx",
       "selection": "whole file",
       "sha256": "b408eb4606b8d1481d338d073d571585fca879c0fc3baf2b5c2834e8714528b8"
-    },
-    {
-      "file": "design/Icon/Icons/Question.tsx",
-      "source": "web/packages/design/src/Icon/Icons/Question.tsx",
-      "selection": "whole file",
-      "sha256": "b089ef5a24153bababf4c8879c31507bc442d0823911903973fa49f0fbdd0746"
     },
     {
       "file": "design/Icon/Icons/Spinner.tsx",
@@ -138,7 +108,7 @@
       "file": "design/Icon/index.ts",
       "source": "web/packages/design/src/Icon/index.ts",
       "selection": "export-only facade",
-      "sha256": "798e1008cf0bd705345fc473189980d3607560e92d53b305062628b8b8a48bc2"
+      "sha256": "6f2f04302654f0bc23a21c3708a6481ddcc42e0f2a0329c0136dfc5f289d5fed"
     },
     {
       "file": "design/index.ts",
@@ -165,12 +135,6 @@
       "sha256": "ba455c9d14f9d0a1ab5875ae4b0ba38780eee5455c99df923bb27e1ebb342c10"
     },
     {
-      "file": "design/LabelState/LabelState.tsx",
-      "source": "web/packages/design/src/LabelState/LabelState.tsx",
-      "selection": "whole file",
-      "sha256": "5fed45030396b936009bb0591aef8010a821ded8ae8386d58c2f609d69cd3166"
-    },
-    {
       "file": "design/Modal/index.ts",
       "source": "web/packages/design/src/Modal/index.ts",
       "selection": "whole file",
@@ -181,12 +145,6 @@
       "source": "web/packages/design/src/Modal/Modal.tsx",
       "selection": "whole file",
       "sha256": "fe91e744241d426b981493ff349c85373bf4ea45d42a2a7e03efc9c57f1b94f1"
-    },
-    {
-      "file": "design/pillStyles.ts",
-      "source": "web/packages/design/src/pillStyles.ts",
-      "selection": "whole file",
-      "sha256": "f9eb846b3ba45ffee54a0de6e7724c89fa6965b6208ba33753e1f040009b0ec7"
     },
     {
       "file": "design/platform.ts",
@@ -237,30 +195,6 @@
       "sha256": "6b2284f7b3b4b7d3a9df1aa01dd480db00255ecc0516c4bfcaea2b61265a19a9"
     },
     {
-      "file": "design/Status/index.ts",
-      "source": "web/packages/design/src/Status/index.ts",
-      "selection": "whole file",
-      "sha256": "a2f4c78557204d6fd8b6f90e346a8401e85d1abc866c613a086f6bb3db0abbdd"
-    },
-    {
-      "file": "design/Status/Status.tsx",
-      "source": "web/packages/design/src/Status/Status.tsx",
-      "selection": "whole file",
-      "sha256": "ed026a50916e28cd7317dbdad67549372c9c2f5340787c75a2d4c61ced82ce54"
-    },
-    {
-      "file": "design/Status/statusColors.ts",
-      "source": "web/packages/design/src/Status/statusColors.ts",
-      "selection": "whole file",
-      "sha256": "4205f631f3395be5f35231a4e4f2a1b9774e28b3ffbb81bd2fd2e8aca0c06104"
-    },
-    {
-      "file": "design/Status/StatusDot.tsx",
-      "source": "web/packages/design/src/Status/StatusDot.tsx",
-      "selection": "whole file",
-      "sha256": "512e38a345076c9a42549f80a9e4f515efe2bfd9279e10f3f2c4aa8e7c2aace2"
-    },
-    {
       "file": "design/StatusIcon/index.ts",
       "source": "web/packages/design/src/StatusIcon/index.ts",
       "selection": "whole file",
@@ -283,12 +217,6 @@
       "source": "web/packages/design/src/system/typography.ts",
       "selection": "whole file",
       "sha256": "7566fd0a07a161d60d7b82ada7cfe8dc3ed9171086e9bb5248383fb8c99dcdf3"
-    },
-    {
-      "file": "design/Tag/Tag.tsx",
-      "source": "web/packages/design/src/Tag/Tag.tsx",
-      "selection": "whole file",
-      "sha256": "46d14d71fe10d9e7036f1e2379dda8932d5d9f23da1386ff63690d60ad41e221"
     },
     {
       "file": "design/Text/index.ts",
@@ -439,12 +367,6 @@
       "source": "web/packages/shared/components/UnifiedResources/ListView/LoadingListItem.tsx",
       "selection": "whole file",
       "sha256": "43ff0c8c963af83f88e03d3aaef6a5b78822ffc95ff8951ca66264423b69adb5"
-    },
-    {
-      "file": "shared/components/UnifiedResources/shared/LoadingSkeleton.tsx",
-      "source": "web/packages/shared/components/UnifiedResources/shared/LoadingSkeleton.tsx",
-      "selection": "whole file",
-      "sha256": "33779ff5cc9179021fb582e42aedeeb331890bd0eac959e6531117072af0ae14"
     },
     {
       "file": "shared/components/UnifiedResources/TabPrimitives.tsx",

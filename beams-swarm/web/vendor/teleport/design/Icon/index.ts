@@ -18,13 +18,8 @@
 
 export { Beams } from './Icons/Beams';
 export { Checks } from './Icons/Checks';
-export { CircleCheck } from './Icons/CircleCheck';
-export { CircleCross } from './Icons/CircleCross';
-export { Cross } from './Icons/Cross';
-export { Dot } from './Icons/Dot';
 export { Info } from './Icons/Info';
 export { Notification } from './Icons/Notification';
-export { Question } from './Icons/Question';
 export { Spinner } from './Icons/Spinner';
 export { Warning } from './Icons/Warning';
 export { WarningCircle } from './Icons/WarningCircle';

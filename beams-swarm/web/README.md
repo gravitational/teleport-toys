@@ -22,11 +22,10 @@ and dark modes use those tokens and the bundled Ubuntu font.
 | Navigation background and researcher inspector | Public `teleport/Navigation/Navigation.tsx`, `components/SlidingSidePanel`, and the resource status panel's 450px width and margin transition |
 | Header and page layout | Public `teleport/TopBar/TopBar.tsx` and `components/Layout/Layout.tsx` |
 | Resource search and underlined tabs | Public `components/ServersideSearchPanel/SearchInput.tsx` and `shared/components/UnifiedResources/ResourceTab.tsx` style primitives |
-| Status badges and metadata tags | Public `design/Status` and `design/Tag` |
 | Segmented choices in Create experiment | Public `design/SlideTabs` |
 | Switches and the controller badge popover | Design system `ComposedToggle` and `ComposedPopover` |
 | Avatar, user-menu trigger and dropdown | Public `components/UserMenuNav/UserMenuNav.tsx` presentation primitives and `components/Dropdown/Dropdown.tsx` |
-| Loading skeletons and shimmer animation | Public `UnifiedResources/shared/LoadingSkeleton.tsx`, `ListView/LoadingListItem.tsx` and `design/ShimmerBox` |
+| Loading skeletons and shimmer animation | Public `UnifiedResources/ListView/LoadingListItem.tsx` and `design/ShimmerBox` |
 | Beams logos and category icon | Public `design/assets/images/beams-*.svg` and `design/Icon/Icons/Beams.tsx` |
 | Fonts | Design system `ubuntu.css` and `@fontsource/ubuntu`, bundled in the Go binary |
 
