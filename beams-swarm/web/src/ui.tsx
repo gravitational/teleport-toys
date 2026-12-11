@@ -9,6 +9,7 @@ import { ShimmerBox } from 'design/ShimmerBox';
 import { FeatureBox, FeatureHeader } from 'teleport/components/Layout/Layout';
 import type { Artifact, Cleanup, Outcome, Run, Stage, Tone } from './types';
 import { fileHref, number, relative } from './model';
+import { useNow } from './useNow';
 
 // Native Beams draws search with the same 4px corners as its buttons.
 const squareCorners = css`&& { border-radius: ${p => p.theme.radii[2]}px; }`;
@@ -64,7 +65,11 @@ function ReviewedCheck() {
   return <svg aria-label="Review acknowledged" role="img" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ marginRight: 4 }}><rect x="1.5" y="1.5" width="13" height="13" rx="2" /><path d="m4 8 2.5 2.5L12 5" /></svg>;
 }
 // The retry schedule of swarm's automatic cleanup, while it is still trying.
-export function CleanupSchedule({ cleanup, now }: { cleanup?: Cleanup; now: number }) {
+// One relative time that follows the clock by itself, so its page does not redraw.
+export function Relative({ at }: { at?: string }) { return <>{relative(at, useNow())}</>; }
+
+export function CleanupSchedule({ cleanup }: { cleanup?: Cleanup }) {
+  const now = useNow();
   if (!cleanup?.attempts || cleanup.finished) return null;
   const next = Date.parse(cleanup.next_attempt ?? '');
   return <Text as="span" display="block" textStyle="xs" color="text.muted" mt={1}>

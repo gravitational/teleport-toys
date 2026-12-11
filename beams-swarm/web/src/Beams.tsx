@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { FeatureBox, FeatureHeader, FeatureHeaderTitle } from 'teleport/components/Layout/Layout';
 import type { BeamRow, BeamsView, BeamUse } from './types';
-import { dateTime, relative } from './model';
-import { LoadingRows, Mono, Notice, Pre, ResourceSearch, RunID, TableSurface, Tag, usePageTitle } from './ui';
+import { dateTime } from './model';
+import { LoadingRows, Mono, Notice, Pre, Relative, ResourceSearch, RunID, TableSurface, Tag, usePageTitle } from './ui';
 import { readJSON } from './useObserver';
 
 const uses: Record<BeamUse, { label: string; state: string; help: string }> = {
@@ -16,7 +16,7 @@ const uses: Record<BeamUse, { label: string; state: string; help: string }> = {
   not_in_pool: { label: 'Not in the pool', state: 'unknown', help: 'Visible to the swarm user but not used by swarm.' },
 };
 
-export function BeamsPage({ now }: { now: number }) {
+export function BeamsPage() {
   usePageTitle('Beams');
   const [view, setView] = useState<BeamsView>();
   const [error, setError] = useState('');
@@ -41,7 +41,7 @@ export function BeamsPage({ now }: { now: number }) {
     { accessorKey: 'phase', header: 'Phase', cell: ({ row: { original: b } }) => <Text textStyle="sm">{b.phase && !b.phase.startsWith('default') ? b.phase : 'Default'}</Text> },
     { accessorKey: 'use', header: 'Use', cell: ({ row: { original: b } }) => <Box><UseBadge use={b.use} /><Text textStyle="xs" color="text.muted" mt={1} maxW="340px">{uses[b.use]?.help}</Text></Box> },
     { id: 'run', header: 'Swarm', cell: ({ row: { original: b } }) => b.run_id ? <ButtonText asChild size="sm" px={0} textTransform="none"><Link to={`/swarms/${b.run_id}`}><RunID>{b.run_id}</RunID></Link></ButtonText> : <Text textStyle="sm" color="text.muted">None</Text> },
-    { accessorKey: 'expires', header: ({ header }) => <SortableHeader header={header}>Expires</SortableHeader>, cell: ({ row: { original: b }, table }) => b.expires ? <Text textStyle="sm" title={dateTime(b.expires)}>{relative(b.expires, (table.options.meta as { now: number }).now)}</Text> : <Text textStyle="sm" color="text.muted">Not reported</Text> },
+    { accessorKey: 'expires', header: ({ header }) => <SortableHeader header={header}>Expires</SortableHeader>, cell: ({ row: { original: b } }) => b.expires ? <Text textStyle="sm" title={dateTime(b.expires)}><Relative at={b.expires} /></Text> : <Text textStyle="sm" color="text.muted">Not reported</Text> },
     { accessorKey: 'owner', header: 'Owner', cell: ({ getValue }) => <Text textStyle="sm">{getValue<string>() || 'Not reported'}</Text> },
   ], []);
   return <FeatureBox className="feature-box" unsetHeight>
@@ -50,7 +50,7 @@ export function BeamsPage({ now }: { now: number }) {
       <ButtonSecondary size="sm" disabled={loading} onClick={() => void load(true)}><ArrowClockwiseIcon boxSize={4} />{loading ? 'Refreshing…' : 'Refresh'}</ButtonSecondary>
     </FeatureHeader>
     <Text textStyle="sm" color="text.slightlyMuted" mb={3}>
-      Researchers run on Beams from the swarm pool, and each Beam is deleted when it expires. {view && <>This list comes from <Mono>tsh beams ls</Mono> on {view.host || 'the swarm host'}{view.user && <> as Teleport user <Mono>{view.user}</Mono></>}, checked {relative(view.checked, now)}.</>}
+      Researchers run on Beams from the swarm pool, and each Beam is deleted when it expires. {view && <>This list comes from <Mono>tsh beams ls</Mono> on {view.host || 'the swarm host'}{view.user && <> as Teleport user <Mono>{view.user}</Mono></>}, checked <Relative at={view.checked} />.</>}
     </Text>
     {error && <Notice kind="danger">{error}</Notice>}
     {view?.state === 'login_required' && <Notice kind="warning" title="The swarm needs a Teleport login">{view.message} Run this on {view.host || 'the swarm host'}:<Pre style={{ marginTop: 8 }}>{view.login}</Pre></Notice>}
@@ -63,7 +63,7 @@ export function BeamsPage({ now }: { now: number }) {
         <Text textStyle="sm" color="text.muted">{beams.length} visible in total</Text>
       </Flex>
       <ResourceSearch label="Search Beams" placeholder="Search for Beams by name, use or swarm..." value={search} onChange={setSearch} />
-      <TableSurface><DataTable data={filtered} columns={columns} meta={{ now }} getRowId={b => b.uuid || b.alias} emptyText={beams.length ? 'No Beams match your search' : 'The swarm user has no Beams'} autoResetPageIndex={false} clientSidePagination={{ pageSize: 50, pagerPosition: 'bottom' }} /></TableSurface>
+      <TableSurface><DataTable data={filtered} columns={columns} getRowId={b => b.uuid || b.alias} emptyText={beams.length ? 'No Beams match your search' : 'The swarm user has no Beams'} autoResetPageIndex={false} clientSidePagination={{ pageSize: 50, pagerPosition: 'bottom' }} /></TableSurface>
     </>}
   </FeatureBox>;
 }

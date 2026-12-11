@@ -24,7 +24,8 @@ import { ActivityExplorer, collectTrace } from './ActivityExplorer';
 import { Board } from './Board';
 import { goalProgress, researcherSummary, timeLeft } from './Runs';
 import { LiveSummaryCard } from './LiveSummary';
-export function RunPage({ observer, now, onStart }: { observer: Observer; now: number; onStart: (experiment: string) => void }) {
+import { useNow } from './useNow';
+export function RunPage({ observer, onStart }: { observer: Observer; onStart: (experiment: string) => void }) {
   const { id = '' } = useParams();
   const { run, error, acceptSaved } = useRun(id, observer.live, observer.loaded);
   if (error === 'Not found.') return <NotFound title="Swarm not found" to="/swarms" label="View swarms">There is no swarm with the ID <Mono>{id}</Mono> on this controller.</NotFound>;
@@ -32,14 +33,18 @@ export function RunPage({ observer, now, onStart }: { observer: Observer; now: n
   if (!run) return <LoadingRun />;
   const definition = observer.workspace.experiments.find(d => d.id === run.experiment_id);
   const rerunDisabled = definition?.error || (launchesPaused(observer) ? 'New swarms are paused on this controller.' : undefined);
-  return <RunDetail key={run.id} run={run} now={now} definition={definition?.name} rerunDisabled={rerunDisabled} onStart={onStart} onReviewed={updated => { acceptSaved(updated); void observer.refreshHistory(); }} />;
+  return <RunDetail key={run.id} run={run} definition={definition?.name} rerunDisabled={rerunDisabled} onStart={onStart} onReviewed={updated => { acceptSaved(updated); void observer.refreshHistory(); }} />;
 }
 function finishedIn(run: Run) {
   const ms = Date.parse(run.ended ?? '') - Date.parse(run.started ?? '');
   return Number.isFinite(ms) ? duration(ms) : run.elapsed || 'Not recorded';
 }
 const finalStates: Record<string, string> = { verified: 'Passed a check', finished: 'Finished', error: 'Error', idle: 'Did not run', running: 'Interrupted', hold: 'Interrupted' };
-function RunDetail({ run, now, definition, rerunDisabled, onStart, onReviewed }: { run: Run; now: number; definition?: string; rerunDisabled?: string; onStart: (experiment: string) => void; onReviewed: (run: Run) => void }) {
+// Small parts so a clock tick re-renders only these figures, not the page.
+function Elapsed({ run }: { run: Run }) { return <Mono>{elapsed(run, useNow())}</Mono>; }
+function TimeLeft({ run }: { run: Run }) { return <>{timeLeft(run, useNow())}</>; }
+
+function RunDetail({ run, definition, rerunDisabled, onStart, onReviewed }: { run: Run; definition?: string; rerunDisabled?: string; onStart: (experiment: string) => void; onReviewed: (run: Run) => void }) {
   usePageTitle(experimentName(run));
   const [params] = useSearchParams();
   const [tab, setTab] = useState(() => params.get('researcher') ? 1 : 0);
@@ -77,14 +82,14 @@ function RunDetail({ run, now, definition, rerunDisabled, onStart, onReviewed }:
     {outcome && <ComposedAlert kind={outcome.tone} mb={4} title={outcome.label} description={<>
       <Text as="span" display="block">{outcome.detail}</Text>
       {outcome.next && <Text as="span" display="block" mt={1} fontWeight="bold">{outcome.next}</Text>}
-      <CleanupSchedule cleanup={outcome.cleanup} now={now} />
+      <CleanupSchedule cleanup={outcome.cleanup} />
       {run.failure && <Pre style={{ marginTop: 8 }}>{run.failure}</Pre>}
     </>} />}
     {open && run.stage && <Box mb={4} maxW="640px"><StageSteps stage={run.stage} held={run.state === 'hold'} /></Box>}
-    <LiveSummaryCard run={run} now={now} onFinalSummary={() => setTab(5)} />
+    <LiveSummaryCard run={run} onFinalSummary={() => setTab(5)} />
     <Metrics items={[
-      { label: open ? 'Elapsed' : 'Duration', value: open ? <Mono>{elapsed(run, now)}</Mono> : finishedIn(run), note: run.limit ? `Deadline: ${run.limit}` : undefined },
-      open ? { label: 'Deadline', value: timeLeft(run, now) } : { label: 'Local workers', value: `${workers.length} recorded` },
+      { label: open ? 'Elapsed' : 'Duration', value: open ? <Elapsed run={run} /> : finishedIn(run), note: run.limit ? `Deadline: ${run.limit}` : undefined },
+      open ? { label: 'Deadline', value: <TimeLeft run={run} /> } : { label: 'Local workers', value: `${workers.length} recorded` },
       { label: 'Researchers', value: researcherSummary(run), note: 'Researchers on Beams' },
       { label: 'Goal', value: goalProgress(run), note: run.verifier?.review_required ? 'This experiment is judged by human review' : undefined },
       { label: 'Reported usage', value: `${usageLabel(run.usage)} · ${costLabel(run.usage)}`, note: 'Reported tokens and cost. Partial or unavailable accounting stays labelled.' },
@@ -97,8 +102,8 @@ function RunDetail({ run, now, definition, rerunDisabled, onStart, onReviewed }:
     <Box id="run-panel" role="tabpanel" aria-labelledby={`run-tab-${tab}`}>
       {/* Keep inactive sections mounted so live snapshots and tab changes preserve
           scroll, selection, expanded worker results, and filter state. */}
-      <Box hidden={tab !== 0}><ActivityExplorer run={run} now={now} /></Box>
-      <Box hidden={tab !== 1}><ResearcherWorkspace run={run} now={now} seen={seen} active={tab === 1} markViewed={markViewed} /></Box>
+      <Box hidden={tab !== 0}><ActivityExplorer run={run} /></Box>
+      <Box hidden={tab !== 1}><ResearcherWorkspace run={run} seen={seen} active={tab === 1} markViewed={markViewed} /></Box>
       <Box hidden={tab !== 2}><Board run={run} /></Box>
       <Box hidden={tab !== 3}><ComposedCard title="Evidence files">
         <Text color="text.muted" textStyle="sm" mb={4}>Reports, published artifacts, and local worker results retained for this swarm.</Text>
@@ -125,7 +130,9 @@ type ResearcherTableMeta = {
   run: Run; seen: Record<string, string>; now: number; selectedAlias?: string;
   choose: (agent: Agent) => void; onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 };
-function ResearcherWorkspace({ run, seen, now, active, markViewed }: { run: Run; seen: Record<string, string>; now: number; active: boolean; markViewed: (agent: Agent) => void }) {
+function ResearcherWorkspace({ run, seen, active, markViewed }: { run: Run; seen: Record<string, string>; active: boolean; markViewed: (agent: Agent) => void }) {
+  // The time only marks researchers stale after 15 s; every 5 s is enough.
+  const now = useNow(5_000);
   const [params, setParams] = useSearchParams();
   const [attention, setAttention] = useState(false);
   const [search, setSearch] = useState('');

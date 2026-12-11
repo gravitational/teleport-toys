@@ -2,6 +2,7 @@ import { ArrowSquareOutIcon, Box, ButtonSecondary, ComposedPopover, Flex, Popove
 import type { ReactNode } from 'react';
 import type { Controller, Tone } from './types';
 import { dateTime, relative } from './model';
+import { useNow } from './useNow';
 import { ToneTag, toneColor } from './ui';
 
 const writeStates: Record<string, { label: string; tone: Tone }> = {
@@ -23,7 +24,8 @@ export function controllerView(c: Controller) {
   return { onBeam, state, tone, name };
 }
 
-export function ControllerStatus({ controller: c, now }: { controller: Controller; now: number }) {
+export function ControllerStatus({ controller: c }: { controller: Controller }) {
+  const now = useNow();
   const { onBeam, state, tone, name } = controllerView(c);
   const left = onBeam && c.remaining ? (c.remaining === 'expired' ? 'expired' : `${c.remaining} left`) : '';
   const elsewhere = otherOrigin(c.url);

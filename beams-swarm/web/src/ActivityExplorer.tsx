@@ -2,6 +2,7 @@ import { Box, ButtonSecondary, ButtonText, Flex, Text } from '@gravitational/des
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import styled, { useTheme } from 'styled-components';
 import { clock, communicationKinds, findingKinds } from './model';
+import { useNow } from './useNow';
 import type { Run } from './types';
 import { Mono, ResourceSearch } from './ui';
 
@@ -146,7 +147,9 @@ function formatTick(ms: number, span: number) {
     : date.toISOString().slice(11, 19);
 }
 
-export function ActivityExplorer({ run, now }: { run: Run; now: number }) {
+export function ActivityExplorer({ run }: { run: Run }) {
+  // The time only moves a live run's right edge; every 10 s is enough.
+  const now = useNow(10_000);
   const theme = useTheme();
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(960);

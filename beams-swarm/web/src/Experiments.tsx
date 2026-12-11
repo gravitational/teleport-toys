@@ -6,11 +6,10 @@ import { FeatureBox, FeatureHeader, FeatureHeaderTitle } from 'teleport/componen
 import { ShimmerBox } from 'design/ShimmerBox';
 import type { Observer } from './App';
 import type { Definition, ExperimentDetail, Run, RunSummary } from './types';
-import { relative } from './model';
 import { judgingText, launchesPaused } from './Controls';
 import { RunHistory } from './Runs';
 import { BudgetPolicyDetail, budgetMoney } from './Budget';
-import { Fields, LoadingCards, Metrics, NativeEmptyState, NotFound, Notice, OutcomeTag, PrimaryTag, ResourceSearch, RunID, Surface, TableSurface, Tag, usePageTitle } from './ui';
+import { Fields, LoadingCards, Metrics, NativeEmptyState, NotFound, Notice, OutcomeTag, PrimaryTag, Relative, ResourceSearch, RunID, Surface, TableSurface, Tag, usePageTitle } from './ui';
 import { HTTPError, readJSON } from './useObserver';
 import { EditExperimentDialog } from './EditExperiment';
 import { LoadingTiles, ResourceGrid, ResourceTile, ResourceTileInner, TileFact } from './Tiles';
@@ -19,9 +18,8 @@ import { LiveSummaryLine } from './LiveSummary';
 type Row = Definition & { running: number; swarms: Run[]; last?: RunSummary };
 const runID = /^run-[0-9a-f]{16}$/;
 
-export function ExperimentsPage({ observer, now, onCreate, onStart }: {
+export function ExperimentsPage({ observer, onCreate, onStart }: {
   observer: Observer;
-  now: number;
   onCreate: (mode?: 'standard' | 'yaml') => void;
   onStart: (name: string) => void;
 }) {
@@ -119,7 +117,7 @@ export function ExperimentsPage({ observer, now, onCreate, onStart }: {
                 {row.swarms.length > 0 && <Box mt={3}><Text as="p" textStyle="xs" color="text.muted" mb={1}>Running on</Text><SwarmBadges swarms={row.swarms} /></Box>}
                 <Flex justifyContent="space-between" alignItems="center" gap={3} mt={3}>
                   <Box minW={0}>
-                    {row.last ? <><OutcomeTag outcome={row.last.outcome} /><Text textStyle="xs" color="text.muted" mt={1}>{relative(row.last.started, now)}</Text></> : <Text textStyle="xs" color="text.muted">Never launched</Text>}
+                    {row.last ? <><OutcomeTag outcome={row.last.outcome} /><Text textStyle="xs" color="text.muted" mt={1}><Relative at={row.last.started} /></Text></> : <Text textStyle="xs" color="text.muted">Never launched</Text>}
                   </Box>
                   <Flex gap={2} alignItems="center" flexShrink={0}>
                     {row.example && <PrimaryTag>Example</PrimaryTag>}
@@ -213,7 +211,7 @@ const ExperimentEmptyVisual = styled.div`
   border-radius: ${p => p.theme.radii[3]}px;
 `;
 
-export function ExperimentPage({ observer, now, onStart }: { observer: Observer; now: number; onStart: (name: string) => void }) {
+export function ExperimentPage({ observer, onStart }: { observer: Observer; onStart: (name: string) => void }) {
   const { name = '' } = useParams();
   const [detail, setDetail] = useState<ExperimentDetail>();
   const [editing, setEditing] = useState<ExperimentDetail>();
@@ -270,9 +268,9 @@ export function ExperimentPage({ observer, now, onStart }: { observer: Observer;
             {liveSwarms.map((swarm, i) => <Box key={swarm.id} as="article" aria-label={`Swarm ${swarm.id}`} pt={i ? 3 : 0} mt={i ? 3 : 0} borderTop={i ? '1px solid' : undefined} borderColor="interactive.tonal.neutral.1">
               <Flex alignItems="center" justifyContent="space-between" gap={3} flexWrap="wrap">
                 <ButtonText asChild px={0} textTransform="none"><Link to={`/swarms/${encodeURIComponent(swarm.id)}`}><RunID>{swarm.id}</RunID></Link></ButtonText>
-                <Text textStyle="xs" color="text.muted">{[swarm.stage?.label, swarm.started && `launched ${relative(swarm.started, now)}`].filter(Boolean).join(' · ')}</Text>
+                <Text textStyle="xs" color="text.muted">{swarm.stage?.label}{swarm.stage?.label && swarm.started && ' · '}{swarm.started && <>launched <Relative at={swarm.started} /></>}</Text>
               </Flex>
-              <LiveSummaryLine run={swarm} now={now} />
+              <LiveSummaryLine run={swarm} />
             </Box>)}
           </DetailPane>
         </Section>}

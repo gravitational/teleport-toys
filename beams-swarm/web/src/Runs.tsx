@@ -5,6 +5,7 @@ import { FeatureBox, FeatureHeader, FeatureHeaderTitle } from 'teleport/componen
 import type { Observer } from './App';
 import type { Agent, Controller, Definition, Launch, Run, RunSummary } from './types';
 import { dateTime, duration, elapsed, experimentName, relative, remaining } from './model';
+import { useNow } from './useNow';
 import { launchesPaused, RunControls } from './Controls';
 import { controllerView } from './ControllerStatus';
 import { BudgetCell, BudgetOverview } from './Budget';
@@ -47,7 +48,7 @@ export function StartPage({ observer, onCreate }: { observer: Observer; onCreate
   </FeatureBox>;
 }
 
-export function RunsPage({ observer, now, onCreate, onLaunch }: { observer: Observer; now: number; onCreate: (mode?: 'standard' | 'yaml') => void; onLaunch: (experiment?: string) => void }) {
+export function RunsPage({ observer, onCreate, onLaunch }: { observer: Observer; onCreate: (mode?: 'standard' | 'yaml') => void; onLaunch: (experiment?: string) => void }) {
   usePageTitle('Swarms');
   const liveIDs = new Set(observer.live.map(r => r.id));
   const history = observer.history.filter(r => !liveIDs.has(r.id));
@@ -60,12 +61,12 @@ export function RunsPage({ observer, now, onCreate, onLaunch }: { observer: Obse
       <ButtonSecondary asChild size="sm"><Link to="/experiments">View experiments</Link></ButtonSecondary>
     </FeatureHeader>
     <Text textStyle="sm" color="text.slightlyMuted" mb={3}>Running swarms grouped under the experiment that launched them. Finished swarms keep their outcome, board, evidence and audit journal under History. The controller Beam that hosts this dashboard is listed separately; it is not a swarm.</Text>
-    {observer.workspace.controller && <ControllerHost controller={observer.workspace.controller} now={now} />}
+    {observer.workspace.controller && <ControllerHost controller={observer.workspace.controller} />}
     {idle
       ? <StartSwarmEmpty observer={observer} onCreate={onCreate} />
       : <>
         <H2 mb={3}>Active swarms</H2>
-        <ActiveSection observer={observer} now={now} onLaunch={onLaunch} cleaning={cleaning} />
+        <ActiveSection observer={observer} onLaunch={onLaunch} cleaning={cleaning} />
         <H2 mt={6} mb={3}>History</H2>
         {!observer.historyLoaded ? <LoadingRows label="Loading swarm history" count={5} /> : <HistorySection runs={past} experiments={observer.workspace.experiments} />}
       </>}
@@ -113,7 +114,7 @@ function takeGroup(map: Map<string, SwarmGroup>, key: string | undefined, experi
   return group;
 }
 
-function ActiveSection({ observer, now, onLaunch, cleaning }: { observer: Observer; now: number; onLaunch: (experiment?: string) => void; cleaning: RunSummary[] }) {
+function ActiveSection({ observer, onLaunch, cleaning }: { observer: Observer; onLaunch: (experiment?: string) => void; cleaning: RunSummary[] }) {
   const [dismissed, setDismissed] = useState(readDismissed);
   const dismiss = (id: string) => {
     const next = [...dismissed, id]; setDismissed(next);
@@ -133,7 +134,7 @@ function ActiveSection({ observer, now, onLaunch, cleaning }: { observer: Observ
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
   })();
   return <>
-    {groups.map(group => <ExperimentSwarmGroup key={group.key} group={group} observer={observer} now={now} onLaunch={onLaunch} onDismiss={dismiss} />)}
+    {groups.map(group => <ExperimentSwarmGroup key={group.key} group={group} observer={observer} onLaunch={onLaunch} onDismiss={dismiss} />)}
     {!groups.length && <Flex justifyContent="space-between" alignItems="center" gap={4} flexWrap="wrap">
       <Box><Text fontWeight="bold">No active swarms</Text><Text textStyle="sm" color="text.slightlyMuted">Launch an experiment from Experiments to put researchers to work, each on its own Beam.</Text></Box>
       <ButtonSecondary asChild size="sm"><Link to="/experiments">View experiments</Link></ButtonSecondary>
@@ -141,7 +142,7 @@ function ActiveSection({ observer, now, onLaunch, cleaning }: { observer: Observ
   </>;
 }
 
-function ExperimentSwarmGroup({ group, observer, now, onLaunch, onDismiss }: { group: SwarmGroup; observer: Observer; now: number; onLaunch: (experiment?: string) => void; onDismiss: (id: string) => void }) {
+function ExperimentSwarmGroup({ group, observer, onLaunch, onDismiss }: { group: SwarmGroup; observer: Observer; onLaunch: (experiment?: string) => void; onDismiss: (id: string) => void }) {
   const starting = group.launches.filter(l => l.state === 'starting').length;
   const status = [
     group.live.length && (group.live.length === 1 ? '1 running' : `${group.live.length} running`),
@@ -160,9 +161,9 @@ function ExperimentSwarmGroup({ group, observer, now, onLaunch, onDismiss }: { g
       {def && <ButtonSecondary size="sm" disabled={launchesPaused(observer)} title={launchesPaused(observer) ? 'New swarms are paused on this controller.' : undefined} onClick={() => onLaunch(def.name)} aria-label={`Launch ${def.id}`}><PlayIcon boxSize={4} />Launch</ButtonSecondary>}
     </Flex>
     <ResourceGrid>
-      {group.launches.map(l => <LaunchCard key={l.id} launch={l} now={now} onDismiss={() => onDismiss(l.id)} />)}
-      {group.live.map(run => <LiveRunCard key={run.id} run={run} now={now} by={run.launched_by || observer.launches.find(l => l.run_id === run.id)?.by} />)}
-      {group.cleaning.map(run => <CleanupCard key={run.id} run={run} now={now} />)}
+      {group.launches.map(l => <LaunchCard key={l.id} launch={l} onDismiss={() => onDismiss(l.id)} />)}
+      {group.live.map(run => <LiveRunCard key={run.id} run={run} by={run.launched_by || observer.launches.find(l => l.run_id === run.id)?.by} />)}
+      {group.cleaning.map(run => <CleanupCard key={run.id} run={run} />)}
     </ResourceGrid>
   </Box>;
 }
@@ -195,7 +196,8 @@ function HistorySection({ runs, experiments }: { runs: RunSummary[]; experiments
   </>;
 }
 
-function ControllerHost({ controller: c, now }: { controller: Controller; now: number }) {
+function ControllerHost({ controller: c }: { controller: Controller }) {
+  const now = useNow();
   const { onBeam, state, name } = controllerView(c);
   const left = onBeam && c.remaining ? (c.remaining === 'expired' ? 'Expired' : `${c.remaining} left`) : 'Not on a Beam';
   return <Box as="section" role="region" aria-label="Swarm controller" mb={5} p={4} bg="levels.surface" border="1px solid" borderColor="interactive.tonal.neutral.2" borderRadius="md">
@@ -220,7 +222,8 @@ function ControllerHost({ controller: c, now }: { controller: Controller; now: n
 }
 
 // A swarm that ended without confirming cleanup. Swarm finishes it on its own.
-function CleanupCard({ run, now }: { run: RunSummary; now: number }) {
+function CleanupCard({ run }: { run: RunSummary }) {
+  const now = useNow();
   const outcome = run.outcome;
   return <ResourceTile as="article" aria-label={`Cleaning up after ${experimentName(run)}`}>
     <ResourceTileInner>
@@ -235,7 +238,7 @@ function CleanupCard({ run, now }: { run: RunSummary; now: number }) {
         <TileFact label="Ended" value={relative(run.ended, now) || 'Unknown'} />
         <TileFact label="Swarm" value={<RunID>{run.id}</RunID>} />
       </Box>
-      <Box mt={3}><CleanupSchedule cleanup={outcome?.cleanup} now={now} /></Box>
+      <Box mt={3}><CleanupSchedule cleanup={outcome?.cleanup} /></Box>
       <Flex justifyContent="flex-end" mt={4}><ButtonSecondary asChild size="sm"><Link to={`/swarms/${run.id}`}>Open swarm</Link></ButtonSecondary></Flex>
     </ResourceTileInner>
   </ResourceTile>;
@@ -248,7 +251,8 @@ function readDismissed(): string[] {
   } catch { return []; }
 }
 
-function LaunchCard({ launch, now, onDismiss }: { launch: Launch; now: number; onDismiss: () => void }) {
+function LaunchCard({ launch, onDismiss }: { launch: Launch; onDismiss: () => void }) {
+  const now = useNow();
   if (launch.state === 'starting') {
     return <ResourceTile as="article" aria-label={`Launching ${launch.experiment}`}>
       <ResourceTileInner>
@@ -274,7 +278,8 @@ function LaunchCard({ launch, now, onDismiss }: { launch: Launch; now: number; o
   </Notice>;
 }
 
-function LiveRunCard({ run, now, by }: { run: Run; now: number; by?: string }) {
+function LiveRunCard({ run, by }: { run: Run; by?: string }) {
+  const now = useNow();
   const outcome = run.outcome;
   const name = experimentName(run);
   return <ResourceTile as="article" aria-label={`Swarm of ${name}`}>
@@ -287,7 +292,7 @@ function LiveRunCard({ run, now, by }: { run: Run; now: number; by?: string }) {
         <OutcomeTag outcome={outcome} />
       </Flex>
       {run.stage && <Box mt={3}><StageSteps stage={run.stage} held={run.state === 'hold'} /></Box>}
-      <LiveSummaryLine run={run} now={now} />
+      <LiveSummaryLine run={run} />
       <Box as="dl" display="grid" gridTemplateColumns="repeat(2,minmax(0,1fr))" gap={2} mt={4}>
         <TileFact label="Elapsed" value={<Mono>{elapsed(run, now)}</Mono>} />
         <TileFact label="Deadline" value={timeLeft(run, now)} />

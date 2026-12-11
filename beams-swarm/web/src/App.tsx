@@ -4,7 +4,7 @@ import {
   CodeIcon, GraphIcon, Text, ThemeProvider,
   createThemeSystem, TELEPORT_THEME,
 } from '@gravitational/design-system';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import styled, { createGlobalStyle } from 'styled-components';
 import { ConfiguredThemeProvider } from 'design/ThemeProvider';
@@ -43,7 +43,6 @@ export function App() {
   const [mode, setMode] = useState(initialMode);
   const [quickstart, setQuickstart] = useState(false);
   const [about, setAbout] = useState(false);
-  const [now, setNow] = useState(Date.now());
   const location = useLocation();
   const navigate = useNavigate();
   const create = (mode?: 'standard' | 'yaml') => navigate(mode === 'yaml' ? '/experiments/new?editor=yaml' : '/experiments/new');
@@ -51,7 +50,6 @@ export function App() {
   const adding = location.pathname === '/experiments/new';
   const section = location.pathname.split('/')[1] || '';
   const controller = observer.workspace.controller;
-  useEffect(() => { const tick = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(tick); }, []);
   const toggleTheme = () => {
     const next = mode === 'dark' ? 'light' : 'dark'; setMode(next);
     try { localStorage.setItem('beam-swarm-theme', next); } catch { /* Optional preference. */ }
@@ -65,7 +63,7 @@ export function App() {
             <a href="#/" aria-label="Start a swarm"><img src={mode === 'dark' ? beamsDark : beamsLight} alt="Beams" style={{ width: 100, height: 32, objectFit: 'contain' }} /></a>
           </Flex>
           <Flex alignItems="center" gap={3} px={6} minW={0}>
-            {controller && <ControllerStatus controller={controller} now={now} />}
+            {controller && <ControllerStatus controller={controller} />}
             <UserMenu workspace={observer.workspace} mode={mode} onTheme={toggleTheme} onHelp={() => setQuickstart(true)} onAbout={() => setAbout(true)} />
           </Flex>
         </TopBarContainer>
@@ -86,16 +84,16 @@ export function App() {
             {observer.error && <Notice kind="danger">{observer.error} <ButtonSecondary size="sm" ml={3} onClick={() => window.location.reload()}>Retry</ButtonSecondary></Notice>}
             <Routes>
               <Route path="/" element={<StartPage observer={observer} onCreate={create} />} />
-              <Route path="/swarms" element={<RunsPage observer={observer} now={now} onCreate={create} onLaunch={start} />} />
+              <Route path="/swarms" element={<RunsPage observer={observer} onCreate={create} onLaunch={start} />} />
               <Route path="/swarms/new" element={<LaunchSwarmPage observer={observer} />} />
-              <Route path="/swarms/:id" element={<RunPage observer={observer} now={now} onStart={start} />} />
+              <Route path="/swarms/:id" element={<RunPage observer={observer} onStart={start} />} />
               <Route path="/runs" element={<Navigate to="/swarms" replace />} />
               <Route path="/runs/:id" element={<LegacyRunRedirect />} />
-              <Route path="/experiments" element={<ExperimentsPage observer={observer} now={now} onCreate={create} onStart={start} />} />
+              <Route path="/experiments" element={<ExperimentsPage observer={observer} onCreate={create} onStart={start} />} />
               <Route path="/experiments/new" element={<CreateExperimentPage observer={observer} />} />
               <Route path="/experiments/definitions/:name" element={<LegacyDefinitionRedirect />} />
-              <Route path="/experiments/:name" element={<ExperimentPage observer={observer} now={now} onStart={start} />} />
-              <Route path="/beams" element={<BeamsPage now={now} />} />
+              <Route path="/experiments/:name" element={<ExperimentPage observer={observer} onStart={start} />} />
+              <Route path="/beams" element={<BeamsPage />} />
               <Route path="/researchers" element={<Navigate to="/beams" replace />} />
               <Route path="*" element={<NotFound title="Page not found" to="/swarms" label="View swarms">This page does not exist in the Swarms dashboard.</NotFound>} />
             </Routes>

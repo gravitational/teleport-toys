@@ -348,6 +348,19 @@ test('a dropped event stream refreshes over HTTP without flashing a stale warnin
   await expect(page.getByRole('complementary', { name: 'Researcher detail' })).toBeVisible();
 });
 
+test('shown times keep moving with the clock', async ({ page }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  const run = demoRun();
+  await installFixture(page, [run]);
+  await page.goto(`/#/swarms/${run.id}`);
+  const elapsed = page.locator('dl > div').filter({ has: page.getByText('Elapsed', { exact: true }) }).locator('dd').filter({ hasText: /^\d+:\d\d:\d\d$/ });
+  const seconds = async () => (await elapsed.innerText()).split(':').reduce((t, part) => t * 60 + Number(part), 0);
+  const before = await seconds();
+  await page.clock.runFor(3_000);
+  await expect.poll(seconds).toBe(before + 3);
+});
+
 test('a silently stalled stream polls before data becomes stale and reopens automatically', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-10-05T18:00:00Z') });
   await page.clock.pauseAt(new Date('2026-10-05T18:00:01Z'));

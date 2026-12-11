@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import styled from 'styled-components';
 import type { LiveAttention, LiveCitation, LiveSummary, LiveSummaryUpdate, Run } from './types';
 import { clock, costLabel, relative, usageLabel } from './model';
+import { useNow } from './useNow';
 import { postJSON, readJSON } from './useObserver';
 import { budgetMoney } from './Budget';
 import { Notice, Tag } from './ui';
@@ -68,7 +69,8 @@ function spend(r: LiveSummary) {
   return `${costLabel(r.usage)} of ${budgetMoney(r.budget_usd)}`;
 }
 
-export function LiveSummaryCard({ run, now, onFinalSummary }: { run: Run; now: number; onFinalSummary?: () => void }) {
+export function LiveSummaryCard({ run, onFinalSummary }: { run: Run; onFinalSummary?: () => void }) {
+  const now = useNow();
   const record = run.live_summary;
   if (run.ended) return record?.latest ? <LastLiveSummary run={run} record={record} latest={record.latest} now={now} onFinalSummary={onFinalSummary} /> : null;
   if (!record) {
@@ -288,7 +290,8 @@ function LastLiveSummary({ run, record, latest, now, onFinalSummary }: { run: Ru
 
 // One line for tiles and lists: the headline when there is one, otherwise the
 // state of the narrator.
-export function LiveSummaryLine({ run, now }: { run: Run; now: number }) {
+export function LiveSummaryLine({ run }: { run: Run }) {
+  const now = useNow();
   const record = run.live_summary;
   const latest = record?.latest;
   let note: string;
