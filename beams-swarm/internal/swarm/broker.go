@@ -1,7 +1,9 @@
 package swarm
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,12 +210,20 @@ func (c *Supervisor) drainOutbox(ctx context.Context, alias string) ([]byte, err
 		}
 		return nil, guestRunErr("copy outbox "+alias, res, err)
 	}
+	// Same bounds as the HTTP exchange. shortcut: scp still copies the whole
+	// file to a temp file first; check its size on the Beam if disk matters.
+	if info, err := os.Stat(tmp); err == nil && info.Size() > agentTransportMaxBody {
+		return nil, fmt.Errorf("outbox %s is larger than %d bytes", alias, agentTransportMaxBody)
+	}
 	data, rerr := os.ReadFile(tmp)
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
 			return nil, nil
 		}
 		return nil, rerr
+	}
+	if bytes.Count(data, []byte("\n")) > agentTransportMaxOutbox {
+		return nil, fmt.Errorf("outbox %s has more than %d messages", alias, agentTransportMaxOutbox)
 	}
 	return data, nil
 }

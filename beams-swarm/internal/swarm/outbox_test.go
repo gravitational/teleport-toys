@@ -133,6 +133,24 @@ func TestDrainOutboxExecsGuestBinary(t *testing.T) {
 	}
 }
 
+func TestDrainOutboxRefusesMoreThanTheExchangeAccepts(t *testing.T) {
+	rc := regressionRun(t)
+	drain := strings.Repeat("{}\n", agentTransportMaxOutbox+1)
+	c := &Supervisor{Run: rc, Client: &Client{transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
+		if args[1] == "scp" {
+			return Result{}, os.WriteFile(args[3], []byte(drain), 0o600)
+		}
+		return Result{}, nil
+	}}}
+	if _, err := c.drainOutbox(context.Background(), "alpha"); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("flooded outbox accepted: %v", err)
+	}
+	drain = drain[3:]
+	if data, err := c.drainOutbox(context.Background(), "alpha"); err != nil || len(data) != len(drain) {
+		t.Fatalf("outbox at the cap refused: %v", err)
+	}
+}
+
 func TestDrainOutboxQuietWhenTeleportSaysMissing(t *testing.T) {
 	rc := regressionRun(t)
 	c := &Supervisor{Run: rc, Client: &Client{transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
