@@ -78,7 +78,7 @@ func TestObservationPullReplaysWithoutInflationAndRetainsLastSnapshot(t *testing
 		{ID: "one", RunID: rc.ID, Attempt: "a", Sequence: 1, Type: "started", Time: time.Now().UTC(), Provider: "claude", Version: "2.0.fixture"},
 	}, Workers: []WorkerObservation{{Record: subagentRecord{ID: "sub-one", RunID: rc.ID, State: "finished", Result: body}}}}
 	failed := false
-	c := &Supervisor{Run: rc, Client: &Client{transport: func(_ context.Context, _ []string, _ time.Duration) (Result, error) {
+	c := &Supervisor{Run: rc, Experiment: &Experiment{Research: Research{Subagents: SubagentPolicy{Enabled: true}}}, Client: &Client{transport: func(_ context.Context, _ []string, _ time.Duration) (Result, error) {
 		if failed {
 			return Result{Code: 1}, fmt.Errorf("fixture disconnected")
 		}

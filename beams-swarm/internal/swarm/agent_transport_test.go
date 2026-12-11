@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +59,12 @@ func TestAgentExchangeBindsTeleportOwnerCapabilityAndAlias(t *testing.T) {
 	}
 	if w := exchange("beta", token); w.Code != http.StatusForbidden {
 		t.Fatalf("wrong alias: %d %s", w.Code, w.Body)
+	}
+	flood, _ := json.Marshal(agentExchangeRequest{RunID: rc.ID, Alias: "alpha", BeamUUID: member.UUID, Outbox: make([]Message, agentTransportMaxOutbox+1)})
+	req := published(http.MethodPost, agentTransportPath, jwt, string(flood))
+	req.Header.Set(agentTransportHeader, token)
+	if w := serve(h, req); w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized outbox: %d %s", w.Code, w.Body)
 	}
 	w := exchange("alpha", token)
 	if w.Code != http.StatusOK {
@@ -159,6 +167,28 @@ func TestAgentExchangeRejectsExpiredAndTerminatedCapabilities(t *testing.T) {
 	}
 	if w := request(); w.Code != http.StatusGone {
 		t.Fatalf("terminated run: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestCapSubagentWorkersKeepsKnownAndBoundsNew(t *testing.T) {
+	dir := t.TempDir()
+	for _, id := range []string{"sub-a", "sub-b"} {
+		if err := os.MkdirAll(filepath.Join(dir, "subagents", id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worker := func(id string) WorkerObservation { return WorkerObservation{Record: subagentRecord{ID: id}} }
+	reported := []WorkerObservation{worker("sub-a"), worker("sub-x"), worker("sub-a"), worker("sub-y"), worker("sub-b")}
+	c := &Supervisor{Experiment: &Experiment{Research: Research{Subagents: SubagentPolicy{Enabled: true, MaxConcurrent: 1, MaxTotal: 3}}}}
+	var ids []string
+	for _, w := range c.capSubagentWorkers(dir, reported) {
+		ids = append(ids, w.Record.ID)
+	}
+	if strings.Join(ids, ",") != "sub-a,sub-x,sub-b" {
+		t.Fatalf("kept %v", ids)
+	}
+	if got := (&Supervisor{}).capSubagentWorkers(dir, []WorkerObservation{worker("sub-z")}); len(got) != 0 {
+		t.Fatalf("subagents off kept %+v", got)
 	}
 }
 

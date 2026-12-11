@@ -28,6 +28,8 @@ const (
 	agentTransportHTTPTimeout = 22 * time.Second
 	agentTransportMaxBody     = 20 << 20
 	agentCapabilityGrace      = 10 * time.Minute
+	// The guest replays an unacknowledged outbox whole; an honest one stays far below this.
+	agentTransportMaxOutbox = 1000
 
 	beamIDTrait    = "teleport.internal/beams/id"
 	beamAliasTrait = "teleport.internal/beams/alias"
@@ -250,6 +252,10 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 			http.Error(w, "Teleport Beam identity does not match researcher capability", http.StatusForbidden)
 			return
 		}
+		if len(req.Outbox) > agentTransportMaxOutbox {
+			http.Error(w, fmt.Sprintf("agent outbox has more than %d messages", agentTransportMaxOutbox), http.StatusRequestEntityTooLarge)
+			return
+		}
 		rc, err := OpenRun(req.RunID)
 		if err != nil {
 			http.NotFound(w, r)
@@ -325,6 +331,7 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 
 		observerOffset := int64(0)
 		if req.Observer != nil {
+			req.Observer.Workers = supervisor.capSubagentWorkers(rc.researcherDir(req.Alias), req.Observer.Workers)
 			dest := filepath.Join(rc.researcherDir(req.Alias), "events.ndjson")
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				http.Error(w, "could not prepare observation store", http.StatusInternalServerError)
@@ -381,6 +388,38 @@ func agentExchangeHandler(auth *teleportAuth) http.HandlerFunc {
 			Artifacts:      loadAgentArtifactManifests(rc),
 		})
 	}
+}
+
+// capSubagentWorkers keeps subagents already recorded under dir and admits new
+// ones only while fewer than the experiment's max_total are known. The
+// researcher reports its own subagents, so this is what bounds them.
+func (c *Supervisor) capSubagentWorkers(dir string, workers []WorkerObservation) []WorkerObservation {
+	limit := 0
+	if c.Experiment != nil {
+		limit = c.Experiment.subagentPolicy().MaxTotal
+	}
+	known := map[string]bool{}
+	entries, _ := os.ReadDir(filepath.Join(dir, "subagents"))
+	for _, e := range entries {
+		known[e.Name()] = true
+	}
+	kept := make([]WorkerObservation, 0, len(workers))
+	seen := map[string]bool{}
+	for _, w := range workers {
+		id := w.Record.ID
+		if seen[id] {
+			continue
+		}
+		if !known[id] {
+			if len(known) >= limit {
+				continue
+			}
+			known[id] = true
+		}
+		seen[id] = true
+		kept = append(kept, w)
+	}
+	return kept
 }
 
 func startGuestTransport(cfg AgentTransportConfig) context.CancelFunc {

@@ -229,6 +229,7 @@ func (c *Supervisor) pullObserverSnapshot(ctx context.Context, alias, dest strin
 		fail("invalid or stale observation snapshot")
 		return
 	}
+	snapshot.Workers = c.capSubagentWorkers(filepath.Dir(dest), snapshot.Workers)
 	if err := c.persistObserverSnapshot(alias, dest, snapshot); err != nil {
 		fail(err.Error())
 	}
