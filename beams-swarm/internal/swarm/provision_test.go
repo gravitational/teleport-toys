@@ -350,7 +350,8 @@ func TestPushGuestReplacesUnreachableWithSpare(t *testing.T) {
 	}
 	fail := Member{Beam: core.Beam{Alias: "narrow-zone", UUID: "u-fail", Owner: "owner"}}
 	ok := Member{Beam: core.Beam{Alias: "open-orbit", UUID: "u-ok", Owner: "owner"}}
-	spare := Member{Beam: core.Beam{Alias: "ember-gateway", UUID: "u-spare", Owner: "owner"}}
+	owners := Member{Beam: core.Beam{Alias: "all-roles", UUID: "u-all", Owner: "owner"}}
+	spare := Member{Beam: core.Beam{Alias: "ember-gateway", UUID: "u-spare", Owner: "owner", Roles: []string{researcherRole}}}
 	c := &Supervisor{
 		Client: &Client{User: "owner", transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
 			if len(args) > 4 && args[1] == "exec" && args[4] == "uname" {
@@ -364,7 +365,7 @@ func TestPushGuestReplacesUnreachableWithSpare(t *testing.T) {
 			}
 			return Result{}, nil
 		}},
-		State: &State{Beams: []Member{fail, ok, spare}},
+		State: &State{Beams: []Member{fail, ok, owners, spare}},
 		Run:   rc,
 	}
 	c.Run.Members = []Member{fail, ok}
@@ -375,7 +376,7 @@ func TestPushGuestReplacesUnreachableWithSpare(t *testing.T) {
 	for _, m := range c.Run.Members {
 		got[m.Alias] = true
 	}
-	if got["narrow-zone"] || !got["ember-gateway"] || !got["open-orbit"] {
+	if got["narrow-zone"] || got["all-roles"] || !got["ember-gateway"] || !got["open-orbit"] {
 		t.Fatalf("roster %+v", c.Run.Members)
 	}
 }

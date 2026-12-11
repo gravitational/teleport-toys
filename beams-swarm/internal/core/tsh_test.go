@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -32,5 +33,18 @@ func TestBeamFromJSONLifetime(t *testing.T) {
 	fromExpiry := BeamFromJSON(map[string]any{"id": "ember-gateway", "uuid": "u1", "phase": "swarm-researcher", "expires": expires.Format(time.RFC3339)})
 	if !fromExpiry.Created.Equal(created) || !fromExpiry.Expires.Equal(expires) || fromExpiry.Phase != "swarm-researcher" {
 		t.Fatalf("infer created from expires: %+v", fromExpiry)
+	}
+}
+
+func TestBeamFromJSONRoles(t *testing.T) {
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(`{"id":"ember-gateway","uuid":"u1","roles":["swarm-researcher"],"phase":"default:v1"}`), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if b := BeamFromJSON(raw); len(b.Roles) != 1 || b.Roles[0] != "swarm-researcher" {
+		t.Fatalf("%+v", b)
+	}
+	if b := BeamFromJSON(map[string]any{"id": "ctl", "uuid": "u2"}); b.Roles != nil {
+		t.Fatalf("no roles listed: %+v", b)
 	}
 }

@@ -451,7 +451,7 @@ func fakeSupervisor(t *testing.T, work func(context.Context, string) (Result, er
 			return Result{Stdout: "Logged in as: owner@example.test"}, nil
 		}
 		if len(args) > 1 && args[1] == "ls" {
-			return Result{Stdout: `[{"id":"alpha","uuid":"u-alpha","owner":"owner@example.test"},{"id":"beta","uuid":"u-beta","owner":"owner@example.test"},{"id":"surplus","uuid":"u-surplus","owner":"owner@example.test"}]`}, nil
+			return Result{Stdout: `[{"id":"alpha","uuid":"u-alpha","owner":"owner@example.test","roles":["swarm-researcher"]},{"id":"beta","uuid":"u-beta","owner":"owner@example.test","roles":["swarm-researcher"]},{"id":"surplus","uuid":"u-surplus","owner":"owner@example.test","roles":["swarm-researcher"]}]`}, nil
 		}
 		if len(args) > 4 && args[1] == "exec" {
 			if args[4] == "uname" {

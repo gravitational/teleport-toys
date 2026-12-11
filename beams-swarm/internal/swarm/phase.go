@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,10 +89,13 @@ func beamMatchesPhase(have, want string) bool {
 	return phaseKey(have) == phaseKey(want)
 }
 
+// beamsForPhase returns the Beams a run may reuse as researchers: the same
+// image, and only researcherRole. A Beam made without --roles (the controller,
+// or one made by hand) holds every role of its owner.
 func beamsForPhase(live []core.Beam, phase string) []core.Beam {
 	out := make([]core.Beam, 0, len(live))
 	for _, b := range live {
-		if beamMatchesPhase(b.Phase, phase) {
+		if beamMatchesPhase(b.Phase, phase) && slices.Equal(b.Roles, []string{researcherRole}) {
 			out = append(out, b)
 		}
 	}

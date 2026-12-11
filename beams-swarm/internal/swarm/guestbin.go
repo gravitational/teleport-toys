@@ -148,7 +148,7 @@ func (c *Supervisor) scheduleReplacements(ctx context.Context, p *ui.Progress, f
 		return nil, fmt.Errorf("runtime install failed on %s", strings.Join(names, ", "))
 	}
 	usable := make([]core.Beam, 0)
-	for _, b := range unusedOwned(c.Run.Members, c.ownedPool(), c.Run.Lab) {
+	for _, b := range beamsForPhase(unusedOwned(c.Run.Members, c.ownedPool(), c.Run.Lab), c.phaseForNewBeam()) {
 		if _, bad := skip[b.UUID]; bad {
 			continue
 		}

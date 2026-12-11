@@ -18,6 +18,7 @@ type Beam struct {
 	RequestedRegion string    `json:"requested_region"`
 	Region          string    `json:"region"`
 	Phase           string    `json:"phase,omitempty"`
+	Roles           []string  `json:"roles,omitempty"`
 	URL             string    `json:"url"`
 	Created         time.Time `json:"created,omitempty"`
 	Expires         time.Time `json:"expires,omitempty"`
@@ -47,6 +48,7 @@ func BeamFromJSON(raw map[string]any) Beam {
 		RequestedRegion: asString(raw["requested_region"]),
 		Region:          asString(raw["region"]),
 		Phase:           asString(first(raw, "phase", "phase_name")),
+		Roles:           asStrings(raw["roles"]),
 		URL:             asString(raw["url"]),
 		Created:         created,
 		Expires:         expires,
@@ -90,6 +92,15 @@ func asString(v any) string {
 	default:
 		return fmt.Sprint(t)
 	}
+}
+
+func asStrings(v any) []string {
+	items, _ := v.([]any)
+	var out []string
+	for _, item := range items {
+		out = append(out, asString(item))
+	}
+	return out
 }
 
 func asTime(v any) time.Time {

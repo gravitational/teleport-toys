@@ -543,12 +543,15 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// researcherRole is the only role a researcher Beam may hold.
+const researcherRole = "swarm-researcher"
+
 func (c *Supervisor) addBeamRequest(ctx context.Context, login bool, rename func(string)) (core.Beam, Result, error) {
 	args := []string{"beams", "add", "--no-console", "--format=json"}
 	// A run creates researcher Beams; without --roles a Beam holds every role
 	// of its owner. The controller and its successor (no run) keep them.
 	if c.Run != nil {
-		args = append(args, "--roles=swarm-researcher")
+		args = append(args, "--roles="+researcherRole)
 	}
 	phase := c.phaseForNewBeam()
 	if phase != "" {

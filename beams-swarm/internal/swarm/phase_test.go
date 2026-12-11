@@ -42,13 +42,14 @@ func TestBeamMatchesPhase(t *testing.T) {
 	if beamMatchesPhase("swarm-researcher", pin) || !beamMatchesPhase(pin, pin) {
 		t.Fatal("pin")
 	}
-	live := []core.Beam{{Alias: "plain"}, {Alias: "ready", Phase: "swarm-researcher"}, {Alias: "stock", Phase: "default:v1"}}
+	r := []string{researcherRole}
+	live := []core.Beam{{Alias: "plain", Roles: r}, {Alias: "ready", Phase: "swarm-researcher", Roles: r}, {Alias: "stock", Phase: "default:v1", Roles: r}, {Alias: "owner-roles", Phase: "default:v1"}, {Alias: "wildcard", Roles: []string{"*"}}}
 	got := beamsForPhase(live, "swarm-researcher")
 	if len(got) != 1 || got[0].Alias != "ready" {
 		t.Fatalf("%+v", got)
 	}
 	stock := beamsForPhase(live, "")
-	if len(stock) != 2 {
+	if len(stock) != 2 || stock[0].Alias != "plain" || stock[1].Alias != "stock" {
 		t.Fatalf("stock %+v", stock)
 	}
 	stamped := stampCreatedPhase(live, map[string]struct{}{"plain": {}}, "swarm-researcher")
