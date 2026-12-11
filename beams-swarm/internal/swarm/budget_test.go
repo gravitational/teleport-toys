@@ -466,7 +466,7 @@ func TestBudgetNativeCLIFlagsUseSharedGateway(t *testing.T) {
 }
 
 func TestBudgetRejectsUnknownModelsAndHostedToolsBeforeInference(t *testing.T) {
-	for _, body := range []string{`{"model":"unknown"}`, `{"model":"test-model","tools":[{"type":"web_search"}]}`, `{"model":"test-model","tools":[{"type":"tool_search","execution":"server"}]}`, `{"model":"test-model","tools":[{"type":"tool_search"}]}`, `{"model":"test-model","background":true}`} {
+	for _, body := range []string{`{"model":"unknown"}`, `{"model":"test-model","tools":[{"type":"web_search"}]}`, `{"model":"test-model","tools":[{"type":"tool_search","execution":"server"}]}`, `{"model":"test-model","tools":[{"type":"tool_search"}]}`, `{"model":"test-model","background":true}`, `{"model":"test-model","speed":"fast"}`} {
 		upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unsupported request reached inference") }))
 		g, server := testGateway(t, testBudgetConfig(1), upstream)
 		resp, err := http.Post(server.URL+"/openai/v1/responses", "application/json", strings.NewReader(body))

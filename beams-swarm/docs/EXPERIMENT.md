@@ -189,7 +189,7 @@ gap in older zero-request ledgers; they do not reconstruct or invent charges.
 
 Unknown models, unsupported inference routes, and invalid accounting stop with
 a budget error. OpenAI Responses and Anthropic Messages generation are supported.
-Hosted tools, premium service tiers, background generation, WebSockets, and
+Hosted tools, premium service tiers, fast mode, background generation, WebSockets, and
 compaction routes are not forwarded as unmetered requests. Budgeted harnesses
 disable native hosted search; shell-based research and other local CLI tools
 remain available. Codex uses an explicit HTTP model provider pointing at the

@@ -152,8 +152,8 @@ func (g *budgetGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.deny(w, "budget_unknown_model", http.StatusBadRequest)
 		return
 	}
-	// Hosted tools and premium tiers have charges not represented by token rates.
-	if !budgetToolsSupported(provider, payload["tools"]) || payload["background"] == true {
+	// Hosted tools, premium tiers and fast mode have charges not represented by token rates.
+	if !budgetToolsSupported(provider, payload["tools"]) || payload["background"] == true || (payload["speed"] != nil && payload["speed"] != "standard") {
 		g.deny(w, "budget_unsupported_pricing", http.StatusBadRequest)
 		return
 	}
