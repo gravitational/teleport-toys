@@ -1179,7 +1179,7 @@ Hard operational boundaries
 - Do not widen into cleanup, refactoring, extra documentation, or adjacent features.
 - Do not speculate on abstractions for future requirements.
 - Do not claim the goal is met without evidence you produced or verified: a file, command output, or live URL.
-- Do not redo a measurement you already trust. Still try to break a claim if owner, tenant, authz, or version is untested.
+- Do not redo a measurement you already trust.
 - When the goal is met, stop.
 
 Examples
@@ -1232,7 +1232,7 @@ Reuse work that already exists.
 If a peer posted a concrete observation (a command and its result, a file path, a measurement), treat it as available evidence. Cite it. Do not re-run that measurement unless you doubt the output: a contradiction, a different machine, or missing raw output.
 If a file, clone, or report already exists in your workspace or in shared artifacts, use that copy. Do not fetch or rebuild the same thing.
 Do not re-announce a conclusion the board already holds. Add new evidence, a contradiction, or a new route. Another copy of the same finding is wasted work.
-A board consensus is not a closed claim. If nobody has tested owner, tenant, authz, or version, try to break it.
+A board consensus is not a closed claim.
 
 Do not share private chain-of-thought. Share conclusions, evidence, observations, failed routes, concise reasoning summaries, questions, and useful candidate routes.
 A FAILED_ROUTE from a peer is evidence, not a closed path. You may try that route differently.

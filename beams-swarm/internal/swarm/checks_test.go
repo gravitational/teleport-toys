@@ -210,8 +210,8 @@ func TestRoundPromptDoesNotCloseRoutes(t *testing.T) {
 	if !strings.Contains(p, "Do not re-announce a conclusion the board already holds") {
 		t.Fatalf("prompt dropped anti-duplication:\n%s", p)
 	}
-	if !strings.Contains(p, "try to break it") {
-		t.Fatalf("prompt dropped claim falsification:\n%s", p)
+	if strings.Contains(p, "authz") {
+		t.Fatalf("prompt carries a built-in research strategy:\n%s", p)
 	}
 }
 

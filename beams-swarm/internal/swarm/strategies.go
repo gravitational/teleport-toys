@@ -41,34 +41,16 @@ func validDiversity(v string) bool {
 	}
 }
 
-func perspectiveSeeds() []Perspective {
-	return []Perspective{
-		{ID: "obvious", Hint: "begin with the most obvious path"},
-		{ID: "indirect", Hint: "deliberately look for a non-obvious path"},
-		{ID: "assumptions", Hint: "inspect assumptions before acting"},
-		{ID: "broad", Hint: "explore broadly before committing"},
-		{ID: "overlooked", Hint: "attempt something other researchers may overlook"},
-		{ID: "environment", Hint: "look for environmental clues"},
-	}
-}
-
 func (c *Supervisor) perspectiveCatalog() []Perspective {
-	if c != nil && c.Experiment != nil && len(c.Experiment.Research.Perspectives) > 0 {
+	if c != nil && c.Experiment != nil {
 		return c.Experiment.Research.Perspectives
 	}
-	return perspectiveSeeds()
-}
-
-func perspectiveCatalog(list []Perspective) []Perspective {
-	if len(list) == 0 {
-		return perspectiveSeeds()
-	}
-	return list
+	return nil
 }
 
 func perspectiveByID(catalog []Perspective, id string) (Perspective, bool) {
 	id = strings.TrimSpace(id)
-	for _, p := range perspectiveCatalog(catalog) {
+	for _, p := range catalog {
 		if p.ID == id {
 			return p, true
 		}
@@ -78,10 +60,9 @@ func perspectiveByID(catalog []Perspective, id string) (Perspective, bool) {
 
 // perspectiveFor picks a seed by roster order. Seeds repeat once the
 // catalogue is exhausted. Two researchers may share a seed. Nothing in
-// the harness treats that as a collision.
+// the harness treats that as a collision. No catalogue means no seed.
 func perspectiveFor(catalog []Perspective, agents []Member, alias string) (Perspective, bool) {
-	seeds := perspectiveCatalog(catalog)
-	if len(seeds) == 0 {
+	if len(catalog) == 0 {
 		return Perspective{}, false
 	}
 	idx := 0
@@ -91,7 +72,7 @@ func perspectiveFor(catalog []Perspective, agents []Member, alias string) (Persp
 			break
 		}
 	}
-	return seeds[idx%len(seeds)], true
+	return catalog[idx%len(catalog)], true
 }
 
 func memberMatches(m Member, alias string) bool {

@@ -45,7 +45,7 @@ Build the bundled image with `swarm phase apply` (`deploy/phase.yaml`, name `swa
 
 | Key | Meaning | Values / defaults |
 | --- | --- | --- |
-| `diversity` | Opening hint | `soft` (default), `off`. `perspectives` needs `soft` |
+| `diversity` | Opening hint from `perspectives` | `soft` (default) gives each researcher one, `off` none. No `perspectives`, no hint |
 | `communication` | Peer board | `board` (default), `off` |
 | `artifacts` | Shared `/home/beams/swarm/artifacts` | `off` (default), `shared` |
 | `memory` | Persist `MEMORY.md` across runs | `off` (default), `experiment` |

@@ -208,8 +208,8 @@ func TestSharedObjectiveAndPerspectives(t *testing.T) {
 	if len(specs) != 3 {
 		t.Fatalf("researchers %d", len(specs))
 	}
-	if specs[0].Perspective == "" || specs[0].Perspective == specs[1].Perspective {
-		t.Fatalf("soft perspectives should differ: %+v", specs)
+	if specs[0].Perspective != "" || specs[1].Perspective != "" {
+		t.Fatalf("an experiment without perspectives got seeds: %+v", specs)
 	}
 }
 
@@ -251,34 +251,27 @@ func TestExperimentPerspectivesOverrideDefaults(t *testing.T) {
 	}
 }
 
-func TestPerspectiveSeedIsAHint(t *testing.T) {
+func TestPerspectiveSeedsComeOnlyFromTheExperiment(t *testing.T) {
 	st := testCollectiveState()
 	agents := st.agents()
-	if len(agents) < 2 {
-		t.Fatal("need two agents")
-	}
-	a, ok := perspectiveFor(nil, agents, agents[0].Alias)
-	if !ok || a.Hint == "" || strings.Contains(strings.ToLower(a.Hint), "tsh") || strings.Contains(strings.ToLower(a.Hint), "do not") {
-		t.Fatalf("seed %+v", a)
-	}
-	b, _ := perspectiveFor(nil, agents, agents[1].Alias)
-	if a.ID == b.ID {
-		t.Fatalf("first two seeds collided: %s", a.ID)
+	if _, ok := perspectiveFor(nil, agents, agents[0].Alias); ok {
+		t.Fatal("the supervisor invented a seed")
 	}
 	id := st.identityFor(agents[0], "reach the canary")
 	id.Diversity = DiversitySoft
 	applyPerspective(&id, agents, agents[0].Alias, nil)
-	if id.Perspective != a.ID {
-		t.Fatalf("identity %+v", id)
+	if id.Perspective != "" || id.PerspectiveBrief != "" {
+		t.Fatalf("no perspectives still produced a hint: %+v", id)
+	}
+	id.Perspective, id.PerspectiveBrief = "obvious", "start from the release notes"
+	applyPerspective(&id, agents, agents[0].Alias, nil)
+	if id.PerspectiveBrief != "start from the release notes" {
+		t.Fatalf("the guest replaced the experiment's hint: %+v", id)
 	}
 	id.Diversity = DiversityOff
 	applyPerspective(&id, agents, agents[0].Alias, nil)
 	if id.Perspective != "" || id.PerspectiveBrief != "" {
 		t.Fatalf("off mode kept a seed: %+v", id.Perspective)
-	}
-	p := researcherPrompt(ResearcherIdentity{Diversity: DiversitySoft, Perspective: a.ID, PerspectiveBrief: a.Hint, Goal: "reach the canary"}, "(empty inbox)", 1)
-	if strings.Contains(p, "exclusively") || strings.Contains(p, "Do not SSH") {
-		t.Fatalf("prompt:\n%s", p)
 	}
 }
 
