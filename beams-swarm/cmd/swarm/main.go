@@ -359,6 +359,9 @@ func benchmarkCmd(f *flags) *cobra.Command {
 			var trials []swarm.TrialResult
 			for _, n := range counts {
 				for i := 0; i < repeats; i++ {
+					if err := cmd.Context().Err(); err != nil {
+						return err
+					}
 					ch, err := openExperiment(args[0])
 					if err != nil {
 						return err

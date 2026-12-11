@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,16 @@ func TestResetNeedsYes(t *testing.T) {
 	cmd.SetArgs(nil)
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {
 		t.Fatalf("reset ran without confirmation: %v", err)
+	}
+}
+
+func TestBenchmarkStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cmd := benchmarkCmd(&flags{})
+	cmd.SetArgs([]string{"no-such-experiment", "--agents", "1"})
+	if err := cmd.ExecuteContext(ctx); err != context.Canceled {
+		t.Fatalf("benchmark ignored ctrl-c: %v", err)
 	}
 }
 
