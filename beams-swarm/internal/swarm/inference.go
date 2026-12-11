@@ -125,12 +125,13 @@ func inferencePayload(getenv func(string) string, req inferenceRequest) ([]byte,
 		}
 		// Standard tier keeps the charge within the configured token rates.
 		body = map[string]any{
-			"model":        req.Model,
-			"max_tokens":   req.MaxTokens,
-			"system":       []any{map[string]any{"type": "text", "text": req.System, "cache_control": map[string]any{"type": "ephemeral"}}},
-			"messages":     []any{map[string]any{"role": "user", "content": req.Prompt}},
-			"tools":        []any{map[string]any{"name": req.Tool, "description": req.ToolInfo, "input_schema": req.Schema}},
-			"tool_choice":  map[string]any{"type": "tool", "name": req.Tool},
+			"model":      req.Model,
+			"max_tokens": req.MaxTokens,
+			"system":     []any{map[string]any{"type": "text", "text": req.System + "\n\nAnswer only by calling the " + req.Tool + " tool.", "cache_control": map[string]any{"type": "ephemeral"}}},
+			"messages":   []any{map[string]any{"role": "user", "content": req.Prompt}},
+			"tools":      []any{map[string]any{"name": req.Tool, "description": req.ToolInfo, "input_schema": req.Schema}},
+			// Opus 5.5 rejects a forced tool_choice; a missing call is already an error the caller retries.
+			"tool_choice":  map[string]any{"type": "auto"},
 			"service_tier": "standard_only",
 		}
 		if req.Temperature != nil {

@@ -186,7 +186,7 @@ func TestInferenceEndpointFollowsTheHarnessVariables(t *testing.T) {
 	}
 }
 
-func TestInferencePayloadForcesOneStructuredAnswer(t *testing.T) {
+func TestInferencePayloadAsksForOneStructuredAnswer(t *testing.T) {
 	data, h, err := inferencePayload(liveEnv(nil), probeRequest("claude"))
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestInferencePayloadForcesOneStructuredAnswer(t *testing.T) {
 	if h.Get("x-api-key") != "teleport" || h.Get("anthropic-version") != "2023-06-01" || h.Get("Authorization") != "" {
 		t.Fatalf("Claude headers %v", h)
 	}
-	if claude.ToolChoice["type"] != "tool" || claude.ToolChoice["name"] != "publish" || len(claude.Tools) != 1 || claude.Tools[0]["input_schema"] == nil ||
+	if claude.ToolChoice["type"] != "auto" || !strings.Contains(fmt.Sprint(claude.System), "calling the publish tool") || len(claude.Tools) != 1 || claude.Tools[0]["input_schema"] == nil ||
 		claude.Temperature == nil || *claude.Temperature != 0 || claude.ServiceTier != "standard_only" || claude.Stream != nil || claude.MaxTokens != 100 ||
 		len(claude.System) != 1 || claude.System[0]["cache_control"] == nil {
 		t.Fatalf("Claude body %s", data)
