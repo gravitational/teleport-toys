@@ -174,11 +174,11 @@ allowance. The master summary can still run after all research allowances are ex
 
 Missing, interrupted, or invalid response usage is recorded in
 `unmeasured_requests`, with `budget_usage_unavailable`, and stops further work.
-The request's reservation moves to `uncertain_usd`.
-Provider HTTP errors retain their status in `upstream_status` and the finalized
-report; their response bodies are not stored in the budget ledger.
-The recorded estimated cost is incomplete in that case; unmeasured work is never
-presented as known zero cost. Usage and pending-request identities survive process
+The request's reservation moves to `uncertain_usd`. The recorded estimated cost
+is incomplete in that case; unmeasured work is never presented as known zero cost.
+Provider HTTP errors are not billed, so they are booked at $0 and do not stop
+work; a 429 can be retried. The last status stays in `upstream_status` and the
+finalized report; response bodies are not stored in the budget ledger. Usage and pending-request identities survive process
 restart, and a retry cannot reset or enlarge its original allowance.
 An invocation with no gateway traffic is recorded as `untracked_invocations`
 with `budget_gateway_untracked`. Its request count and spend are unknown, even

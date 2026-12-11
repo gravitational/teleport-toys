@@ -227,7 +227,7 @@ func TestBudgetProviderRejectionRetainsStatusAndSummaryReceipt(t *testing.T) {
 	_, _ = io.Copy(io.Discard, res.Body)
 	_ = res.Body.Close()
 	s, err := readBudgetSnapshot(g.ledger.path, "run-budget001")
-	if err != nil || res.StatusCode != 400 || s.UpstreamStatus != 400 || s.StopReason != "budget_usage_unavailable" || s.Requests != 1 || s.UnmeasuredRequests != 1 {
+	if err != nil || res.StatusCode != 400 || s.UpstreamStatus != 400 || s.StopReason != "" || s.Requests != 1 || s.UnmeasuredRequests != 0 || s.EstimatedUSD != 0 {
 		t.Fatalf("provider error misreported: HTTP %d %+v %v", res.StatusCode, s, err)
 	}
 	data, _ := os.ReadFile(g.ledger.path)
@@ -240,7 +240,8 @@ func TestBudgetProviderRejectionRetainsStatusAndSummaryReceipt(t *testing.T) {
 	if err != nil || out.Budget == nil || out.Budget.Requests != 1 || out.Report != "" || out.Usage.Attempts != 1 {
 		t.Fatalf("empty summary lost its accounting receipt: %+v %v", out, err)
 	}
-	if err := finalizeBudgetReport(t.TempDir(), out); err != nil || !strings.Contains(out.Report, "Inference provider returned HTTP 400") {
+	out.Budget.StopReason = "budget_exhausted" // A later stop still reports the provider status.
+	if err := finalizeBudgetReport(t.TempDir(), out); err != nil || !strings.Contains(out.Report, "Inference provider last returned HTTP 400; that reply was booked at $0.") {
 		t.Fatalf("provider status missing from report: %+v %v", out, err)
 	}
 }

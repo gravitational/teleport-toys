@@ -388,6 +388,13 @@ func TestBudgetGatewayReportsMissingUsageWithoutInventingCost(t *testing.T) {
 				g.ServeHTTP(w, httptest.NewRequest("POST", "/openai/v1/responses", strings.NewReader(`{"model":"test-model"}`)))
 			}
 			snap, _ := readBudgetSnapshot(g.ledger.path, "run-budget001")
+			if mode == "provider-error" {
+				// Error replies are not billed: both calls ran, at $0, and the status is kept.
+				if paid.Load() != 2 || snap.StopReason != "" || snap.UpstreamStatus != 500 || snap.UnmeasuredRequests != 0 || snap.EstimatedUSD != 0 || snap.UncertainUSD != 0 || snap.ReservedUSD != 0 {
+					t.Fatalf("provider error stopped the researcher or was charged: %+v", snap)
+				}
+				return
+			}
 			// The unmeasured reply is uncertain up to its 128K-token output ceiling.
 			if paid.Load() != 1 || snap.StopReason != "budget_usage_unavailable" || snap.UnmeasuredRequests != 1 || snap.EstimatedUSD != 0 || snap.UncertainUSD != 1.28 {
 				t.Fatalf("missing usage hidden or spending restarted: %+v", snap)

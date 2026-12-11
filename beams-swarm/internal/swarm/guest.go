@@ -914,7 +914,7 @@ func finalizeBudgetReport(workDir string, out *workOut) error {
 		status += "\nRejected endpoint: " + out.Budget.DeniedEndpoint + "."
 	}
 	if out.Budget.UpstreamStatus != 0 {
-		status += fmt.Sprintf("\nInference provider returned HTTP %d; token usage was unavailable. Check the researcher events for the API error.", out.Budget.UpstreamStatus)
+		status += fmt.Sprintf("\nInference provider last returned HTTP %d; that reply was booked at $0. Check the researcher events for the API error.", out.Budget.UpstreamStatus)
 	}
 	report += fmt.Sprintf("\n\n%s\nEstimated inference spend: $%.6f / $%.6f; remaining: $%.6f. Best-effort accounting; in-flight requests can exceed the allowance. Unmeasured requests: %d.\n", status, out.Budget.EstimatedUSD, out.Budget.LimitUSD, out.Budget.RemainingUSD, out.Budget.UnmeasuredRequests)
 	out.Report = report

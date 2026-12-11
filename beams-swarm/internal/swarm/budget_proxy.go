@@ -199,13 +199,16 @@ func (g *budgetGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer upstream.Body.Close()
 	if upstream.StatusCode < 200 || upstream.StatusCode >= 300 {
+		// Providers do not bill error replies. Book $0 before the client can
+		// retry, so one 429 or 529 does not stop the researcher.
 		g.ledger.noteUpstreamStatus(upstream.StatusCode)
+		zero := int64(0)
+		actual = &zero
+		g.ledger.settle(id, actual)
 	}
 	copyBudgetHeaders(w.Header(), upstream.Header)
 	w.WriteHeader(upstream.StatusCode)
 	if upstream.StatusCode < 200 || upstream.StatusCode >= 300 {
-		// Error/transport outcomes may have consumed compute. Record the usage
-		// gap and stop subsequent requests rather than calling them free.
 		_, _ = io.Copy(w, io.LimitReader(upstream.Body, budgetBodyLimit))
 		return
 	}
