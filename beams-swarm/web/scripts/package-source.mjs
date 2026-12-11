@@ -18,7 +18,7 @@ function walk(path) {
   }
 }
 for (const path of ['src', 'scripts', 'vendor', 'tests']) walk(path);
-for (const file of ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'tsconfig.json', 'playwright.config.ts', 'README.md']) {
+for (const file of ['package.json', 'package-lock.json', '.npmrc', 'index.html', 'vite.config.ts', 'tsconfig.json', 'playwright.config.ts', 'README.md']) {
   if (statSync(join(root, file), { throwIfNoEntry: false })) files.push(file);
 }
 
