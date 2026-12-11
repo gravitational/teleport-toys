@@ -34,6 +34,8 @@ func claudeBudgetEnv(base string) map[string]string {
 		"CLAUDE_CODE_USE_ANTHROPIC_AWS":          "0",
 		"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "0",
 		"CLAUDE_CODE_USE_GATEWAY":                "0",
+		// Claude Code makes its own Haiku calls; pin them to a priced model.
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5-20251001",
 		// Beams' provider rejects experimental fields such as context_management.
 		// Preserve this compatibility setting when ignoring inherited settings.
 		"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS":   "1",

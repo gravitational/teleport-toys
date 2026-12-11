@@ -147,6 +147,8 @@ redistributed, and one researcher's overshoot does not reduce another's allowanc
 Final summary spend is additional to the research allowance.
 All native runners, including explicit fallbacks, need a model with a matching
 pricing entry. Budgeted runs disable implicit fallbacks and reject custom argv.
+Claude Code also makes its own Haiku calls, which budgeted runs pin to
+`claude-haiku-4-5-20251001`; inline `models` need that entry too.
 
 Before forwarding each request, the gateway checks the Beam's estimated spend.
 Once it reaches or exceeds the allowance, further model requests are blocked

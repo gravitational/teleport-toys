@@ -91,6 +91,11 @@ func TestBudgetEstimateClaudeEstimatesAcceptContextSelectorsAndChargeCacheUsage(
 		{"claude-sonnet-5", "claude-sonnet-5", 0.003124},
 		{"claude-opus-5[1m]", "claude-opus-5", 0.00781},
 		{"claude-opus-4-6[1m]", "claude-opus-4-6", 0.00781},
+		{"claude-opus-5-5", "claude-opus-5-5", 0.006204},
+		{"claude-sonnet-5-5", "claude-sonnet-5-5", 0.003102},
+		{"claude-fable-5-2", "claude-fable-5-2", 0.012364},
+		// Claude Code's own Haiku calls must be priced too.
+		{claudeBudgetEnv("")["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-4-5-20251001", 0.001562},
 	} {
 		t.Run(tc.selector, func(t *testing.T) {
 			cfg := testBudgetConfig(5)
