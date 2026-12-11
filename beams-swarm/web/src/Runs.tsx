@@ -1,4 +1,4 @@
-import { Box, Button, ButtonSecondary, ButtonText, DataTable, Flex, H2, PlayIcon, PlusIcon, Text, type ColumnDef } from '@gravitational/design-system';
+import { Box, Button, ButtonSecondary, ButtonText, DataTable, Flex, H2, PlayIcon, PlusIcon, SortableHeader, Text, type ColumnDef } from '@gravitational/design-system';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { FeatureBox, FeatureHeader, FeatureHeaderTitle } from 'teleport/components/Layout/Layout';
@@ -8,7 +8,7 @@ import { dateTime, duration, elapsed, experimentName, relative, remaining } from
 import { launchesPaused, RunControls } from './Controls';
 import { controllerView } from './ControllerStatus';
 import { BudgetCell, BudgetOverview } from './Budget';
-import { CleanupSchedule, LoadingRows, Mono, NativeEmptyState, Notice, OutcomeTag, Pre, ResourceSearch, RunID, SortHeader, StageSteps, State, TableSurface, ToneTag, usePageTitle } from './ui';
+import { CleanupSchedule, LoadingRows, Mono, NativeEmptyState, Notice, OutcomeTag, Pre, ResourceSearch, RunID, StageSteps, State, TableSurface, ToneTag, usePageTitle } from './ui';
 import { LoadingTiles, ResourceGrid, ResourceTile, ResourceTileInner, TileFact } from './Tiles';
 import { LiveSummaryLine } from './LiveSummary';
 
@@ -316,12 +316,12 @@ export function RunHistory({ runs, hideExperiment, hideSearch }: { runs: RunSumm
   const [search, setSearch] = useState('');
   const filtered = hideSearch ? runs : runs.filter(r => `${experimentName(r)} ${r.id} ${r.outcome?.label ?? ''} ${r.outcome?.detail ?? ''}`.toLowerCase().includes(search.toLowerCase()));
   const columns = useMemo<ColumnDef<RunSummary>[]>(() => {
-    const experiment: ColumnDef<RunSummary> = { id: 'experiment', accessorFn: r => experimentName(r), header: ({ column }) => <SortHeader column={column}>Experiment</SortHeader>, cell: ({ row: { original: r } }) => <Box><ButtonText asChild px={0} textTransform="none" fontWeight="bold"><Link to={`/swarms/${r.id}`}>{experimentName(r)}</Link></ButtonText><Text textStyle="xs" color="text.muted"><RunID>{r.id}</RunID></Text></Box> };
+    const experiment: ColumnDef<RunSummary> = { id: 'experiment', accessorFn: r => experimentName(r), header: ({ header }) => <SortableHeader header={header}>Experiment</SortableHeader>, cell: ({ row: { original: r } }) => <Box><ButtonText asChild px={0} textTransform="none" fontWeight="bold"><Link to={`/swarms/${r.id}`}>{experimentName(r)}</Link></ButtonText><Text textStyle="xs" color="text.muted"><RunID>{r.id}</RunID></Text></Box> };
     return [
       ...(hideExperiment ? [] : [experiment]),
-      { accessorKey: 'started', header: ({ column }) => <SortHeader column={column}>Launched</SortHeader>, cell: ({ row: { original: r } }) => <Box><Text textStyle="sm">{dateTime(r.started)}</Text>{hideExperiment && <Text textStyle="xs" color="text.muted"><RunID>{r.id}</RunID></Text>}</Box> },
-      { id: 'duration', accessorFn: r => runMillis(r), header: ({ column }) => <SortHeader column={column}>Duration</SortHeader>, cell: ({ row }) => <Text textStyle="sm" whiteSpace="nowrap">{row.original.ended ? runDuration(row.original) : 'In progress'}</Text> },
-      { id: 'outcome', accessorFn: r => r.outcome?.label ?? '', header: ({ column }) => <SortHeader column={column}>Outcome</SortHeader>, cell: ({ row: { original: r } }) => <Box maxW="520px"><OutcomeTag outcome={r.outcome} />{r.outcome?.detail && <Text textStyle="xs" color="text.slightlyMuted" mt={1} lineClamp={2} title={r.outcome.detail}>{r.outcome.detail}</Text>}</Box> },
+      { accessorKey: 'started', header: ({ header }) => <SortableHeader header={header}>Launched</SortableHeader>, cell: ({ row: { original: r } }) => <Box><Text textStyle="sm">{dateTime(r.started)}</Text>{hideExperiment && <Text textStyle="xs" color="text.muted"><RunID>{r.id}</RunID></Text>}</Box> },
+      { id: 'duration', accessorFn: r => runMillis(r), header: ({ header }) => <SortableHeader header={header}>Duration</SortableHeader>, cell: ({ row }) => <Text textStyle="sm" whiteSpace="nowrap">{row.original.ended ? runDuration(row.original) : 'In progress'}</Text> },
+      { id: 'outcome', accessorFn: r => r.outcome?.label ?? '', header: ({ header }) => <SortableHeader header={header}>Outcome</SortableHeader>, cell: ({ row: { original: r } }) => <Box maxW="520px"><OutcomeTag outcome={r.outcome} />{r.outcome?.detail && <Text textStyle="xs" color="text.slightlyMuted" mt={1} lineClamp={2} title={r.outcome.detail}>{r.outcome.detail}</Text>}</Box> },
       { id: 'budget', header: 'Inference budget', cell: ({ row }) => <BudgetCell budget={row.original.budget} /> },
       { id: 'open', header: '', cell: ({ row }) => <ButtonSecondary asChild size="sm"><Link to={`/swarms/${row.original.id}`} aria-label={`Open swarm ${row.original.id}`}>Open</Link></ButtonSecondary> },
     ];

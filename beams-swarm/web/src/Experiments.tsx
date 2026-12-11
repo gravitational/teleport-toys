@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, Box, Button, ButtonSecondary, ButtonText, CodeIcon, DataTable, Flex, H2, PlayIcon, PlusIcon, Text, type ColumnDef } from '@gravitational/design-system';
+import { ArrowLeftIcon, Box, Button, ButtonSecondary, ButtonText, CodeIcon, DataTable, Flex, H2, PlayIcon, PlusIcon, SortableHeader, Text, type ColumnDef } from '@gravitational/design-system';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import styled from 'styled-components';
@@ -10,7 +10,7 @@ import { relative } from './model';
 import { judgingText, launchesPaused } from './Controls';
 import { RunHistory } from './Runs';
 import { BudgetPolicyDetail, budgetMoney } from './Budget';
-import { Fields, LoadingCards, Metrics, NativeEmptyState, NotFound, Notice, OutcomeTag, PrimaryTag, ResourceSearch, RunID, SortHeader, Surface, TableSurface, Tag, usePageTitle } from './ui';
+import { Fields, LoadingCards, Metrics, NativeEmptyState, NotFound, Notice, OutcomeTag, PrimaryTag, ResourceSearch, RunID, Surface, TableSurface, Tag, usePageTitle } from './ui';
 import { HTTPError, readJSON } from './useObserver';
 import { EditExperimentDialog } from './EditExperiment';
 import { LoadingTiles, ResourceGrid, ResourceTile, ResourceTileInner, TileFact } from './Tiles';
@@ -49,7 +49,7 @@ export function ExperimentsPage({ observer, now, onCreate, onStart }: {
     return `${r.id} ${r.goal ?? ''}`.toLowerCase().includes(search.toLowerCase());
   }).sort((a, b) => sort === 'az' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id));
   const columns = useMemo<ColumnDef<Row>[]>(() => [
-    { accessorKey: 'id', header: ({ column }) => <SortHeader column={column}>Name</SortHeader>, cell: ({ row: { original: r } }) => <Box minW={0}><ButtonText asChild px={0} textTransform="none" fontWeight="bold"><Link to={`/experiments/${encodeURIComponent(r.name)}`}>{r.id}</Link></ButtonText>
+    { accessorKey: 'id', header: ({ header }) => <SortableHeader header={header}>Name</SortableHeader>, cell: ({ row: { original: r } }) => <Box minW={0}><ButtonText asChild px={0} textTransform="none" fontWeight="bold"><Link to={`/experiments/${encodeURIComponent(r.name)}`}>{r.id}</Link></ButtonText>
         <Text textStyle="xs" color="text.muted" lineClamp={1}>{r.goal?.split('\n')[0] || 'No goal set'}</Text></Box> },
     { id: 'kind', header: 'Kind', cell: ({ row }) => row.original.example ? <PrimaryTag>Example</PrimaryTag> : <Text textStyle="sm">Yours</Text> },
     { id: 'status', header: 'Swarm', cell: ({ row }) => row.original.swarms.length ? <SwarmBadges swarms={row.original.swarms} /> : <Text textStyle="sm" color="text.muted">Idle</Text> },

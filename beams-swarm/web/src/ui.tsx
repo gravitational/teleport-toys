@@ -1,5 +1,4 @@
-import { Box, Button, ButtonSecondary, ButtonText, CaretDownIcon, CaretUpDownIcon, CaretUpIcon, ComposedAlert, ComposedDialog, Dialog, Flex, H2, P1, Text, Tooltip, ArrowSquareOutIcon } from '@gravitational/design-system';
-import type { Column } from '@tanstack/react-table';
+import { Box, Button, ButtonSecondary, ComposedAlert, ComposedDialog, Dialog, Flex, H2, P1, Text, Tooltip, ArrowSquareOutIcon } from '@gravitational/design-system';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import styled, { css } from 'styled-components';
@@ -79,11 +78,6 @@ export function StageSteps({ stage, held }: { stage: Stage; held?: boolean }) {
     <Flex gap={1} mb={1} aria-hidden="true">{Array.from({ length: stage.steps }, (_, i) => <Box key={i} flex={1} h="4px" borderRadius="sm" bg={i < stage.step ? (held ? 'interactive.solid.alert.default' : 'interactive.solid.primary.default') : 'interactive.tonal.neutral.2'} />)}</Flex>
     <Text textStyle="xs" color="text.slightlyMuted">Step {stage.step} of {stage.steps}: <Text as="span" fontWeight="bold" color="text.main">{stage.label}</Text>{held ? ' (on hold)' : ''}</Text>
   </Box>;
-}
-export function SortHeader<T>({ column, children }: { column: Column<T>; children: string }) {
-  const sorted = column.getIsSorted();
-  const Icon = sorted === 'asc' ? CaretUpIcon : sorted === 'desc' ? CaretDownIcon : CaretUpDownIcon;
-  return <ButtonText size="sm" px={0} textTransform="none" onClick={column.getToggleSortingHandler()} aria-label={`Sort by ${children}`}>{children}<Icon boxSize={4} /></ButtonText>;
 }
 export function usePageTitle(title: string) {
   useEffect(() => { document.title = title === 'Swarms' ? title : `${title} | Swarms`; }, [title]);

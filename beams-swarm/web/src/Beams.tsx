@@ -1,10 +1,10 @@
-import { ArrowClockwiseIcon, Box, ButtonSecondary, ButtonText, DataTable, Flex, Text, type ColumnDef } from '@gravitational/design-system';
+import { ArrowClockwiseIcon, Box, ButtonSecondary, ButtonText, DataTable, Flex, SortableHeader, Text, type ColumnDef } from '@gravitational/design-system';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { FeatureBox, FeatureHeader, FeatureHeaderTitle } from 'teleport/components/Layout/Layout';
 import type { BeamRow, BeamsView, BeamUse } from './types';
 import { dateTime, relative } from './model';
-import { LoadingRows, Mono, Notice, Pre, ResourceSearch, RunID, SortHeader, TableSurface, Tag, usePageTitle } from './ui';
+import { LoadingRows, Mono, Notice, Pre, ResourceSearch, RunID, TableSurface, Tag, usePageTitle } from './ui';
 import { readJSON } from './useObserver';
 
 const uses: Record<BeamUse, { label: string; state: string; help: string }> = {
@@ -37,11 +37,11 @@ export function BeamsPage({ now }: { now: number }) {
   const filtered = beams.filter(b => `${b.alias} ${b.phase ?? ''} ${b.owner ?? ''} ${uses[b.use]?.label ?? ''} ${b.run_id ?? ''}`.toLowerCase().includes(search.toLowerCase()));
   const count = (use: BeamUse) => beams.filter(b => b.use === use).length;
   const columns = useMemo<ColumnDef<BeamRow>[]>(() => [
-    { accessorKey: 'alias', header: ({ column }) => <SortHeader column={column}>Beam</SortHeader>, cell: ({ row: { original: b } }) => <Text fontWeight="bold">{b.alias}</Text> },
+    { accessorKey: 'alias', header: ({ header }) => <SortableHeader header={header}>Beam</SortableHeader>, cell: ({ row: { original: b } }) => <Text fontWeight="bold">{b.alias}</Text> },
     { accessorKey: 'phase', header: 'Phase', cell: ({ row: { original: b } }) => <Text textStyle="sm">{b.phase && !b.phase.startsWith('default') ? b.phase : 'Default'}</Text> },
     { accessorKey: 'use', header: 'Use', cell: ({ row: { original: b } }) => <Box><UseBadge use={b.use} /><Text textStyle="xs" color="text.muted" mt={1} maxW="340px">{uses[b.use]?.help}</Text></Box> },
     { id: 'run', header: 'Swarm', cell: ({ row: { original: b } }) => b.run_id ? <ButtonText asChild size="sm" px={0} textTransform="none"><Link to={`/swarms/${b.run_id}`}><RunID>{b.run_id}</RunID></Link></ButtonText> : <Text textStyle="sm" color="text.muted">None</Text> },
-    { accessorKey: 'expires', header: ({ column }) => <SortHeader column={column}>Expires</SortHeader>, cell: ({ row: { original: b }, table }) => b.expires ? <Text textStyle="sm" title={dateTime(b.expires)}>{relative(b.expires, (table.options.meta as { now: number }).now)}</Text> : <Text textStyle="sm" color="text.muted">Not reported</Text> },
+    { accessorKey: 'expires', header: ({ header }) => <SortableHeader header={header}>Expires</SortableHeader>, cell: ({ row: { original: b }, table }) => b.expires ? <Text textStyle="sm" title={dateTime(b.expires)}>{relative(b.expires, (table.options.meta as { now: number }).now)}</Text> : <Text textStyle="sm" color="text.muted">Not reported</Text> },
     { accessorKey: 'owner', header: 'Owner', cell: ({ getValue }) => <Text textStyle="sm">{getValue<string>() || 'Not reported'}</Text> },
   ], []);
   return <FeatureBox className="feature-box" unsetHeight>

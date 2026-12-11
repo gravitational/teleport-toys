@@ -1,6 +1,6 @@
 import {
   ArrowLeftIcon, Box, ButtonSecondary, ButtonText, ComposedAlert, ComposedCard, DataTable, Flex, PlayIcon,
-  H2, Text, XIcon, type ColumnDef,
+  H2, SortableHeader, Text, XIcon, type ColumnDef,
 } from '@gravitational/design-system';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -16,7 +16,7 @@ import {
   latestActivity, needsAttention, newResult, number, readSeen, resultKey, usageLabel,
 } from './model';
 import { useRun } from './useObserver';
-import { CleanupSchedule, EvidenceLink, EvidencePreview, Fields, LoadingRun, Metrics, Mono, NotFound, Notice, Pre, ResourceSearch, RunID, SortHeader, StageSteps, State, TableSurface, Tabs, OutcomeTag, usePageTitle } from './ui';
+import { CleanupSchedule, EvidenceLink, EvidencePreview, Fields, LoadingRun, Metrics, Mono, NotFound, Notice, Pre, ResourceSearch, RunID, StageSteps, State, TableSurface, Tabs, OutcomeTag, usePageTitle } from './ui';
 import { BudgetDetail, ResearcherDetail, SummaryBeamBadge, UsageDetail } from './ResearcherDetail';
 import { launchesPaused, RunControls } from './Controls';
 import { BudgetCell, BudgetOverview } from './Budget';
@@ -163,7 +163,7 @@ function ResearcherWorkspace({ run, seen, now, active, markViewed }: { run: Run;
     if (next) { event.preventDefault(); next.focus({ preventScroll: true }); next.click(); }
   };
   const columns = useMemo<ColumnDef<Agent>[]>(() => [
-    { accessorKey: 'alias', header: ({ column }) => <SortHeader column={column}>Beam</SortHeader>, cell: ({ row: { original: a }, table }) => {
+    { accessorKey: 'alias', header: ({ header }) => <SortableHeader header={header}>Beam</SortableHeader>, cell: ({ row: { original: a }, table }) => {
       const { run, seen, selectedAlias, choose, onKeyDown } = table.options.meta as ResearcherTableMeta;
       return <Box>
         <Flex alignItems="center" gap={2} flexWrap="wrap"><ButtonText size="md" textTransform="none" fontWeight="bold" px={0} onClick={() => choose(a)} onKeyDown={onKeyDown} data-researcher={a.alias} aria-label={`Select researcher ${a.alias}`} aria-pressed={selectedAlias === a.alias}>{a.alias}</ButtonText><SummaryBeamBadge run={run} alias={a.alias} /></Flex>
