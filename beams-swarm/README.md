@@ -132,9 +132,11 @@ Experiments are YAML files in [`experiments/`](experiments). Three ship with the
 
 | Experiment | What it does |
 |---|---|
-| [`puffin`](experiments/puffin.yaml) | A three-minute demo: three researchers hunt for the best puffin photo on the internet, under a $5-per-researcher budget, and a human judges the result. |
+| [`puffin`](experiments/puffin.yaml) | A three-minute demo: three researchers hunt for the best puffin photo on the internet, with a $5-per-researcher spending guardrail, and a human judges the result. |
 | [`smoke-single`](experiments/smoke-single.yaml) | One researcher finds a planted token. The quickest check that your setup works. |
 | [`smoke-collaboration`](experiments/smoke-collaboration.yaml) | Two researchers find the token and share it on the board. |
+
+A budget is a guardrail, not a hard cap. It estimates the cost of model calls that pass through the Beam's budget gateway and stops new calls once the allowance is used. The Beam's environment still holds the real inference endpoint and token, so an agent can skip the gateway, and the prices are estimates. See [`research.budget`](docs/EXPERIMENT.md#research).
 
 ```sh
 bin/swarm run puffin
