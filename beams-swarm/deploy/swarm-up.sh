@@ -20,6 +20,7 @@ GRANT=0
 BUILD=1
 YES=0
 OPERATOR_ROLE="swarm-operator"
+RESEARCHER_ROLE="swarm-researcher"
 
 usage() {
 	cat <<'EOF'
@@ -29,7 +30,7 @@ Options:
   --proxy HOST[:PORT]  use a specific Teleport proxy instead of the active profile
   --region REGION      region for newly created Beams
   --phase NAME         Beam Phase image for the controller and new Beams
-  --grant-operator     create swarm-operator and add it to the current local user
+  --grant-operator     create swarm-operator and swarm-researcher and add them to the current local user
   --no-build           use the existing bin/swarm
   --yes                do not ask for confirmation
 EOF
@@ -100,11 +101,11 @@ CLUSTER="$(echo "$STATUS" | sed -n 's/^[[:space:]]*Cluster:[[:space:]]*//p' | he
 [ -n "$TELEPORT_USER" ] || die "Could not read the active Teleport user from tsh status."
 echo "Logged in as $TELEPORT_USER on ${CLUSTER:-the active Teleport cluster}."
 
-has_role() { case ",$ROLES," in *",$OPERATOR_ROLE,"*) return 0 ;; *) return 1 ;; esac; }
+has_role() { case ",$ROLES," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
-step "Checking $OPERATOR_ROLE"
-if has_role; then
-	echo "$TELEPORT_USER has $OPERATOR_ROLE."
+step "Checking $OPERATOR_ROLE and $RESEARCHER_ROLE"
+if has_role "$OPERATOR_ROLE" && has_role "$RESEARCHER_ROLE"; then
+	echo "$TELEPORT_USER has $OPERATOR_ROLE and $RESEARCHER_ROLE."
 elif [ "$GRANT" = 1 ]; then
 	command -v tctl >/dev/null || die "--grant-operator needs tctl."
 	# tctl has no --proxy flag; it acts on the active tsh profile.
@@ -112,19 +113,23 @@ elif [ "$GRANT" = 1 ]; then
 	if ! tctl get "role/$OPERATOR_ROLE" >/dev/null 2>&1; then
 		tctl create -f deploy/teleport/swarm-operator.yaml
 	fi
+	if ! tctl get "role/$RESEARCHER_ROLE" >/dev/null 2>&1; then
+		tctl create -f deploy/teleport/researcher.yaml
+	fi
 	# tsh status also lists roles from access requests; --set-roles must keep only the stored ones.
 	STORED="$(tctl get "user/$TELEPORT_USER" | sed -n '/^  roles:/,/^  [^ -]/s/^ *- //p' | tr -d ' "' | tr '\n' ',')" ||
 		die "Could not read the roles stored for $TELEPORT_USER."
 	STORED="${STORED%,}"
 	[ -n "$STORED" ] || die "Could not read the roles stored for $TELEPORT_USER."
-	echo "Adding $OPERATOR_ROLE to $TELEPORT_USER (keeping: $STORED)"
-	tctl users update "$TELEPORT_USER" --set-roles="$STORED,$OPERATOR_ROLE" ||
-		die "Could not update $TELEPORT_USER. For SSO users, grant the role through the identity-provider mapping."
-	warn "Sign in again so the new role is present, then rerun this command."
+	NEW_ROLES="$(echo "$STORED,$OPERATOR_ROLE,$RESEARCHER_ROLE" | tr ',' '\n' | sort -u | tr '\n' ',')"
+	echo "Adding $OPERATOR_ROLE and $RESEARCHER_ROLE to $TELEPORT_USER (keeping: $STORED)"
+	tctl users update "$TELEPORT_USER" --set-roles="${NEW_ROLES%,}" ||
+		die "Could not update $TELEPORT_USER. For SSO users, grant the roles through the identity-provider mapping."
+	warn "Sign in again so the new roles are present, then rerun this command."
 	exit 0
 else
-	warn "$TELEPORT_USER does not currently have $OPERATOR_ROLE."
-	warn "The dashboard will be published, but operator routes require that role."
+	warn "$TELEPORT_USER does not currently have both $OPERATOR_ROLE and $RESEARCHER_ROLE."
+	warn "The dashboard will be published, but operator routes need $OPERATOR_ROLE and researcher Beams need $RESEARCHER_ROLE."
 	confirm "Initialize the swarm anyway?" || exit 1
 fi
 

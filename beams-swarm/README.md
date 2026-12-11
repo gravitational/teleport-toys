@@ -27,7 +27,7 @@ tsh login
 deploy/swarm-up.sh --grant-operator
 ```
 
-The script adds the `swarm-operator` role to your user (needed for the dashboard, and it takes cluster-admin rights), then starts your swarm. If it asks you to log in again, do that and rerun it. To set up the roles yourself instead, see [Usage](docs/USAGE.md#without-the-setup-script).
+The script adds the `swarm-operator` and `swarm-researcher` roles to your user (the dashboard needs the first; researcher Beams get only the second), then starts your swarm. Adding roles takes cluster-admin rights. If it asks you to log in again, do that and rerun it. To set up the roles yourself instead, see [Usage](docs/USAGE.md#without-the-setup-script).
 
 It prints the dashboard URL:
 

@@ -545,6 +545,11 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 
 func (c *Supervisor) addBeamRequest(ctx context.Context, login bool, rename func(string)) (core.Beam, Result, error) {
 	args := []string{"beams", "add", "--no-console", "--format=json"}
+	// A run creates researcher Beams; without --roles a Beam holds every role
+	// of its owner. The controller and its successor (no run) keep them.
+	if c.Run != nil {
+		args = append(args, "--roles=swarm-researcher")
+	}
 	phase := c.phaseForNewBeam()
 	if phase != "" {
 		if err := ValidatePhaseRef(phase); err != nil {

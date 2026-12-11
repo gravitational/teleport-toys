@@ -69,6 +69,8 @@ CI lives at the repo root in `.github/workflows/beams-swarm.yml`, not in this di
 
 **Teleport is the boundary.**
 - Researchers get Beams with Teleport identity; never copy long-lived credentials onto a Beam.
+- Researcher Beams are created with `--roles=swarm-researcher` and nothing else (`addBeamRequest`).
+  The controller Beam and its successor keep the owner's roles.
 - Delegated Beam identities must stay refused on dashboard/operator routes, even if they
   inherited `swarm-operator`. Researcher access is only through the capability-bound agent endpoint.
 - Changing what a Beam can reach means changing `deploy/teleport/*.yaml` and the docs together.

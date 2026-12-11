@@ -231,17 +231,17 @@ The supervisor hides its own Beam from discovery, so it never claims, resets or 
 
 The controller Beam already carries the delegated Teleport identity of the user who created it, so it needs no copied credentials or separate login configuration. Swarm discovers that identity from Teleport and records the runtime profile in `swarm.json`.
 
-Your browser has to log in to Teleport to open the published URL. Operator routes require the built-in `swarm-operator` role. Researcher Beams may reach the controller's capability-bound agent endpoints, but a signed delegated Beam identity is explicitly refused on dashboard/operator routes even if it inherited `swarm-operator`. Apply [`deploy/teleport/swarm-operator.yaml`](../deploy/teleport/swarm-operator.yaml) or map that role through your identity provider.
+Your browser has to log in to Teleport to open the published URL. Operator routes require the `swarm-operator` role. Researcher Beams reach only the controller's capability-bound agent endpoints, and a signed Beam identity is refused on dashboard and operator routes even if it holds `swarm-operator`. Apply [`deploy/teleport/swarm-operator.yaml`](../deploy/teleport/swarm-operator.yaml) or map that role through your identity provider.
 
 ### Without the setup script
 
 `deploy/swarm-up.sh --grant-operator` is the easy path. To do the same by hand (for example with SSO, or when roles are managed centrally):
 
-1. Create the operator role: `tctl create -f deploy/teleport/swarm-operator.yaml`
-2. Give your user `swarm-operator`. `tctl users update <user> --set-roles=...` replaces all of a user's roles, so list your current ones (see `tsh status`) plus `swarm-operator`. With SSO, map the role in your identity provider instead.
-3. Run `tsh login` again so the role is in your session.
+1. Create the roles: `tctl create -f deploy/teleport/swarm-operator.yaml` and `tctl create -f deploy/teleport/researcher.yaml`
+2. Give your user `swarm-operator` and `swarm-researcher`. `tctl users update <user> --set-roles=...` replaces all of a user's roles, so list the roles stored on your user (`tctl get user/<user>`; `tsh status` also shows roles from access requests) plus the two new ones. With SSO, map the roles in your identity provider instead.
+3. Run `tsh login` again so the roles are in your session.
 4. Build and start: `go build -o bin/swarm ./cmd/swarm && ./bin/swarm init`
 
-Optionally, create the least-privilege `researcher` role with `tctl create -f deploy/teleport/researcher.yaml` and assign it to the user who owns the swarm. Every researcher Beam inherits its owner's roles, so without it researchers can do everything that user can. Applying it needs cluster-admin rights.
+Swarms creates every researcher Beam with `tsh beams add --roles=swarm-researcher`. That role lets a researcher call model apps and your Beam apps, which is how it reaches the controller. It grants no SSH, Beam or cluster access. A Beam can only be given roles its creator holds, so your user needs `swarm-researcher` too; the role has no deny rules, so it takes nothing away from you. The controller Beam keeps all of your roles, because it creates, runs and deletes the researcher Beams. A run also reuses idle Beams you own that use the same image, and a Beam made without `--roles` keeps all of your roles, so delete such Beams before you start a swarm.
 
 Without Go on the laptop, `swarm init` installs a prebuilt `swarm-linux-<arch>` beside the executable.

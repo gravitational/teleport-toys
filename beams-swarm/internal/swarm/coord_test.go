@@ -401,6 +401,24 @@ func TestAddBeamDoesNotRetryOtherErrors(t *testing.T) {
 	}
 }
 
+func TestAddBeamGivesResearchersOnlyTheResearcherRole(t *testing.T) {
+	var got string
+	c := &Supervisor{
+		Client: &Client{transport: func(_ context.Context, args []string, _ time.Duration) (Result, error) {
+			got = strings.Join(args, " ")
+			return Result{Stdout: `{"id":"b","uuid":"u"}` + "\n"}, nil
+		}},
+		State: &State{},
+	}
+	if _, _, err := c.addBeamRequest(context.Background(), false, nil); err != nil || strings.Contains(got, "--roles") {
+		t.Fatalf("controller Beam: %v %s", err, got)
+	}
+	c.Run = &RunContext{}
+	if _, _, err := c.addBeamRequest(context.Background(), false, nil); err != nil || !strings.Contains(got, " --roles=swarm-researcher") {
+		t.Fatalf("researcher Beam: %v %s", err, got)
+	}
+}
+
 func TestSleepCtxCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
